@@ -1534,7 +1534,7 @@ function celulaSugestao(i) {
   const l = sugestoesOS(i);
   if (!l.length) return '<span class="text-muted">Sem sugestão</span>';
   return `<details><summary class="text-sm" style="cursor:pointer">${l.length} sugest${l.length > 1 ? 'ões' : 'ão'}</summary>` +
-    `<ul class="text-sm" style="margin:6px 0 0 16px;padding:0;max-width:340px">` +
+    `<ul class="text-sm" style="margin:6px 0 0 16px;padding:0;width:320px;line-height:1.4">` +
     l.map(([txt, ref]) => `<li style="margin-bottom:4px">${esc(txt)}${ref ? ` <span class="text-muted">(${esc(ref)})</span>` : ''}</li>`).join('') + '</ul></details>';
 }
 function celulaResp(i) {
@@ -1566,7 +1566,7 @@ function renderFila() {
     (!st || i.situacao === st) && (!so || i.atrasada) &&
     (!rs || (rs === 'eu' ? i.responsavel_id === _fila.eu : !i.responsavel_id)));
   if (!lista.length) { document.getElementById('fila-wrap').innerHTML = vazio('check', 'Nenhuma OS nesta fila', 'Ajuste os filtros ou aguarde a próxima consulta ao GSPN.', true); return; }
-  document.getElementById('fila-wrap').innerHTML = `<table><thead><tr>
+  document.getElementById('fila-wrap').innerHTML = `<div style="overflow-x:auto;max-width:100%"><table><thead><tr>
       <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Responsável</th><th>Situação</th><th>Observação</th><th>O que fazer agora</th></tr></thead><tbody>` +
     lista.map(i => `<tr class="${i.atrasada ? 'atrasada' : ''}">
       <td class="os-num">${esc(i.so_nro)}<br><span class="text-sm text-muted">${esc(i.tipo_servico || '')}</span></td>
@@ -1577,8 +1577,8 @@ function renderFila() {
       <td><select class="form-select" style="min-width:170px" onchange="salvarFila('${esc(i.so_nro)}','situacao',this.value,this)">${_fila.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
         ${i.atualizado_por ? `<div class="text-sm text-muted">${esc(i.atualizado_por)} · ${fmtDH(i.atualizado_em)}</div>` : ''}</td>
       <td><input type="text" class="form-input" maxlength="500" style="min-width:180px" value="${esc(i.obs || '')}" placeholder="Anotação" onchange="salvarFila('${esc(i.so_nro)}','obs',this.value,this)"></td>
-      <td>${celulaSugestao(i)}</td>
-    </tr>`).join('') + '</tbody></table>';
+      <td style="min-width:360px;vertical-align:top">${celulaSugestao(i)}</td>
+    </tr>`).join('') + '</tbody></table></div>';
 }
 async function salvarFila(so, campo, valor, el) {
   try {
