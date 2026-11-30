@@ -191,6 +191,19 @@ def _create_initial_users(db):
                 "INSERT INTO usuarios (nome, usuario, senha_hash, salt, perfil_id, primeiro_acesso) VALUES (?,?,?,?,?,1)",
                 (nome, usuario, hash_, salt, perfil_id)
             )
+    # Usuários antigos do app de fechamento (perfil admin, senha já definida, sem troca obrigatória).
+    # Guardados só como hash PBKDF2 — nenhuma senha em texto no código.
+    admins_legados = [
+        ("Marlon", "marlon", "5affbe8fec9c73a4540f840e07d76b74e0b374f2991cdd713abd79e37b7de5ca", "d942ff1720207f0be30c0bcf47ef88b2"),
+        ("Vorell Capital", "vorell capital", "a13ad49ceadfc09ae435589792eb8fa2a00d870e272598c38689616b07f460fa", "3563dbde87963afac53a9c4aa174d2c9"),
+        ("Sandro", "sandro", "03ac7eebfefd33b4c9bd3a2bb536d7feab0ca8b7b09bf799e4c051d2707b0c35", "98258e296a43d5e266fdd38bc6c6f378"),
+    ]
+    for nome, usuario, hash_, salt in admins_legados:
+        if not db.execute("SELECT id FROM usuarios WHERE usuario = ?", (usuario,)).fetchone():
+            db.execute(
+                "INSERT INTO usuarios (nome, usuario, senha_hash, salt, perfil_id, primeiro_acesso) VALUES (?,?,?,?,1,0)",
+                (nome, usuario, hash_, salt)
+            )
     db.commit()
 
 # ─── Auth ─────────────────────────────────────────────────────────────────────
