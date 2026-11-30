@@ -284,7 +284,7 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .main-content { padding: 30px 36px 56px; min-width: 0; }
 .main-content > .page { max-width: 1280px; margin: 0 auto; }
 .main-content > #page-fechamento { max-width: none; }
-.fech-box { height: 100vh; margin: -30px -36px -56px; background: #0A0A0D; }
+.fech-box { height: 100vh; margin: -30px -36px -56px; background: var(--bg); }
 
 .page { display: none; }
 .page.active { display: block; animation: pageIn .28s var(--ease) both; }
@@ -1261,7 +1261,7 @@ function iniciarApp() {
 
 function logout() {
   TOKEN = null; USUARIO = null; limparSessao();
-  fecharMenuMovel();
+  fecharMenuMovel(); _fechPronto = false; document.querySelector('#fechamento-box iframe')?.remove();
   document.getElementById('app-screen').style.display   = 'none';
   document.getElementById('login-screen').style.display = 'grid';
   document.getElementById('inp-pass').value = '';
@@ -1287,10 +1287,17 @@ function construirSidebar() {
   if (p === 'dtv' || p === 'admin') operacao.push({ icon:'tv',  label:'OS — Televisores', page:'ordens', sub:'dtv' });
   if (p === 'mx'  || p === 'admin') operacao.push({ icon:'lab', label:'OS — Laboratório', page:'ordens', sub:'mx' });
   if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Estoque', page:'estoque' });
-  const admin = [];
+  const admin = [], fechamento = [];
   if (p === 'admin') {
-    admin.push({ icon:'money', label:'Fechamento Financeiro', page:'fechamento' });
     admin.push({ icon:'users', label:'Usuários', page:'usuarios' });
+    fechamento.push(
+      { icon:'dashboard', label:'Visão do Fechamento', page:'fechamento', sub:'dashboard' },
+      { icon:'tarefas',   label:'Resumo Geral',        page:'fechamento', sub:'resumo' },
+      { icon:'cal',       label:'Novembro 2026',       page:'fechamento', sub:'novembro' },
+      { icon:'cal',       label:'Outubro 2026',        page:'fechamento', sub:'outubro' },
+      { icon:'alert',     label:'Para Decidir',        page:'fechamento', sub:'decidir' },
+      { icon:'estoque',   label:'Custos por Semana',   page:'fechamento', sub:'pecas' },
+      { icon:'money',     label:'Cortesias',           page:'fechamento', sub:'cortesias' });
   }
   const grupo = (titulo, itens) => !itens.length ? '' :
     `<div class="nav-section-title">${titulo}</div><div class="nav-sep"></div>` + itens.map(it => `
@@ -1298,7 +1305,7 @@ function construirSidebar() {
         ${ic(it.icon)}<span class="nav-label">${it.label}</span>
       </div>`).join('');
   document.getElementById('sb-nav').innerHTML =
-    grupo('Geral', principal) + grupo('Operação', operacao) + grupo('Administração', admin);
+    grupo('Geral', principal) + grupo('Operação', operacao) + grupo('Fechamento financeiro', fechamento) + grupo('Administração', admin);
 }
 
 // ── Navegação ────────────────────────────────────────────────────────────────
@@ -1325,25 +1332,34 @@ function navegarPara(page, sub = '') {
   if (page === 'ordens')    carregarOrdens(sub);
   if (page === 'estoque')   carregarEstoque();
   if (page === 'usuarios')  carregarUsuarios();
-  if (page === 'fechamento') carregarFechamento();
+  if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
 
 // ── Fechamento financeiro (somente admin; o servidor valida o token) ─────────
-function carregarFechamento() {
+let _fechPronto = false;
+function enviarNavFechamento(sub) {
+  const f = document.querySelector('#fechamento-box iframe');
+  if (_fechPronto && f && f.contentWindow) f.contentWindow.postMessage({ type: 'abc-nav', page: sub }, location.origin);
+}
+function carregarFechamento(sub = 'dashboard') {
   if (!USUARIO || USUARIO.perfil !== 'admin') return;
+  _fechSub = sub;
   const box = document.getElementById('fechamento-box');
   if (!box.querySelector('iframe')) {
     const f = document.createElement('iframe');
     f.src = 'index.html?embed=1';
     f.title = 'Fechamento financeiro';
-    f.style.cssText = 'width:100%;height:100%;border:0;background:#0A0A0D';
+    f.style.cssText = 'width:100%;height:100%;border:0;background:#F4F6FA;display:block';
     box.appendChild(f);
-  }
+  } else enviarNavFechamento(sub);
 }
+let _fechSub = 'dashboard';
 window.addEventListener('message', (ev) => {
-  if (ev.origin !== location.origin || !ev.data || ev.data.type !== 'abc-ready') return;
-  if (USUARIO && USUARIO.perfil === 'admin' && TOKEN) {
-    ev.source.postMessage({ type: 'abc-token', token: TOKEN }, location.origin);
+  if (ev.origin !== location.origin || !ev.data) return;
+  if (ev.data.type === 'abc-ready') {
+    if (USUARIO && USUARIO.perfil === 'admin' && TOKEN) ev.source.postMessage({ type: 'abc-token', token: TOKEN }, location.origin);
+  } else if (ev.data.type === 'abc-entered') {
+    _fechPronto = true; enviarNavFechamento(_fechSub);
   }
 });
 
