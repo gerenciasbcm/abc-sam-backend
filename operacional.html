@@ -1568,12 +1568,13 @@ function renderFila() {
     (!rs || (rs === 'eu' ? i.responsavel_id === _fila.eu : !i.responsavel_id)));
   if (!lista.length) { document.getElementById('fila-wrap').innerHTML = vazio('check', 'Nenhuma OS nesta fila', 'Ajuste os filtros ou aguarde a próxima consulta ao GSPN.', true); return; }
   document.getElementById('fila-wrap').innerHTML = `<div style="overflow-x:auto;max-width:100%"><table><thead><tr>
-      <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Responsável</th><th>Situação</th><th>Observação</th><th>O que fazer agora</th></tr></thead><tbody>` +
+      <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th>${USUARIO.perfil === 'admin' ? '<th>Setor</th>' : ''}<th>Responsável</th><th>Situação</th><th>Observação</th><th>O que fazer agora</th></tr></thead><tbody>` +
     lista.map(i => `<tr class="${i.atrasada ? 'atrasada' : ''}">
       <td class="os-num">${esc(i.so_nro)}<br><span class="text-sm text-muted">${esc(i.tipo_servico || '')}</span></td>
       <td>${esc(i.cliente || '—')}<div class="text-sm text-muted">${esc(i.cidade || '')}</div></td>
       <td>${esc(i.modelo || '—')}${i.motivo ? `<div class="text-sm text-muted">${esc(i.motivo)}</div>` : ''}</td>
       <td><span class="${i.atrasada ? 'alerta-critico' : ''}">${i.app_data ? fmtData(i.app_data) : '—'}</span></td>
+      ${USUARIO.perfil === 'admin' ? `<td><select class="form-select" style="min-width:130px" title="Dúvida de classificação? Escolha o setor" onchange="salvarFila('${esc(i.so_nro)}','setor',this.value,this)">${_fila.setores.length ? ['balcao','inhome','troca','outros'].map(k => `<option value="${k}" ${k === i.setor ? 'selected' : ''}>${{balcao:'Balcão',inhome:'In-Home',troca:'Trocas',outros:'Outros (revisar)'}[k]}</option>`).join('') : ''}</select>${i.setor_manual ? '<div class="text-sm text-muted">escolhido por você</div>' : ''}</td>` : ''}
       <td>${celulaResp(i)}</td>
       <td><select class="form-select" style="min-width:170px" onchange="salvarFila('${esc(i.so_nro)}','situacao',this.value,this)">${_fila.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
         ${i.atualizado_por ? `<div class="text-sm text-muted">${esc(i.atualizado_por)} · ${fmtDH(i.atualizado_em)}</div>` : ''}</td>
@@ -1586,7 +1587,7 @@ async function salvarFila(so, campo, valor, el) {
     await api('PATCH', '/api/gspn/fila/' + encodeURIComponent(so), { [campo]: valor });
     toast('Salvo');
     const i = _fila.itens.find(x => x.so_nro === so); if (i) { i[campo] = valor; if (campo === 'situacao') renderFila(); }
-    if (campo === 'responsavel_id') carregarFila(_filaSetor);
+    if (campo === 'responsavel_id' || campo === 'setor') carregarFila(_filaSetor);
   } catch (e) { toast(e.message, 'error'); }
 }
 

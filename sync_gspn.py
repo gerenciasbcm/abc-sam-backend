@@ -12,8 +12,10 @@ BRT = timezone(timedelta(hours=-3))
 
 # Tipo de serviço do GSPN -> setor que cuida da OS (só organização interna do ABC SAM)
 SETORES = {"balcao": "Balcão", "inhome": "In-Home", "troca": "Trocas (Return Handling)", "outros": "Outros (revisar)"}
-SETOR_SQL = ("CASE o.tipo_servico WHEN 'Balcão' THEN 'balcao' WHEN 'Em Domicílio' THEN 'inhome' "
-             "WHEN 'Return Handling' THEN 'troca' ELSE 'outros' END")
+# Setor automático pelo tipo de serviço; se o gerente reclassificou a OS à mão (setor_manual), vale a escolha dele.
+SETOR_SQL = ("COALESCE((SELECT x.setor_manual FROM gspn_trabalho x WHERE x.so_nro = o.so_nro AND x.setor_manual IS NOT NULL), "
+             "CASE o.tipo_servico WHEN 'Balcão' THEN 'balcao' WHEN 'Em Domicílio' THEN 'inhome' "
+             "WHEN 'Return Handling' THEN 'troca' ELSE 'outros' END)")
 SITUACOES = ["A fazer", "Em andamento", "Aguardando peça", "Aguardando cliente", "Feito (conferir no GSPN)"]
 
 SCHEMA = """
@@ -349,7 +351,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.status, o.motivo,
                    o.app_data, o.criado, {SETOR_SQL} AS setor,
                    COALESCE(t.situacao,'A fazer') AS situacao, t.obs, t.atualizado_em, u.nome AS atualizado_por,
-                   t.responsavel_id, ur.nome AS responsavel_nome, ur.usuario AS responsavel_login
+                   t.responsavel_id, ur.nome AS responsavel_nome, ur.usuario AS responsavel_login, t.setor_manual
             FROM gspn_os o
             LEFT JOIN gspn_trabalho t ON t.so_nro = o.so_nro
             LEFT JOIN usuarios u ON u.id = t.atualizado_por
@@ -391,8 +393,16 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             return jsonify({"erro": "Situação inválida"}), 400
         obs = (b.get("obs") if "obs" in b else (atual["obs"] if atual else None))
         obs = (obs or "").strip()[:500] or None
-        resp_atual = db.execute("SELECT responsavel_id FROM gspn_trabalho WHERE so_nro=?", (so_nro,)).fetchone()
+        resp_atual = db.execute("SELECT responsavel_id, setor_manual FROM gspn_trabalho WHERE so_nro=?", (so_nro,)).fetchone()
         resp_id = resp_atual["responsavel_id"] if resp_atual else None
+        setor_man = resp_atual["setor_manual"] if resp_atual else None
+        if "setor" in b:   # dúvida de classificação: só o gerente (admin) decide o setor
+            if g.perfil != "admin":
+                return jsonify({"erro": "Só o gerente pode mudar o setor da OS"}), 403
+            if b["setor"] not in SETORES:
+                return jsonify({"erro": "Setor inválido"}), 400
+            setor_man = b["setor"]
+            resp_id = None   # mudou de setor: o responsável anterior deixa de valer
         if "responsavel_id" in b:
             novo = b.get("responsavel_id") or None
             if g.perfil != "admin" and novo not in (None, g.usuario_id):
@@ -400,9 +410,9 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             if novo is not None and novo not in [p["id"] for p in _elegiveis(db, o["setor"])] and g.perfil != "admin":
                 return jsonify({"erro": "Pessoa fora do setor"}), 400
             resp_id = novo
-        db.execute("""INSERT INTO gspn_trabalho (so_nro, situacao, obs, responsavel_id, atualizado_por, atualizado_em) VALUES (?,?,?,?,?,?)
+        db.execute("""INSERT INTO gspn_trabalho (so_nro, situacao, obs, responsavel_id, setor_manual, atualizado_por, atualizado_em) VALUES (?,?,?,?,?,?,?)
                       ON CONFLICT(so_nro) DO UPDATE SET situacao=excluded.situacao, obs=excluded.obs, responsavel_id=excluded.responsavel_id,
-                      atualizado_por=excluded.atualizado_por, atualizado_em=excluded.atualizado_em""",
-                   (so_nro, situacao, obs, resp_id, g.usuario_id, agora()))
+                      setor_manual=excluded.setor_manual, atualizado_por=excluded.atualizado_por, atualizado_em=excluded.atualizado_em""",
+                   (so_nro, situacao, obs, resp_id, setor_man, g.usuario_id, agora()))
         db.commit()
         return jsonify({"ok": True})

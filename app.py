@@ -184,6 +184,8 @@ def init_db():
     db.commit()
     if "responsavel_id" not in {r[1] for r in db.execute("PRAGMA table_info(gspn_trabalho)").fetchall()}:
         db.execute("ALTER TABLE gspn_trabalho ADD COLUMN responsavel_id INTEGER")
+    if "setor_manual" not in {r[1] for r in db.execute("PRAGMA table_info(gspn_trabalho)").fetchall()}:
+        db.execute("ALTER TABLE gspn_trabalho ADD COLUMN setor_manual TEXT")
     cols = {r[1] for r in db.execute("PRAGMA table_info(pecas)").fetchall()}
     for nome, tipo in (("origem", "TEXT DEFAULT 'manual'"), ("qtd_gspn", "INTEGER"), ("qtd_tecnico", "INTEGER"),
                        ("localizacao", "TEXT"), ("valor_unit", "REAL"), ("gspn_modificado", "TEXT"),
