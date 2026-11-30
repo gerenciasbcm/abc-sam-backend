@@ -182,6 +182,13 @@ def init_db():
     db.commit()
     db.executescript(PECAS_MOV_SCHEMA)
     db.commit()
+    cols = {r[1] for r in db.execute("PRAGMA table_info(pecas)").fetchall()}
+    for nome, tipo in (("origem", "TEXT DEFAULT 'manual'"), ("qtd_gspn", "INTEGER"), ("qtd_tecnico", "INTEGER"),
+                       ("localizacao", "TEXT"), ("valor_unit", "REAL"), ("gspn_modificado", "TEXT"),
+                       ("conferida_qtd", "INTEGER"), ("conferida_em", "TEXT"), ("conferida_por", "INTEGER")):
+        if nome not in cols:
+            db.execute(f"ALTER TABLE pecas ADD COLUMN {nome} {tipo}")
+    db.commit()
 
     # Criar usuários iniciais se não existirem
     _create_initial_users(db)
@@ -688,9 +695,10 @@ def atualizar_ordem(oid):
 def listar_pecas():
     db   = get_db()
     rows = db.execute("""
-        SELECT p.*, o.numero_gspn
+        SELECT p.*, o.numero_gspn, uc.nome AS conferida_por_nome
         FROM pecas p
         LEFT JOIN ordens o ON o.id = p.ordem_id
+        LEFT JOIN usuarios uc ON uc.id = p.conferida_por
         ORDER BY p.data_entrada ASC
     """).fetchall()
     pecas    = rows_to_list(rows)
@@ -785,6 +793,47 @@ def atualizar_peca(pid):
     peca = row_to_dict(db.execute("SELECT * FROM pecas WHERE id=?", (pid,)).fetchone())
     return jsonify(peca)
 
+@app.route("/api/pecas/importar-gspn", methods=["POST"])
+@requer_auth("admin")
+def importar_pecas_gspn():
+    """Recebe o estoque JÁ LIDO do GSPN (somente leitura lá). Marca origem=GSPN e não conferido fisicamente.
+    Chave única: código da peça. Reimportar só atualiza os dados do GSPN; nunca apaga nem duplica."""
+    b = request.get_json(silent=True) or {}
+    itens = b.get("itens") or []
+    db = get_db()
+    novos = atualizados = 0
+    for it in itens:
+        cod = (it.get("codigo") or "").strip()
+        if not cod:
+            continue
+        desc = (it.get("descricao") or "").strip() or cod
+        total = int(it.get("qtd_total") or 0)
+        tec = int(it.get("qtd_tecnico") or 0)
+        loc = (it.get("localizacao") or "").strip() or None
+        val = it.get("valor_unit")
+        mod = it.get("modificado") or None
+        ex = db.execute("SELECT id FROM pecas WHERE codigo=? AND origem='GSPN'", (cod,)).fetchone()
+        if ex:
+            mexiu = db.execute("SELECT COUNT(*) FROM pecas_mov WHERE peca_id=? AND acao NOT IN ('conferida')", (ex["id"],)).fetchone()[0]
+            if mexiu:   # funcionário já mexeu: só atualiza o que o GSPN diz, sem sobrescrever a quantidade do sistema
+                db.execute("UPDATE pecas SET qtd_gspn=?, qtd_tecnico=?, localizacao=?, valor_unit=?, gspn_modificado=? WHERE id=?",
+                           (total, tec, loc, val, mod, ex["id"]))
+            else:
+                db.execute("UPDATE pecas SET descricao=?, quantidade=?, qtd_gspn=?, qtd_tecnico=?, localizacao=?, valor_unit=?, gspn_modificado=? WHERE id=?",
+                           (desc, total, total, tec, loc, val, mod, ex["id"]))
+            atualizados += 1
+        else:
+            db.execute("""INSERT INTO pecas (codigo, descricao, quantidade, data_entrada, status, origem, qtd_gspn, qtd_tecnico,
+                                             localizacao, valor_unit, gspn_modificado, observacoes)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       (cod, desc, total, mod or hoje(), "disponivel", "GSPN", total, tec, loc, val, mod,
+                        "Lido do Estoque Geral do GSPN. Ainda não conferido fisicamente."))
+            novos += 1
+    logar(db, "importar_estoque_gspn", "pecas", None, {"novos": novos, "atualizados": atualizados})
+    db.commit()
+    return jsonify({"ok": True, "novos": novos, "atualizados": atualizados})
+
+
 @app.route("/api/pecas/<int:pid>/mov", methods=["GET"])
 @requer_auth("admin", "estoque")
 def listar_mov_peca(pid):
@@ -836,6 +885,9 @@ def anotar_mov_peca(pid):
         return jsonify({"erro": "Explique o motivo do ajuste"}), 400
 
     campos = {"quantidade": novo}
+    if acao == "conferida":
+        campos.update({"conferida_qtd": qtd, "conferida_em": (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d %H:%M:%S"),
+                       "conferida_por": g.usuario_id})
     if acao == "separada_devolucao":
         campos["status"] = "devolver"
     elif acao == "devolvida":

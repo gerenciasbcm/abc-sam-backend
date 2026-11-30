@@ -1955,8 +1955,8 @@ function renderPecas(lista) {
       <tbody>${lista.map(p => `
         <tr class="${p.devolucao_atrasada || p.alerta === 'critico' ? 'atrasada' : ''}">
           <td class="os-num">${p.codigo}</td>
-          <td>${p.descricao}</td>
-          <td>${p.quantidade}</td>
+          <td>${p.descricao}${p.localizacao ? `<div class="text-muted">Local: ${esc(p.localizacao)}</div>` : ''}</td>
+          <td>${p.quantidade}${p.origem === 'GSPN' ? `<div class="text-muted" style="font-size:11.5px">${p.conferida_em ? `Conferido: ${p.conferida_qtd} · ${esc(p.conferida_por_nome || '—')} · ${fmtDH(p.conferida_em)}` : 'Vindo do GSPN — ainda não conferido fisicamente'}</div>` : ''}</td>
           <td>${fmtData(p.data_entrada)}</td>
           <td class="${p.alerta ? 'alerta-'+p.alerta : ''}">${p.dias_em_estoque ?? '—'}d</td>
           <td class="os-num">${p.numero_gspn || '—'}</td>
