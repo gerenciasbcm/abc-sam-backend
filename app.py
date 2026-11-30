@@ -861,6 +861,15 @@ def dashboard():
             "mais_atrasadas": rows_to_list(db.execute("SELECT so_nro, cliente, modelo, status, app_data FROM gspn_os WHERE ativa=1 AND app_data IS NOT NULL AND app_data < ? ORDER BY app_data LIMIT 8", (brt,)).fetchall()),
         }
 
+    # Totais e status passam a somar as OS cadastradas aqui + as OS pendentes lidas do GSPN
+    por_status_d = {r["status"]: r["qtd"] for r in rows_to_list(por_status)}
+    if gspn:
+        total_os     += gspn["ativas"]
+        os_atrasadas += gspn["atrasadas"]
+        for r in gspn["por_status"]:
+            por_status_d[r["status"]] = por_status_d.get(r["status"], 0) + r["qtd"]
+    por_status = [{"status": k, "qtd": v} for k, v in sorted(por_status_d.items(), key=lambda kv: -kv[1])]
+
     return jsonify({
         "gspn":           gspn,
         "total_os":       total_os,
@@ -869,7 +878,7 @@ def dashboard():
         "tarefas_atraso": tarefas_atraso,
         "pecas_criticas": pecas_criticas,
         "pecas_devolver": pecas_devolver,
-        "os_por_status":  rows_to_list(por_status),
+        "os_por_status":  por_status,
     })
 
 sync_gspn.registrar(app, get_db, requer_auth, rows_to_list)

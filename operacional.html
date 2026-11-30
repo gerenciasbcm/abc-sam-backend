@@ -1343,9 +1343,9 @@ function construirSidebar() {
     { icon:'tarefas',   label:'Minhas Tarefas', page:'tarefas'   },
   ];
   const operacao = [];
-  if (['admin','balcao','inhome'].includes(p)) operacao.push({ icon:'os',  label:'Ordens de Serviço', page:'ordens', sub:'todas' });
-  if (p === 'dtv' || p === 'admin') operacao.push({ icon:'tv',  label:'OS — Televisores', page:'ordens', sub:'dtv' });
-  if (p === 'mx'  || p === 'admin') operacao.push({ icon:'lab', label:'OS — Laboratório', page:'ordens', sub:'mx' });
+  if (['admin','balcao','inhome'].includes(p)) operacao.push({ icon:'os',  label:'OS cadastradas aqui', page:'ordens', sub:'todas' });
+  if (p === 'dtv' || p === 'admin') operacao.push({ icon:'tv',  label:'TVs (cadastro manual)', page:'ordens', sub:'dtv' });
+  if (p === 'mx'  || p === 'admin') operacao.push({ icon:'lab', label:'Laboratório (cadastro manual)', page:'ordens', sub:'mx' });
   if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Estoque', page:'estoque' });
   const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', estoque:'Estoque (devoluções)', outros:'Outros (revisar)' };
   if (p === 'admin') ['balcao','inhome','estoque','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
@@ -1531,8 +1531,8 @@ async function carregarDashboard() {
       const d = await api('GET', '/api/dashboard');
       const alertas = d.os_atrasadas + d.tarefas_atraso + d.pecas_criticas + d.pecas_devolver;
       wrap.innerHTML =
-        statCard('Total de OS', d.total_os, 'blue', 'os') +
-        statCard('OS atrasadas', d.os_atrasadas, d.os_atrasadas ? 'red' : 'green', 'clock') +
+        statCard('Total de OS', d.total_os, 'blue', 'os', d.gspn ? `${d.gspn.ativas} vindas do GSPN` : '') +
+        statCard('OS atrasadas', d.os_atrasadas, d.os_atrasadas ? 'red' : 'green', 'clock', d.gspn ? `${d.gspn.atrasadas} do GSPN` : '') +
         statCard('Tarefas para hoje', d.tarefas_hoje, d.tarefas_hoje ? 'amber' : '', 'cal') +
         statCard('Tarefas atrasadas', d.tarefas_atraso, d.tarefas_atraso ? 'red' : 'green', 'alert') +
         statCard('Peças +90 dias', d.pecas_criticas, d.pecas_criticas ? 'red' : '', 'estoque') +
@@ -1768,7 +1768,7 @@ function filtrarOS() {
 function renderOS(lista) {
   if (!lista.length) {
     document.getElementById('tabela-os-wrap').innerHTML =
-      vazio('os', 'Nenhuma OS encontrada', 'Ajuste a busca ou cadastre uma nova OS.');
+      vazio('os', 'Nenhuma OS cadastrada aqui', 'As OS do GSPN aparecem nas Filas por setor, no menu. Esta tela é para OS que você cadastrar manualmente, como TVs e laboratório, que ainda não vêm do GSPN.');
     return;
   }
 
