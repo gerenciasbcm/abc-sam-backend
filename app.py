@@ -14,6 +14,7 @@ from functools import wraps
 from flask import Flask, request, jsonify, g
 
 import jwt as pyjwt
+import sync_gspn
 
 # ─── Config ───────────────────────────────────────────────────────────────────
 SECRET_KEY = os.environ.get("JWT_SECRET", "abc-sam-secret-2026-change-in-prod")
@@ -161,6 +162,8 @@ def init_db():
         (5, 'Técnico DTV — Balcão',       'dtv'),
         (6, 'Técnico MX — Laboratório',   'mx');
     """)
+    db.commit()
+    db.executescript(sync_gspn.SCHEMA)
     db.commit()
 
     # Criar usuários iniciais se não existirem
@@ -850,6 +853,8 @@ def dashboard():
         "pecas_devolver": pecas_devolver,
         "os_por_status":  rows_to_list(por_status),
     })
+
+sync_gspn.registrar(app, get_db, requer_auth, rows_to_list)
 
 # ─── Health check ─────────────────────────────────────────────────────────────
 @app.route("/api/health", methods=["GET"])

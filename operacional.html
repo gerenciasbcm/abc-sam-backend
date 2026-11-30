@@ -779,6 +779,30 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         </div>
       </div>
 
+      <!-- ── Sincronização GSPN (admin) ── -->
+      <div class="page" id="page-sync">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Sincronização GSPN</div>
+            <div class="page-sub">Consulta diária somente leitura · seg–sex às 09:40 (Brasília), exceto feriados</div>
+          </div>
+          <button class="btn" onclick="carregarSync()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Atualizar</button>
+        </div>
+        <div id="sync-aviso"></div>
+        <div class="stats-row" id="sync-stats"></div>
+        <div class="dash-grid">
+          <div class="panel wide"><div class="panel-head"><div><div class="panel-title">Mudanças da última consulta</div><div class="panel-sub">Comparativo com a consulta anterior</div></div></div><div class="panel-body" id="sync-eventos"></div></div>
+          <div class="panel"><div class="panel-head"><div><div class="panel-title">Histórico de consultas</div></div></div><div id="sync-hist"></div></div>
+          <div class="panel"><div class="panel-head"><div><div class="panel-title">Feriados e dias sem expediente</div><div class="panel-sub">Nacionais são automáticos; cadastre outros dias aqui</div></div></div>
+            <div class="panel-body"><div class="form-row" style="grid-template-columns:150px 1fr auto;gap:8px;align-items:end">
+              <div class="form-group" style="margin:0"><input type="date" id="fer-data" class="form-input"></div>
+              <div class="form-group" style="margin:0"><input type="text" id="fer-desc" class="form-input" placeholder="Descrição (ex.: Ponto facultativo)"></div>
+              <button class="btn btn-blue" onclick="salvarFeriado()">Adicionar</button></div>
+              <div id="sync-feriados" style="margin-top:14px"></div></div></div>
+        </div>
+        <div class="text-sm text-muted mt-16">A consulta só roda com o computador ligado, o Chrome aberto e o GSPN logado. Se a sessão expirar ou houver bloqueio, a consulta para e registra a falha aqui, sem tentar contornar a segurança do GSPN.</div>
+      </div>
+
       <!-- ── Usuários (admin) ── -->
       <div class="page" id="page-usuarios">
         <div class="page-header">
@@ -1304,6 +1328,7 @@ function construirSidebar() {
   if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Estoque', page:'estoque' });
   const admin = [], fechamento = [];
   if (p === 'admin') {
+    admin.push({ icon:'clock', label:'Sincronização GSPN', page:'sync' });
     admin.push({ icon:'users', label:'Usuários', page:'usuarios' });
     fechamento.push(
       { icon:'dashboard', label:'Visão do Fechamento', page:'fechamento', sub:'dashboard' },
@@ -1366,6 +1391,7 @@ function navegarPara(page, sub = '') {
   if (page === 'ordens')    carregarOrdens(sub);
   if (page === 'estoque')   carregarEstoque();
   if (page === 'usuarios')  carregarUsuarios();
+  if (page === 'sync')      carregarSync();
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
 
@@ -1963,6 +1989,54 @@ async function salvarUsuario() {
     fecharModal('modal-usuario');
     carregarUsuarios();
   } catch(e) { erro.textContent = e.message; }
+}
+
+// ── Sincronização GSPN (admin) ───────────────────────────────────────────────
+const EV_ROTULO = {
+  os_nova:['Novas OS','blue'], os_status:['OS com status alterado','amber'], os_motivo:['OS com motivo alterado','amber'],
+  os_prazo:['Prazos que mudaram','amber'], os_atrasada:['OS que ficaram atrasadas','red'], os_saiu_pendentes:['OS que saíram da lista de pendentes (conferir se finalizadas)','green'],
+  os_continua_aberta:['Pendências que continuam abertas','gray'], os_reaberta:['OS reabertas','amber'],
+  peca_nova:['Novas peças solicitadas','blue'], peca_status:['Peças com status alterado','amber'], peca_recebida:['Peças recebidas (GSPN)','green'], peca_prazo:['Prazos de peças que mudaram','amber']
+};
+function fmtDH(d) { if (!d) return '—'; const [a, h] = d.split(' '); return fmtData(a) + (h ? ' ' + h.slice(0, 5) : ''); }
+async function carregarSync() {
+  document.getElementById('sync-eventos').innerHTML = skeleton(4);
+  try {
+    const [ex, rel, fer] = await Promise.all([api('GET', '/api/sync/execucoes'), api('GET', '/api/sync/relatorio'), api('GET', '/api/feriados')]);
+    const ult = ex.execucoes[0];
+    const falhou = ult && ult.status === 'falha';
+    document.getElementById('sync-aviso').innerHTML = !ex.ultima_bem_sucedida
+      ? `<div class="alert-strip warn"><span class="i">${ic('alert')}</span><div><b>Nenhuma consulta bem-sucedida ainda.</b> A primeira consulta ainda não foi feita.</div></div>`
+      : falhou ? `<div class="alert-strip warn"><span class="i">${ic('alert')}</span><div><b>A última tentativa falhou:</b> ${esc(ult.mensagem)} (${fmtDH(ult.iniciada_em)}). Última consulta bem-sucedida: ${fmtDH(ex.ultima_bem_sucedida)}.</div></div>`
+      : `<div class="alert-strip ok"><span class="i">${ic('check')}</span><div><b>Última consulta bem-sucedida:</b> ${fmtDH(ex.ultima_bem_sucedida)}. Hoje: ${esc(ex.hoje_motivo)}${ex.hoje_executa ? ' — consulta prevista às 09:40' : ' — sem consulta'}.</div></div>`;
+    const e = rel.execucao;
+    document.getElementById('sync-stats').innerHTML = e ?
+      statCard('OS consultadas', e.total_os, 'blue', 'os') + statCard('Novas OS', e.novas_os, e.novas_os ? 'amber' : '', 'alert') +
+      statCard('OS atualizadas', e.os_atualizadas, '', 'clock') + statCard('Saíram dos pendentes', e.os_saidas_pendentes, 'green', 'check') +
+      statCard('OS atrasadas', e.os_atrasadas, e.os_atrasadas ? 'red' : 'green', 'alert') + statCard('Peças atualizadas', e.pecas_atualizadas, '', 'estoque') +
+      statCard('Devoluções p/ atenção', e.devolucoes_atencao, e.devolucoes_atencao ? 'red' : '', 'undo') : '';
+    const grupos = {};
+    (rel.eventos || []).forEach(v => { (grupos[v.tipo] = grupos[v.tipo] || []).push(v); });
+    const tipos = Object.keys(grupos).filter(t => t !== 'os_continua_aberta');
+    document.getElementById('sync-eventos').innerHTML = !e ? vazio('clock', 'Sem consultas ainda', 'Os resultados aparecem aqui depois da primeira consulta.') :
+      (tipos.length ? tipos.map(t => `<details style="margin-bottom:8px"><summary style="cursor:pointer;font-weight:500">${(EV_ROTULO[t]||[t])[0]} <span class="text-muted">(${grupos[t].length})</span></summary>
+        <div class="text-sm" style="padding:8px 0 4px 16px;display:grid;gap:4px">${grupos[t].slice(0, 50).map(v => `<div><span class="os-num">${esc(v.referencia)}</span> ${v.detalhe ? esc(Object.values(v.detalhe).filter(Boolean).join(' → ')) : ''}</div>`).join('')}</div></details>`).join('')
+        : vazio('check', 'Nenhuma mudança', 'A consulta atual é igual à anterior.', true)) +
+      (grupos.os_continua_aberta ? `<div class="text-sm text-muted">Pendências que continuam abertas: ${grupos.os_continua_aberta.length}</div>` : '');
+    document.getElementById('sync-hist').innerHTML = `<table style="min-width:0"><thead><tr><th>Quando</th><th>Origem</th><th>Resultado</th></tr></thead><tbody>${ex.execucoes.slice(0, 10).map(x => `<tr><td>${fmtDH(x.iniciada_em)}</td><td>${esc(x.origem)}</td><td>${x.status === 'ok' ? `<span class="badge badge-concluido">${x.total_os} OS</span>` : `<span class="badge badge-atrasado" title="${esc(x.mensagem)}">Falha</span>`}</td></tr>`).join('') || '<tr><td colspan="3" class="text-muted">Sem registros</td></tr>'}</tbody></table>`;
+    document.getElementById('sync-feriados').innerHTML =
+      fer.extras.map(f => `<div class="flex gap-8" style="align-items:center;margin-bottom:6px"><span class="os-num">${fmtData(f.data)}</span><span style="flex:1">${esc(f.descricao)}</span><button class="btn-icon" title="Remover" aria-label="Remover" onclick="removerFeriado('${f.data}')">${ic('x')}</button></div>`).join('') +
+      `<div class="text-sm text-muted" style="margin-top:8px">Nacionais em ${fer.ano}: ${fer.nacionais.map(f => fmtData(f.data).slice(0, 5)).join(', ')}</div>`;
+  } catch (err) { document.getElementById('sync-eventos').innerHTML = vazio('alert', 'Não foi possível carregar', esc(err.message)); }
+}
+async function salvarFeriado() {
+  const data = document.getElementById('fer-data').value, descricao = document.getElementById('fer-desc').value.trim();
+  try { await api('POST', '/api/feriados', { data, descricao }); toast('Dia sem expediente salvo.'); document.getElementById('fer-desc').value = ''; carregarSync(); }
+  catch (e) { toast(e.message, 'err'); }
+}
+async function removerFeriado(d) {
+  if (!await confirmar('A consulta automática voltará a rodar neste dia.', 'Remover dia sem expediente', 'Remover')) return;
+  try { await api('DELETE', '/api/feriados/' + d); toast('Removido.'); carregarSync(); } catch (e) { toast(e.message, 'err'); }
 }
 
 // ── Fechar modal com Escape ───────────────────────────────────────────────────
