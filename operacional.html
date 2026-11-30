@@ -591,6 +591,11 @@ textarea.form-input { resize: vertical; min-height: 80px; }
         <div id="dash-extra"></div>
       </div>
 
+      <!-- ── Fechamento (admin) ── -->
+      <div class="page" id="page-fechamento">
+        <div id="fechamento-box" style="height:calc(100vh - 48px - 48px);margin:-24px;margin-top:-0px;"></div>
+      </div>
+
       <!-- ── Tarefas ── -->
       <div class="page" id="page-tarefas">
         <div class="page-header">
@@ -967,8 +972,32 @@ async function api(method, path, body) {
   if (body)  opts.body = JSON.stringify(body);
   const r = await fetch(API + path, opts);
   const j = await r.json();
+  if (r.status === 401 && TOKEN) { limparSessao(); logout(); throw new Error('Sessão expirada. Entre novamente.'); }
   if (!r.ok) throw new Error(j.erro || r.statusText);
   return j;
+}
+
+// ── Sessão (mantém o login ao atualizar a página) ───────────────────────────
+const SESSAO_KEY = 'abcsam_op_sessao';
+function salvarSessao() {
+  try { localStorage.setItem(SESSAO_KEY, JSON.stringify({ token: TOKEN, usuario: USUARIO })); } catch(e) {}
+}
+function limparSessao() {
+  try { localStorage.removeItem(SESSAO_KEY); } catch(e) {}
+}
+async function restaurarSessao() {
+  try {
+    const raw = localStorage.getItem(SESSAO_KEY);
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    if (!s || !s.token || !s.usuario) { limparSessao(); return; }
+    TOKEN = s.token;
+    const me = await api('GET', '/api/auth/me');
+    USUARIO = { ...s.usuario, nome: me.nome, perfil: me.perfil_slug, perfil_nome: me.perfil_nome, primeiro_acesso: false };
+    iniciarApp();
+  } catch(e) {
+    TOKEN = null; USUARIO = null; limparSessao();
+  }
 }
 
 function toast(msg, tipo = 'ok') {
@@ -1073,12 +1102,13 @@ function iniciarApp() {
   document.getElementById('topbar-nome').textContent   = USUARIO.nome;
   document.getElementById('topbar-perfil').textContent = USUARIO.perfil_nome;
 
+  salvarSessao();
   construirSidebar();
   navegarPara('dashboard');
 }
 
 function logout() {
-  TOKEN = null; USUARIO = null;
+  TOKEN = null; USUARIO = null; limparSessao();
   document.getElementById('app-screen').style.display   = 'none';
   document.getElementById('login-screen').style.display = 'flex';
   document.getElementById('inp-pass').value = '';
@@ -1112,6 +1142,7 @@ function construirSidebar() {
 
   // Admin extra
   if (p === 'admin') {
+    itens.push({ icon:'💰', label:'Fechamento Financeiro', page:'fechamento' });
     itens.push({ icon:'👥', label:'Usuários', page:'usuarios' });
   }
 
@@ -1150,7 +1181,27 @@ function navegarPara(page, sub = '') {
   if (page === 'ordens')    carregarOrdens(sub);
   if (page === 'estoque')   carregarEstoque();
   if (page === 'usuarios')  carregarUsuarios();
+  if (page === 'fechamento') carregarFechamento();
 }
+
+// ── Fechamento financeiro (somente admin; o servidor valida o token) ─────────
+function carregarFechamento() {
+  if (!USUARIO || USUARIO.perfil !== 'admin') return;
+  const box = document.getElementById('fechamento-box');
+  if (!box.querySelector('iframe')) {
+    const f = document.createElement('iframe');
+    f.src = 'index.html?embed=1';
+    f.title = 'Fechamento financeiro';
+    f.style.cssText = 'width:100%;height:100%;border:0;background:var(--bg)';
+    box.appendChild(f);
+  }
+}
+window.addEventListener('message', (ev) => {
+  if (ev.origin !== location.origin || !ev.data || ev.data.type !== 'abc-ready') return;
+  if (USUARIO && USUARIO.perfil === 'admin' && TOKEN) {
+    ev.source.postMessage({ type: 'abc-token', token: TOKEN }, location.origin);
+  }
+});
 
 // ── Dashboard ────────────────────────────────────────────────────────────────
 async function carregarDashboard() {
@@ -1765,6 +1816,9 @@ document.addEventListener('keydown', e => {
     document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
   }
 });
+
+// ── Ao abrir a página: tenta retomar o login salvo ──
+restaurarSessao();
 </script>
 </body>
 </html>

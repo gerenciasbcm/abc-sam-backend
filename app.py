@@ -18,7 +18,7 @@ import jwt as pyjwt
 # ─── Config ───────────────────────────────────────────────────────────────────
 SECRET_KEY = os.environ.get("JWT_SECRET", "abc-sam-secret-2026-change-in-prod")
 DB_PATH    = os.environ.get("DB_PATH", os.path.join(os.path.dirname(__file__), "operacional.db"))
-TOKEN_EXP_HOURS = 12
+TOKEN_EXP_HOURS = 168  # 7 dias
 
 app = Flask(__name__)
 
