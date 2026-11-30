@@ -63,6 +63,21 @@ def close_db(exc):
     if db:
         db.close()
 
+PECAS_MOV_SCHEMA = """
+CREATE TABLE IF NOT EXISTS pecas_mov (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    peca_id    INTEGER NOT NULL REFERENCES pecas(id),
+    acao       TEXT NOT NULL,      -- recebida | conferida | usada | separada_devolucao | devolvida | ajuste
+    quantidade INTEGER,
+    obs        TEXT,
+    usuario_id INTEGER REFERENCES usuarios(id),
+    criado_em  TEXT NOT NULL DEFAULT (datetime('now','-3 hours'))
+);
+CREATE INDEX IF NOT EXISTS ix_pecas_mov_peca ON pecas_mov (peca_id);
+"""
+ACOES_MOV = {"recebida": "Recebida", "conferida": "Conferida", "usada": "Usada em reparo",
+             "separada_devolucao": "Separada para devolução", "devolvida": "Devolvida", "ajuste": "Ajuste de quantidade"}
+
 def init_db():
     db = sqlite3.connect(DB_PATH)
     db.row_factory = sqlite3.Row
@@ -164,6 +179,8 @@ def init_db():
     """)
     db.commit()
     db.executescript(sync_gspn.SCHEMA)
+    db.commit()
+    db.executescript(PECAS_MOV_SCHEMA)
     db.commit()
 
     # Criar usuários iniciais se não existirem
@@ -677,6 +694,10 @@ def listar_pecas():
         ORDER BY p.data_entrada ASC
     """).fetchall()
     pecas    = rows_to_list(rows)
+    ult = {r["peca_id"]: r for r in rows_to_list(db.execute("""
+        SELECT m.peca_id, m.acao, m.criado_em, u.nome AS por FROM pecas_mov m
+        LEFT JOIN usuarios u ON u.id = m.usuario_id
+        WHERE m.id IN (SELECT MAX(id) FROM pecas_mov GROUP BY peca_id)""").fetchall())}
     hoje_str = hoje()
     for peca in pecas:
         try:
@@ -695,6 +716,10 @@ def listar_pecas():
             peca["dias_em_estoque"] = None
             peca["alerta"]          = None
 
+        u_ = ult.get(peca["id"])
+        peca["ultima_acao"] = ACOES_MOV.get(u_["acao"], u_["acao"]) if u_ else None
+        peca["ultima_por"]  = u_["por"] if u_ else None
+        peca["ultima_em"]   = u_["criado_em"] if u_ else None
         if peca["prazo_devolucao"] and peca["prazo_devolucao"] < hoje_str:
             peca["devolucao_atrasada"] = True
         else:
@@ -727,6 +752,8 @@ def criar_peca():
         data.get("prazo_devolucao"),
         data.get("observacoes"),
     ))
+    db.execute("INSERT INTO pecas_mov (peca_id, acao, quantidade, obs, usuario_id) VALUES (?,?,?,?,?)",
+               (cur.lastrowid, "recebida", data.get("quantidade", 1), "Registro da peça no estoque", g.usuario_id))
     db.commit()
     logar(db, "criar_peca", "pecas", cur.lastrowid)
     db.commit()
@@ -749,10 +776,77 @@ def atualizar_peca(pid):
 
     set_clause = ", ".join(f"{k}=?" for k in campos)
     db.execute(f"UPDATE pecas SET {set_clause} WHERE id=?", (*campos.values(), pid))
+    _acao = {"devolver": "separada_devolucao", "devolvida": "devolvida"}.get(campos.get("status"))
+    if _acao:
+        db.execute("INSERT INTO pecas_mov (peca_id, acao, usuario_id, obs) VALUES (?,?,?,?)",
+                   (pid, _acao, g.usuario_id, "Status alterado na lista do estoque"))
     logar(db, "atualizar_peca", "pecas", pid, campos)
     db.commit()
     peca = row_to_dict(db.execute("SELECT * FROM pecas WHERE id=?", (pid,)).fetchone())
     return jsonify(peca)
+
+@app.route("/api/pecas/<int:pid>/mov", methods=["GET"])
+@requer_auth("admin", "estoque")
+def listar_mov_peca(pid):
+    db = get_db()
+    rows = db.execute("""SELECT m.id, m.acao, m.quantidade, m.obs, m.criado_em, u.nome AS por
+                         FROM pecas_mov m LEFT JOIN usuarios u ON u.id = m.usuario_id
+                         WHERE m.peca_id=? ORDER BY m.id DESC""", (pid,)).fetchall()
+    out = rows_to_list(rows)
+    for r in out:
+        r["acao_nome"] = ACOES_MOV.get(r["acao"], r["acao"])
+    return jsonify(out)
+
+
+@app.route("/api/pecas/<int:pid>/mov", methods=["POST"])
+@requer_auth("admin", "estoque")
+def anotar_mov_peca(pid):
+    """Anotação física do estoque: quem fez, o quê, quanto e quando (data/hora de Brasília)."""
+    data = request.get_json() or {}
+    db   = get_db()
+    peca = db.execute("SELECT * FROM pecas WHERE id=?", (pid,)).fetchone()
+    if not peca:
+        return jsonify({"erro": "Peça não encontrada"}), 404
+    acao = data.get("acao")
+    if acao not in ACOES_MOV:
+        return jsonify({"erro": "Ação inválida"}), 400
+    try:
+        qtd = int(data.get("quantidade")) if data.get("quantidade") not in (None, "") else None
+    except (TypeError, ValueError):
+        return jsonify({"erro": "Quantidade inválida"}), 400
+    if qtd is not None and qtd < 0:
+        return jsonify({"erro": "Quantidade inválida"}), 400
+    atual = peca["quantidade"]
+    novo  = atual
+    if acao in ("usada", "devolvida", "separada_devolucao"):
+        if not qtd or qtd > atual:
+            return jsonify({"erro": f"Informe uma quantidade de 1 a {atual}"}), 400
+    if acao == "usada":
+        novo = atual - qtd
+    elif acao == "recebida":
+        if not qtd:
+            return jsonify({"erro": "Informe a quantidade recebida"}), 400
+        novo = atual + qtd
+    elif acao == "ajuste":
+        if qtd is None:
+            return jsonify({"erro": "Informe a quantidade correta"}), 400
+        novo = qtd
+    obs = (data.get("obs") or "").strip()[:500] or None
+    if acao in ("ajuste",) and not obs:
+        return jsonify({"erro": "Explique o motivo do ajuste"}), 400
+
+    campos = {"quantidade": novo}
+    if acao == "separada_devolucao":
+        campos["status"] = "devolver"
+    elif acao == "devolvida":
+        campos["status"] = "devolvida"
+    db.execute(f"UPDATE pecas SET {', '.join(k + '=?' for k in campos)} WHERE id=?", (*campos.values(), pid))
+    db.execute("INSERT INTO pecas_mov (peca_id, acao, quantidade, obs, usuario_id) VALUES (?,?,?,?,?)",
+               (pid, acao, qtd, obs, g.usuario_id))
+    logar(db, "anotar_estoque", "pecas", pid, {"acao": acao, "quantidade": qtd})
+    db.commit()
+    return jsonify({"ok": True, "quantidade": novo})
+
 
 # ─── Rotas de usuários (admin) ────────────────────────────────────────────────
 @app.route("/api/usuarios", methods=["GET"])

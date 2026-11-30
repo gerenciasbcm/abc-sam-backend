@@ -994,6 +994,33 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 </div>
 
 <!-- Modal Peça -->
+<div class="modal-overlay" id="modal-mov">
+  <div class="modal">
+    <div class="modal-title"><span id="mov-titulo">Anotar no estoque</span><button class="modal-close" onclick="fecharModal('modal-mov')">×</button></div>
+    <div>
+      <div class="text-sm text-muted" id="mov-resumo" style="margin-bottom:12px"></div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">O que aconteceu *</label>
+          <select id="mov-acao" class="form-select" onchange="ajustarCampoMov()">
+            <option value="conferida">Conferi a peça (está aqui)</option>
+            <option value="recebida">Recebi mais unidades</option>
+            <option value="usada">Usei em reparo</option>
+            <option value="separada_devolucao">Separei para devolução</option>
+            <option value="devolvida">Devolvi</option>
+            <option value="ajuste">Corrigir a quantidade</option>
+          </select></div>
+        <div class="form-group"><label class="form-label" id="mov-qtd-label">Quantidade</label>
+          <input type="number" id="mov-qtd" class="form-input" min="0"></div>
+      </div>
+      <div class="form-group"><label class="form-label">Observação</label><input type="text" id="mov-obs" class="form-input" maxlength="500" placeholder="Opcional (obrigatória ao corrigir a quantidade)"></div>
+      <div id="mov-erro" class="form-erro"></div>
+      <div class="panel-title" style="margin:6px 0 8px">Histórico desta peça</div>
+      <div id="mov-hist" class="text-sm"></div>
+    </div>
+    <div class="modal-footer"><button class="btn" onclick="fecharModal('modal-mov')">Fechar</button><button class="btn btn-blue" onclick="salvarMov()">Salvar anotação</button></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-peca">
   <div class="modal">
     <div class="modal-title">
@@ -1922,7 +1949,7 @@ function renderPecas(lista) {
     <table>
       <thead><tr>
         <th>Código</th><th>Descrição</th><th>Qtd</th><th>Entrada</th>
-        <th>Dias</th><th>OS</th><th>Status</th><th>Dev. até</th><th>Ação</th>
+        <th>Dias</th><th>OS</th><th>Status</th><th>Dev. até</th><th>Última anotação</th><th>Ação</th>
       </tr></thead>
       <tbody>${lista.map(p => `
         <tr class="${p.devolucao_atrasada || p.alerta === 'critico' ? 'atrasada' : ''}">
@@ -1934,7 +1961,9 @@ function renderPecas(lista) {
           <td class="os-num">${p.numero_gspn || '—'}</td>
           <td>${statusPecaBadge(p.status)}</td>
           <td><span class="${p.devolucao_atrasada ? 'alerta-critico' : ''}">${fmtData(p.prazo_devolucao)}</span></td>
+          <td class="text-sm">${p.ultima_acao ? `${esc(p.ultima_acao)}<div class="text-muted">${esc(p.ultima_por || '—')} · ${fmtDH(p.ultima_em)}</div>` : '<span class="text-muted">Sem anotação</span>'}</td>
           <td>
+            <button class="btn" style="padding:5px 10px;font-size:12.5px;margin-right:6px" onclick="abrirMov(${p.id})">Anotar</button>
             <select class="form-select" onchange="atualizarStatusPeca(${p.id}, this.value)" style="width:auto;padding:5px 30px 5px 10px;font-size:12.5px">
               <option value="">Status...</option>
               <option value="disponivel" ${p.status==='disponivel'?'selected':''}>Disponível</option>
@@ -1946,6 +1975,43 @@ function renderPecas(lista) {
         </tr>`).join('')}
       </tbody>
     </table>`;
+}
+
+// ── Anotações do estoque (quem fez, o quê, quanto, quando) ─────────────────
+let _movPeca = null;
+function ajustarCampoMov() {
+  const a = document.getElementById('mov-acao').value, q = document.getElementById('mov-qtd'), l = document.getElementById('mov-qtd-label');
+  l.textContent = a === 'ajuste' ? 'Quantidade correta *' : (a === 'conferida' ? 'Quantidade que contei' : 'Quantidade *');
+  if (a === 'conferida') q.value = '';
+  else if (!q.value) q.value = a === 'ajuste' ? (_movPeca ? _movPeca.quantidade : '') : '1';
+}
+async function abrirMov(id) {
+  _movPeca = _pecas.find(p => p.id === id); if (!_movPeca) return;
+  document.getElementById('mov-titulo').textContent = 'Anotar — ' + _movPeca.codigo;
+  document.getElementById('mov-resumo').textContent = `${_movPeca.descricao} · ${_movPeca.quantidade} un. no sistema`;
+  document.getElementById('mov-acao').value = 'conferida';
+  document.getElementById('mov-qtd').value = ''; document.getElementById('mov-obs').value = ''; document.getElementById('mov-erro').textContent = '';
+  ajustarCampoMov(); abrirModal('modal-mov'); carregarHistMov();
+}
+async function carregarHistMov() {
+  const el = document.getElementById('mov-hist'); el.innerHTML = skeleton(2);
+  try {
+    const h = await api('GET', `/api/pecas/${_movPeca.id}/mov`);
+    el.innerHTML = h.length ? h.map(m => `<div style="padding:7px 0;border-top:1px solid var(--line, #E6EAF2)"><b>${esc(m.acao_nome)}</b>${m.quantidade != null ? ` · ${m.quantidade} un.` : ''}
+      <div class="text-muted">${esc(m.por || '—')} · ${fmtDH(m.criado_em)}${m.obs ? ' · ' + esc(m.obs) : ''}</div></div>`).join('') : '<span class="text-muted">Nenhuma anotação ainda.</span>';
+  } catch (e) { el.textContent = e.message; }
+}
+async function salvarMov() {
+  const erro = document.getElementById('mov-erro'); erro.textContent = '';
+  const body = { acao: document.getElementById('mov-acao').value, quantidade: document.getElementById('mov-qtd').value, obs: document.getElementById('mov-obs').value };
+  try {
+    await api('POST', `/api/pecas/${_movPeca.id}/mov`, body);
+    toast('Anotação salva');
+    const novo = await api('GET', '/api/pecas'); _pecas = novo; renderEstoqueStats(_pecas); filtrarPecas();
+    _movPeca = _pecas.find(p => p.id === _movPeca.id) || _movPeca;
+    document.getElementById('mov-resumo').textContent = `${_movPeca.descricao} · ${_movPeca.quantidade} un. no sistema`;
+    document.getElementById('mov-qtd').value = ''; document.getElementById('mov-obs').value = ''; ajustarCampoMov(); carregarHistMov();
+  } catch (e) { erro.textContent = e.message; }
 }
 
 function statusPecaBadge(s) {
