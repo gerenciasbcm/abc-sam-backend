@@ -1541,11 +1541,11 @@ function celulaResp(i) {
   const eu = _fila.eu;
   if (USUARIO.perfil === 'admin') {
     const pess = _fila.responsaveis[i.setor] || [];
-    return `<select class="form-select" style="min-width:140px" onchange="salvarFila('${esc(i.so_nro)}','responsavel_id',this.value?parseInt(this.value):null,this)"><option value="">— sem responsável —</option>${pess.map(p => `<option value="${p.id}" ${p.id === i.responsavel_id ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select>`;
+    return `<select class="form-select" style="min-width:140px" onchange="salvarFila('${esc(i.so_nro)}','responsavel_id',this.value?parseInt(this.value):null,this)"><option value="">— sem responsável —</option>${pess.map(p => `<option value="${p.id}" ${p.id === i.responsavel_id ? 'selected' : ''}>${esc(p.nome)} (login: ${esc(p.usuario)})</option>`).join('')}</select>`;
   }
   if (!i.responsavel_id) return `<button class="btn" style="padding:5px 10px;font-size:12.5px" onclick="salvarFila('${esc(i.so_nro)}','responsavel_id',${eu})">Pegar para mim</button>`;
-  if (i.responsavel_id === eu) return `<b>Você</b><div><a href="#" class="text-sm" onclick="salvarFila('${esc(i.so_nro)}','responsavel_id',null);return false">Devolver</a></div>`;
-  return esc(i.responsavel_nome || '—');
+  if (i.responsavel_id === eu) return `<b>Você</b> <span class="text-sm text-muted">(login: ${esc(USUARIO.usuario || '')})</span><div><a href="#" class="text-sm" onclick="salvarFila('${esc(i.so_nro)}','responsavel_id',null);return false">Devolver</a></div>`;
+  return esc(i.responsavel_nome || '—') + `<div class="text-sm text-muted">login: ${esc(i.responsavel_login || '')}</div>`;
 }
 async function distribuirFila() {
   if (!confirm('Repartir em rodízio as OS deste setor que ainda não têm responsável?')) return;

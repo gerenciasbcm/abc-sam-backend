@@ -310,7 +310,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         perfis = PERFIS_DO_SETOR.get(setor, ["admin"])
         marc = ",".join("?" * len(perfis))
         return rows_to_list(db.execute(
-            f"SELECT u.id, u.nome FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE u.ativo=1 AND p.slug IN ({marc}) ORDER BY u.nome",
+            f"SELECT u.id, u.nome, u.usuario FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE u.ativo=1 AND p.slug IN ({marc}) ORDER BY u.nome",
             perfis).fetchall())
 
     @app.route("/api/gspn/distribuir", methods=["POST"])
@@ -349,7 +349,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.status, o.motivo,
                    o.app_data, o.criado, {SETOR_SQL} AS setor,
                    COALESCE(t.situacao,'A fazer') AS situacao, t.obs, t.atualizado_em, u.nome AS atualizado_por,
-                   t.responsavel_id, ur.nome AS responsavel_nome
+                   t.responsavel_id, ur.nome AS responsavel_nome, ur.usuario AS responsavel_login
             FROM gspn_os o
             LEFT JOIN gspn_trabalho t ON t.so_nro = o.so_nro
             LEFT JOIN usuarios u ON u.id = t.atualizado_por
