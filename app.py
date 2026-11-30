@@ -11,7 +11,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from flask import Flask, request, jsonify, g
+from flask import Flask, request, jsonify, g, send_from_directory
 
 import jwt as pyjwt
 import sync_gspn
@@ -860,6 +860,22 @@ sync_gspn.registrar(app, get_db, requer_auth, rows_to_list)
 @app.route("/api/health", methods=["GET"])
 def health():
     return jsonify({"ok": True, "sistema": "ABC SAM Operacional", "versao": "1.0.0"})
+
+# Painel servido também por aqui (alternativa gratuita enquanto o Netlify estiver com deploys pausados)
+_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+@app.route("/painel", methods=["GET"])
+@app.route("/operacional.html", methods=["GET"])
+def painel_html():
+    r = send_from_directory(_BASE_DIR, "operacional.html")
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+@app.route("/index.html", methods=["GET"])
+def fechamento_html():
+    r = send_from_directory(_BASE_DIR, "index.html")
+    r.headers["Cache-Control"] = "no-cache"
+    return r
 
 @app.route("/", methods=["GET"])
 def root():
