@@ -809,6 +809,8 @@ def importar_pecas_gspn():
         if not cod:
             continue
         desc = (it.get("descricao") or "").strip() or cod
+        if "JIG" in desc.upper():   # JIGs (ferramentas) não entram no estoque de peças
+            continue
         total = int(it.get("qtd_total") or 0)
         tec = int(it.get("qtd_tecnico") or 0)
         loc = (it.get("localizacao") or "").strip() or None

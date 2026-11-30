@@ -1694,11 +1694,19 @@ async function carregarDashboard() {
               <div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Situação</th></tr></thead><tbody>${top.map(i => `<tr class="atrasada" style="cursor:pointer" onclick="navegarPara('fila','${i.setor}')"><td class="os-num">${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td class="alerta-critico">${fmtData(i.app_data)}</td><td>${esc(i.situacao)}</td></tr>`).join('')}</tbody></table></div></div>` : '') + extra.innerHTML;
           animarBarras();
         } else if (USUARIO.perfil === 'estoque') {
+          // Estoque não trabalha com tarefas/prioridades: a tela inicial é só do estoque
           const pc = await api('GET', '/api/pecas');
-          const nc = pc.filter(p => p.origem === 'GSPN' && !p.conferida_em).length;
-          extra.innerHTML = `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Estoque para conferir</div>
-              <div class="panel-sub">${nc} de ${pc.length} peças vieram do GSPN e ainda não foram conferidas fisicamente</div></div>
-              <button class="btn" onclick="navegarPara('estoque')">Abrir estoque</button></div></div>` + extra.innerHTML;
+          const nc = pc.filter(p => p.origem === 'GSPN' && !p.conferida_em);
+          const c90 = pc.filter(p => p.alerta === 'critico').length, dev = pc.filter(p => p.devolucao_atrasada).length;
+          document.getElementById('dash-sub').textContent = `Olá, ${USUARIO.nome.split(' ')[0]}! Aqui está o resumo do estoque.`;
+          wrap.innerHTML =
+            statCard('Peças no estoque', pc.length, 'blue', 'estoque') +
+            statCard('A conferir (vindas do GSPN)', nc.length, nc.length ? 'amber' : 'green', 'check') +
+            statCard('Peças +90 dias', c90, c90 ? 'red' : 'green', 'clock') +
+            statCard('Devoluções atrasadas', dev, dev ? 'red' : 'green', 'undo');
+          extra.innerHTML = `<div class="panel"><div class="panel-head"><div><div class="panel-title">Conferência física</div>
+              <div class="panel-sub">${nc.length} de ${pc.length} peças vieram do GSPN e ainda não foram conferidas. Use "Anotar → Conferida" em cada uma.</div></div>
+              <button class="btn" onclick="navegarPara('estoque')">Abrir estoque</button></div></div>`;
         }
       } catch (e) { /* painel extra é opcional */ }
     }
