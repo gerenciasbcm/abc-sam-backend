@@ -1684,7 +1684,7 @@ async function carregarDashboard() {
       extra.innerHTML = prog + (lista.length
         ? `<div class="panel"><div class="panel-head" style="padding-bottom:10px"><div><div class="panel-title">Prioridades de hoje</div><div class="panel-sub">Atrasadas e com prazo para hoje</div></div></div>
            <div class="task-list">${lista.map(linhaTarefa).join('')}</div></div>`
-        : `<div class="panel">${vazio('check', 'Nenhuma tarefa urgente hoje', 'Você está em dia.', true)}</div>`);
+        : `<div class="panel" id="dash-vazio">${vazio('check', 'Nenhuma tarefa urgente hoje', 'Você está em dia.', true)}</div>`);
       animarBarras();
       // Fila do setor (OS do GSPN) e estoque a conferir, conforme o perfil
       try {
@@ -1699,6 +1699,13 @@ async function carregarDashboard() {
               <div class="bar-track"><div class="bar-fill ${x.atrasadas ? 'red' : 'blue'}" data-w="${tot ? Math.round(x.total / tot * 100) : 0}"></div></div><div class="bar-num">${x.total}${x.atrasadas ? ' · ' + x.atrasadas + ' atras.' : ''}</div></div>`).join('')}</div></div>` +
             (top.length ? `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Comece por estas</div><div class="panel-sub">${minhas.length ? "As suas mais atrasadas" : "As mais atrasadas do setor"}</div></div></div>
               <div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Situação</th></tr></thead><tbody>${top.map(i => `<tr class="atrasada" style="cursor:pointer" onclick="navegarPara('fila','${i.setor}')"><td class="os-num">${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td class="alerta-critico">${fmtData(i.app_data)}</td><td>${esc(i.situacao)}</td></tr>`).join('')}</tbody></table></div></div>` : '') + extra.innerHTML;
+          // OS vencidas do GSPN também são urgência: o resumo e o aviso de "em dia" precisam concordar com a fila
+          wrap.innerHTML =
+            statCard('Atrasadas', urgent.length + atr, (urgent.length + atr) ? 'red' : 'green', 'alert', atr ? `${atr} OS do GSPN vencidas` : '') +
+            statCard('Para hoje', hj.length, hj.length ? 'amber' : '', 'cal') +
+            statCard('Pendentes', pend.length + fz, 'blue', 'clock', fz ? `${fz} OS a fazer` : '') +
+            statCard('Concluídas', conc, 'green', 'check');
+          if (tot) { const v = document.getElementById('dash-vazio'); if (v) v.remove(); }
           animarBarras();
         }
         if (USUARIO.perfil === 'estoque') {
