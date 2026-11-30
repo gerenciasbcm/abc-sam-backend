@@ -715,6 +715,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
           <div class="table-toolbar">
             <input type="text" class="table-search" placeholder="Buscar OS, cliente ou modelo..." id="fila-busca" oninput="renderFila()">
             <select class="form-select" style="width:auto" id="fila-sit" onchange="renderFila()"><option value="">Todas as situações</option></select>
+            <select class="form-select" style="width:auto" id="fila-grupo" onchange="renderFila()" title="DTV In-Home"><option value="">DTV In-Home: todas</option><option value="agendada">Agendadas (técnico DTV)</option><option value="inhome">Direcionadas ao In-Home</option><option value="estoque">Aguardando pedido de peça</option><option value="acompanhamento">Em acompanhamento</option><option value="conferir">Conferir agenda manualmente</option></select>
             <select class="form-select" style="width:auto" id="fila-resp" onchange="renderFila()"><option value="">Todas as pessoas</option><option value="eu">Só as minhas</option><option value="sem">Sem responsável</option></select>
             <label class="text-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="fila-atr" onchange="renderFila()"> Só atrasadas</label>
             <button class="btn" id="fila-distribuir" style="display:none" onclick="distribuirFila()">Distribuir as sem responsável</button>
@@ -1377,10 +1378,11 @@ function construirSidebar() {
   if (p === 'dtv' || p === 'admin') operacao.push({ icon:'tv',  label:'TVs (cadastro manual)', page:'ordens', sub:'dtv' });
   if (p === 'mx'  || p === 'admin') operacao.push({ icon:'lab', label:'Laboratório (cadastro manual)', page:'ordens', sub:'mx' });
   if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Estoque', page:'estoque' });
-  const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', troca:'Trocas', outros:'Outros (revisar)' };
-  if (p === 'admin') ['balcao','inhome','troca','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
-  else if (['balcao','inhome'].includes(p)) operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:p });
-  if (p === 'balcao') operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' });
+  const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', troca:'Trocas', dtv:'DTV', mx:'MX', estoque:'Pedidos de peças (estoque)', dtv_inhome:'DTV In-Home', outros:'Outros (revisar)' };
+  if (p === 'admin') ['balcao','inhome','dtv_inhome','dtv','mx','estoque','troca','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
+  else if (p === 'balcao') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'balcao' }); operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' }); }
+  else if (p === 'inhome') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'inhome' }); operacao.push({ icon:'tarefas', label:'DTV In-Home (acompanhamento)', page:'fila', sub:'dtv_inhome' }); }
+  else if (['dtv','mx','estoque'].includes(p)) operacao.push({ icon:'tarefas', label:p === 'estoque' ? 'Pedidos de peças (GSPN)' : 'Minha fila GSPN', page:'fila', sub:p });
   const admin = [], fechamento = [];
   if (p === 'admin') {
     admin.push({ icon:'clock', label:'Sincronização GSPN', page:'sync' });
@@ -1562,19 +1564,22 @@ function renderFila() {
   const st = document.getElementById('fila-sit').value;
   const so = document.getElementById('fila-atr').checked;
   const rs = document.getElementById('fila-resp').value;
+  const gp = document.getElementById('fila-grupo').value;
   const lista = _fila.itens.filter(i =>
     (!q || [i.so_nro, i.cliente, i.modelo, i.cidade].some(v => (v || '').toLowerCase().includes(q))) &&
     (!st || i.situacao === st) && (!so || i.atrasada) &&
-    (!rs || (rs === 'eu' ? i.responsavel_id === _fila.eu : !i.responsavel_id)));
+    (!rs || (rs === 'eu' ? i.responsavel_id === _fila.eu : !i.responsavel_id)) && (!gp || i.dtv_inhome === gp));
   if (!lista.length) { document.getElementById('fila-wrap').innerHTML = vazio('check', 'Nenhuma OS nesta fila', 'Ajuste os filtros ou aguarde a próxima consulta ao GSPN.', true); return; }
   document.getElementById('fila-wrap').innerHTML = `<div style="overflow-x:auto;max-width:100%"><table><thead><tr>
       <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th>${USUARIO.perfil === 'admin' ? '<th>Setor</th>' : ''}<th>Responsável</th><th>Situação</th><th>Observação</th><th>O que fazer agora</th></tr></thead><tbody>` +
     lista.map(i => `<tr class="${i.atrasada ? 'atrasada' : ''}">
-      <td class="os-num">${esc(i.so_nro)}<br><span class="text-sm text-muted">${esc(i.tipo_servico || '')}</span></td>
+      <td class="os-num">${esc(i.so_nro)}<br><span class="text-sm text-muted">${esc(i.tipo_servico || '')}</span>
+        <div>${i.categoria ? `<span class="badge" style="background:${i.categoria === 'DTV' ? '#dbeafe' : '#ede9fe'};color:#1e293b;padding:1px 7px;border-radius:10px;font-size:11px">${i.categoria}${i.tipo_servico === 'Em Domicílio' && i.categoria === 'DTV' ? ' In-Home' : ''}</span>` : '<span class="badge" style="background:#fef3c7;color:#92400e;padding:1px 7px;border-radius:10px;font-size:11px">categoria a conferir</span>'}</div>
+        ${i.area_motivo ? `<div class="text-sm ${/CONFERIR/.test(i.area_motivo) ? 'alerta-critico' : 'text-muted'}" style="max-width:230px">${esc(i.area_motivo)}</div>` : ''}</td>
       <td>${esc(i.cliente || '—')}<div class="text-sm text-muted">${esc(i.cidade || '')}</div></td>
       <td>${esc(i.modelo || '—')}${i.motivo ? `<div class="text-sm text-muted">${esc(i.motivo)}</div>` : ''}</td>
       <td><span class="${i.atrasada ? 'alerta-critico' : ''}">${i.app_data ? fmtData(i.app_data) : '—'}</span></td>
-      ${USUARIO.perfil === 'admin' ? `<td><select class="form-select" style="min-width:130px" title="Dúvida de classificação? Escolha o setor" onchange="salvarFila('${esc(i.so_nro)}','setor',this.value,this)">${_fila.setores.length ? ['balcao','inhome','troca','outros'].map(k => `<option value="${k}" ${k === i.setor ? 'selected' : ''}>${{balcao:'Balcão',inhome:'In-Home',troca:'Trocas',outros:'Outros (revisar)'}[k]}</option>`).join('') : ''}</select>${i.setor_manual ? '<div class="text-sm text-muted">escolhido por você</div>' : ''}</td>` : ''}
+      ${USUARIO.perfil === 'admin' ? `<td><select class="form-select" style="min-width:130px" title="Dúvida de classificação? Escolha o setor" onchange="salvarFila('${esc(i.so_nro)}','setor',this.value,this)">${_fila.setores.length ? ['balcao','inhome','dtv_inhome','dtv','mx','estoque','troca','outros'].map(k => `<option value="${k}" ${k === i.setor ? 'selected' : ''}>${{balcao:'Balcão',inhome:'In-Home',dtv_inhome:'DTV In-Home',dtv:'DTV',mx:'MX',estoque:'Estoque (pedido de peça)',troca:'Trocas',outros:'Outros (revisar)'}[k]}</option>`).join('') : ''}</select>${i.setor_manual ? '<div class="text-sm text-muted">escolhido por você</div>' : ''}</td>` : ''}
       <td>${celulaResp(i)}</td>
       <td><select class="form-select" style="min-width:170px" onchange="salvarFila('${esc(i.so_nro)}','situacao',this.value,this)">${_fila.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
         ${i.atualizado_por ? `<div class="text-sm text-muted">${esc(i.atualizado_por)} · ${fmtDH(i.atualizado_em)}</div>` : ''}</td>
@@ -1651,7 +1656,7 @@ async function carregarDashboard() {
             <button class="btn" onclick="navegarPara('sync')">Ver sincronização</button></div>
             <div class="panel-body">${barras(g.por_status.map((r, i) => ({ ...r, cor: tipoCor[i % 5] })), g.ativas)}</div></div>
           <div class="panel"><div class="panel-head"><div><div class="panel-title">Tarefas por setor</div><div class="panel-sub">Clique para abrir a fila do setor</div></div></div>
-            <div class="panel-body">${g.por_setor.map(r => `<div class="bar-row" style="cursor:pointer" onclick="navegarPara('fila','${r.setor}')"><div>${esc({balcao:'Balcão',inhome:'In-Home',troca:'Trocas',outros:'Outros (revisar)'}[r.setor] || r.setor)}</div>
+            <div class="panel-body">${g.por_setor.map(r => `<div class="bar-row" style="cursor:pointer" onclick="navegarPara('fila','${r.setor}')"><div>${esc({balcao:'Balcão',inhome:'In-Home',troca:'Trocas',dtv:'DTV',mx:'MX',estoque:'Estoque (pedidos de peça)',dtv_inhome:'DTV In-Home',outros:'Outros (revisar)'}[r.setor] || r.setor)}</div>
               <div class="bar-track"><div class="bar-fill ${r.atrasadas ? 'red' : 'blue'}" data-w="${g.ativas ? Math.round(r.qtd / g.ativas * 100) : 0}"></div></div><div class="bar-num">${r.qtd}${r.atrasadas ? ` <span class="text-sm" style="color:var(--red)">(${r.atrasadas} atras.)</span>` : ''}</div></div>`).join('')}</div></div>
         </div>` + (g.mais_atrasadas.length ? `<div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">OS do GSPN mais atrasadas</div><div class="panel-sub">Data de atendimento já passou e a OS segue pendente</div></div></div>
           <div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Status</th><th>Atendimento</th></tr></thead><tbody>${g.mais_atrasadas.map(o => `<tr><td>${esc(o.so_nro)}</td><td>${esc(o.cliente || '—')}</td><td>${esc(o.modelo || '—')}</td><td>${esc(o.status || '—')}</td><td>${esc(o.app_data || '—')}</td></tr>`).join('')}</tbody></table></div></div>` : '');
@@ -1683,7 +1688,7 @@ async function carregarDashboard() {
       animarBarras();
       // Fila do setor (OS do GSPN) e estoque a conferir, conforme o perfil
       try {
-        if (['balcao', 'inhome'].includes(USUARIO.perfil)) {
+        if (['balcao', 'inhome', 'dtv', 'mx', 'estoque'].includes(USUARIO.perfil)) {
           const f = await api('GET', '/api/gspn/fila');
           const tot = f.setores.reduce((a, x) => a + x.total, 0), atr = f.setores.reduce((a, x) => a + x.atrasadas, 0), fz = f.setores.reduce((a, x) => a + x.a_fazer, 0);
           const minhas = f.itens.filter(i => i.responsavel_id === f.eu), semResp = f.itens.filter(i => !i.responsavel_id).length;
@@ -1695,7 +1700,8 @@ async function carregarDashboard() {
             (top.length ? `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Comece por estas</div><div class="panel-sub">${minhas.length ? "As suas mais atrasadas" : "As mais atrasadas do setor"}</div></div></div>
               <div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Situação</th></tr></thead><tbody>${top.map(i => `<tr class="atrasada" style="cursor:pointer" onclick="navegarPara('fila','${i.setor}')"><td class="os-num">${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td class="alerta-critico">${fmtData(i.app_data)}</td><td>${esc(i.situacao)}</td></tr>`).join('')}</tbody></table></div></div>` : '') + extra.innerHTML;
           animarBarras();
-        } else if (USUARIO.perfil === 'estoque') {
+        }
+        if (USUARIO.perfil === 'estoque') {
           // Estoque não trabalha com tarefas/prioridades: a tela inicial é só do estoque
           const pc = await api('GET', '/api/pecas');
           const nc = pc.filter(p => p.origem === 'GSPN' && !p.conferida_em);
@@ -1708,7 +1714,7 @@ async function carregarDashboard() {
             statCard('Devoluções atrasadas', dev, dev ? 'red' : 'green', 'undo');
           extra.innerHTML = `<div class="panel"><div class="panel-head"><div><div class="panel-title">Conferência física</div>
               <div class="panel-sub">${nc.length} de ${pc.length} peças vieram do GSPN e ainda não foram conferidas. Use "Anotar → Conferida" em cada uma.</div></div>
-              <button class="btn" onclick="navegarPara('estoque')">Abrir estoque</button></div></div>`;
+              <button class="btn" onclick="navegarPara('estoque')">Abrir estoque</button></div></div>` + extra.innerHTML;
         }
       } catch (e) { /* painel extra é opcional */ }
     }
@@ -1724,7 +1730,7 @@ async function carregarPendenciasAuto() {
   if (!box) return;
   box.innerHTML = '';
   try {
-    if (['balcao', 'inhome'].includes(USUARIO.perfil)) {
+    if (['balcao', 'inhome', 'dtv', 'mx', 'estoque'].includes(USUARIO.perfil)) {
       const f = await api('GET', '/api/gspn/fila');
       const minhas = f.itens.filter(i => i.responsavel_id === f.eu);
       const base = minhas.length ? minhas : f.itens;
@@ -1736,7 +1742,8 @@ async function carregarPendenciasAuto() {
           <button class="btn btn-blue" onclick="navegarPara('fila','${f.setores[0] ? f.setores[0].slug : ''}')">Abrir fila completa</button></div>
         ${abertas.length ? `<div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Situação</th></tr></thead><tbody>${abertas.map(i => `<tr class="${i.atrasada ? 'atrasada' : ''}" style="cursor:pointer" onclick="navegarPara('fila','${i.setor}')"><td class="os-num">${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td class="${i.atrasada ? 'alerta-critico' : ''}">${i.app_data ? fmtData(i.app_data) : '—'}</td><td>${esc(i.situacao)}</td></tr>`).join('')}</tbody></table></div>`
           : vazio('check', 'Nenhuma OS pendente no seu setor', 'Quando o GSPN trouxer novas, elas aparecem aqui.', true)}</div>`;
-    } else if (USUARIO.perfil === 'estoque') {
+    }
+    if (USUARIO.perfil === 'estoque') {
       const pc = await api('GET', '/api/pecas');
       const nc = pc.filter(p => p.origem === 'GSPN' && !p.conferida_em);
       box.innerHTML = `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div>
