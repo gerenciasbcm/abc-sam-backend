@@ -10,6 +10,12 @@ from flask import request, jsonify, g
 
 BRT = timezone(timedelta(hours=-3))
 
+# Tipo de serviço do GSPN -> setor que cuida da OS (só organização interna do ABC SAM)
+SETORES = {"balcao": "Balcão", "inhome": "In-Home", "estoque": "Estoque (devoluções)", "outros": "Outros (revisar)"}
+SETOR_SQL = ("CASE o.tipo_servico WHEN 'Balcão' THEN 'balcao' WHEN 'Em Domicílio' THEN 'inhome' "
+             "WHEN 'Return Handling' THEN 'estoque' ELSE 'outros' END")
+SITUACOES = ["A fazer", "Em andamento", "Aguardando peça", "Aguardando cliente", "Feito (conferir no GSPN)"]
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS gspn_execucoes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,6 +47,10 @@ CREATE TABLE IF NOT EXISTS gspn_eventos (
     referencia TEXT, detalhe TEXT, criado_em TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS ix_gspn_ev_exec ON gspn_eventos (execucao_id);
+CREATE TABLE IF NOT EXISTS gspn_trabalho (
+    so_nro TEXT PRIMARY KEY, situacao TEXT NOT NULL DEFAULT 'A fazer', obs TEXT,
+    atualizado_por INTEGER, atualizado_em TEXT
+);
 CREATE TABLE IF NOT EXISTS feriados_extra (
     data TEXT PRIMARY KEY, descricao TEXT NOT NULL, criado_por INTEGER,
     criado_em TEXT NOT NULL DEFAULT (datetime('now'))
@@ -282,5 +292,69 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     def feriados_remover(data):
         db = get_db()
         db.execute("DELETE FROM feriados_extra WHERE data=?", (data,))
+        db.commit()
+        return jsonify({"ok": True})
+
+
+    # ── Fila de trabalho por setor (organiza as OS lidas do GSPN; nada é gravado no GSPN) ──
+    def _setores_do_perfil(perfil):
+        if perfil == "admin":
+            return list(SETORES)
+        return [perfil] if perfil in ("balcao", "inhome", "estoque") else []
+
+    @app.route("/api/gspn/fila", methods=["GET"])
+    @requer_auth()
+    def gspn_fila():
+        permitidos = _setores_do_perfil(g.perfil)
+        pedido = request.args.get("setor", "")
+        setor = pedido if pedido in permitidos else None
+        if pedido and not setor:
+            return jsonify({"erro": "Sem acesso a este setor"}), 403
+        db = get_db()
+        brt = (datetime.now(BRT)).strftime("%Y-%m-%d")
+        rows = db.execute(f"""
+            SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.status, o.motivo,
+                   o.app_data, o.criado, {SETOR_SQL} AS setor,
+                   COALESCE(t.situacao,'A fazer') AS situacao, t.obs, t.atualizado_em, u.nome AS atualizado_por
+            FROM gspn_os o
+            LEFT JOIN gspn_trabalho t ON t.so_nro = o.so_nro
+            LEFT JOIN usuarios u ON u.id = t.atualizado_por
+            WHERE o.ativa = 1
+            ORDER BY (o.app_data IS NULL), o.app_data, o.so_nro""").fetchall()
+        itens, resumo = [], {k: {"slug": k, "nome": SETORES[k], "total": 0, "atrasadas": 0, "a_fazer": 0} for k in permitidos}
+        for r in rows_to_list(rows):
+            if r["setor"] not in resumo:
+                continue
+            r["atrasada"] = bool(r["app_data"] and r["app_data"] < brt)
+            m = resumo[r["setor"]]
+            m["total"] += 1
+            m["atrasadas"] += 1 if r["atrasada"] else 0
+            m["a_fazer"] += 1 if r["situacao"] == "A fazer" else 0
+            if not setor or r["setor"] == setor:
+                itens.append(r)
+        ult = db.execute("SELECT concluida_em FROM gspn_execucoes WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
+        return jsonify({"setores": list(resumo.values()), "itens": itens, "situacoes": SITUACOES,
+                        "ultima_consulta": ult["concluida_em"] if ult else None})
+
+    @app.route("/api/gspn/fila/<so_nro>", methods=["PATCH"])
+    @requer_auth()
+    def gspn_fila_atualizar(so_nro):
+        db = get_db()
+        o = db.execute(f"SELECT {SETOR_SQL} AS setor FROM gspn_os o WHERE so_nro=?", (so_nro,)).fetchone()
+        if not o:
+            return jsonify({"erro": "OS não encontrada"}), 404
+        if o["setor"] not in _setores_do_perfil(g.perfil):
+            return jsonify({"erro": "Acesso negado para este setor"}), 403
+        b = request.get_json(silent=True) or {}
+        atual = db.execute("SELECT situacao, obs FROM gspn_trabalho WHERE so_nro=?", (so_nro,)).fetchone()
+        situacao = b.get("situacao", atual["situacao"] if atual else "A fazer")
+        if situacao not in SITUACOES:
+            return jsonify({"erro": "Situação inválida"}), 400
+        obs = (b.get("obs") if "obs" in b else (atual["obs"] if atual else None))
+        obs = (obs or "").strip()[:500] or None
+        db.execute("""INSERT INTO gspn_trabalho (so_nro, situacao, obs, atualizado_por, atualizado_em) VALUES (?,?,?,?,?)
+                      ON CONFLICT(so_nro) DO UPDATE SET situacao=excluded.situacao, obs=excluded.obs,
+                      atualizado_por=excluded.atualizado_por, atualizado_em=excluded.atualizado_em""",
+                   (so_nro, situacao, obs, g.usuario_id, agora()))
         db.commit()
         return jsonify({"ok": True})

@@ -701,6 +701,27 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div id="fechamento-box" class="fech-box"></div>
       </div>
 
+      <!-- ── Fila GSPN por setor ── -->
+      <div class="page" id="page-fila">
+        <div class="page-header">
+          <div>
+            <div class="page-title" id="fila-titulo">Serviços e tarefas</div>
+            <div class="page-sub" id="fila-sub"></div>
+          </div>
+          <button class="btn" onclick="carregarFila(_subAtual)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Atualizar</button>
+        </div>
+        <div class="stats-row" id="fila-stats"></div>
+        <div class="table-wrap">
+          <div class="table-toolbar">
+            <input type="text" class="table-search" placeholder="Buscar OS, cliente ou modelo..." id="fila-busca" oninput="renderFila()">
+            <select class="form-select" style="width:auto" id="fila-sit" onchange="renderFila()"><option value="">Todas as situações</option></select>
+            <label class="text-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="fila-atr" onchange="renderFila()"> Só atrasadas</label>
+          </div>
+          <div id="fila-wrap"></div>
+        </div>
+        <div class="text-sm text-muted mt-16">As OS vêm do GSPN (somente leitura). A situação e a observação são anotações internas do ABC SAM: marcar como feito aqui não altera nada no GSPN, então conclua a OS lá normalmente.</div>
+      </div>
+
       <!-- ── Tarefas ── -->
       <div class="page" id="page-tarefas">
         <div class="page-header">
@@ -1326,6 +1347,9 @@ function construirSidebar() {
   if (p === 'dtv' || p === 'admin') operacao.push({ icon:'tv',  label:'OS — Televisores', page:'ordens', sub:'dtv' });
   if (p === 'mx'  || p === 'admin') operacao.push({ icon:'lab', label:'OS — Laboratório', page:'ordens', sub:'mx' });
   if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Estoque', page:'estoque' });
+  const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', estoque:'Estoque (devoluções)', outros:'Outros (revisar)' };
+  if (p === 'admin') ['balcao','inhome','estoque','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
+  else if (['balcao','inhome','estoque'].includes(p)) operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:p });
   const admin = [], fechamento = [];
   if (p === 'admin') {
     admin.push({ icon:'clock', label:'Sincronização GSPN', page:'sync' });
@@ -1392,6 +1416,7 @@ function navegarPara(page, sub = '') {
   if (page === 'estoque')   carregarEstoque();
   if (page === 'usuarios')  carregarUsuarios();
   if (page === 'sync')      carregarSync();
+  if (page === 'fila')      carregarFila(sub);
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
 
@@ -1422,6 +1447,56 @@ window.addEventListener('message', (ev) => {
     _fechPronto = true; enviarNavFechamento(_fechSub);
   }
 });
+
+// ── Fila GSPN por setor ──────────────────────────────────────────────────────
+let _fila = null;
+async function carregarFila(setor) {
+  document.getElementById('fila-wrap').innerHTML = skeleton(4);
+  try {
+    _fila = await api('GET', '/api/gspn/fila?setor=' + encodeURIComponent(setor || ''));
+    const m = _fila.setores.find(x => x.slug === setor) || { nome: 'Serviços', total: 0, atrasadas: 0, a_fazer: 0 };
+    document.getElementById('fila-titulo').textContent = `${m.nome} — serviços e tarefas`;
+    document.getElementById('fila-sub').textContent = _fila.ultima_consulta ? `Última consulta ao GSPN: ${fmtDH(_fila.ultima_consulta)}` : 'Ainda não há consulta ao GSPN';
+    const andamento = _fila.itens.filter(i => i.situacao === 'Em andamento').length;
+    document.getElementById('fila-stats').innerHTML =
+      statCard('OS pendentes', m.total, 'blue', 'os') +
+      statCard('Atrasadas', m.atrasadas, m.atrasadas ? 'red' : 'green', 'clock') +
+      statCard('A fazer', m.a_fazer, m.a_fazer ? 'amber' : 'green', 'tarefas') +
+      statCard('Em andamento', andamento, '', 'edit');
+    document.getElementById('fila-sit').innerHTML = '<option value="">Todas as situações</option>' + _fila.situacoes.map(x => `<option>${esc(x)}</option>`).join('');
+    renderFila();
+  } catch (e) {
+    document.getElementById('fila-wrap').innerHTML = vazio('alert', 'Não foi possível carregar', esc(e.message));
+  }
+}
+function renderFila() {
+  if (!_fila) return;
+  const q = document.getElementById('fila-busca').value.toLowerCase();
+  const st = document.getElementById('fila-sit').value;
+  const so = document.getElementById('fila-atr').checked;
+  const lista = _fila.itens.filter(i =>
+    (!q || [i.so_nro, i.cliente, i.modelo, i.cidade].some(v => (v || '').toLowerCase().includes(q))) &&
+    (!st || i.situacao === st) && (!so || i.atrasada));
+  if (!lista.length) { document.getElementById('fila-wrap').innerHTML = vazio('check', 'Nenhuma OS nesta fila', 'Ajuste os filtros ou aguarde a próxima consulta ao GSPN.', true); return; }
+  document.getElementById('fila-wrap').innerHTML = `<table><thead><tr>
+      <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Situação</th><th>Observação</th></tr></thead><tbody>` +
+    lista.map(i => `<tr class="${i.atrasada ? 'atrasada' : ''}">
+      <td class="os-num">${esc(i.so_nro)}<br><span class="text-sm text-muted">${esc(i.tipo_servico || '')}</span></td>
+      <td>${esc(i.cliente || '—')}<div class="text-sm text-muted">${esc(i.cidade || '')}</div></td>
+      <td>${esc(i.modelo || '—')}${i.motivo ? `<div class="text-sm text-muted">${esc(i.motivo)}</div>` : ''}</td>
+      <td><span class="${i.atrasada ? 'alerta-critico' : ''}">${i.app_data ? fmtData(i.app_data) : '—'}</span></td>
+      <td><select class="form-select" style="min-width:170px" onchange="salvarFila('${esc(i.so_nro)}','situacao',this.value,this)">${_fila.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+        ${i.atualizado_por ? `<div class="text-sm text-muted">${esc(i.atualizado_por)} · ${fmtDH(i.atualizado_em)}</div>` : ''}</td>
+      <td><input type="text" class="form-input" maxlength="500" style="min-width:180px" value="${esc(i.obs || '')}" placeholder="Anotação" onchange="salvarFila('${esc(i.so_nro)}','obs',this.value,this)"></td>
+    </tr>`).join('') + '</tbody></table>';
+}
+async function salvarFila(so, campo, valor, el) {
+  try {
+    await api('PATCH', '/api/gspn/fila/' + encodeURIComponent(so), { [campo]: valor });
+    toast('Salvo');
+    const i = _fila.itens.find(x => x.so_nro === so); if (i) i[campo] = valor;
+  } catch (e) { toast(e.message, 'error'); }
+}
 
 // ── Dashboard ────────────────────────────────────────────────────────────────
 function linhaTarefa(t) {
@@ -1482,8 +1557,9 @@ async function carregarDashboard() {
             <div class="panel-sub">Última consulta: ${esc(quando)} · somente leitura · ${g.ativas} OS pendentes, ${g.atrasadas} com data de atendimento vencida${u.novas_os ? ` · ${u.novas_os} nova(s) na última consulta` : ''}</div></div>
             <button class="btn" onclick="navegarPara('sync')">Ver sincronização</button></div>
             <div class="panel-body">${barras(g.por_status.map((r, i) => ({ ...r, cor: tipoCor[i % 5] })), g.ativas)}</div></div>
-          <div class="panel"><div class="panel-head"><div><div class="panel-title">Por tipo de serviço</div></div></div>
-            <div class="panel-body">${barras(g.por_tipo.map((r, i) => ({ status: r.tipo, qtd: r.qtd, cor: tipoCor[i % 5] })), g.ativas)}</div></div>
+          <div class="panel"><div class="panel-head"><div><div class="panel-title">Tarefas por setor</div><div class="panel-sub">Clique para abrir a fila do setor</div></div></div>
+            <div class="panel-body">${g.por_setor.map(r => `<div class="bar-row" style="cursor:pointer" onclick="navegarPara('fila','${r.setor}')"><div>${esc({balcao:'Balcão',inhome:'In-Home',estoque:'Estoque (devoluções)',outros:'Outros (revisar)'}[r.setor] || r.setor)}</div>
+              <div class="bar-track"><div class="bar-fill ${r.atrasadas ? 'red' : 'blue'}" data-w="${g.ativas ? Math.round(r.qtd / g.ativas * 100) : 0}"></div></div><div class="bar-num">${r.qtd}${r.atrasadas ? ` <span class="text-sm" style="color:var(--red)">(${r.atrasadas} atras.)</span>` : ''}</div></div>`).join('')}</div></div>
         </div>` + (g.mais_atrasadas.length ? `<div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">OS do GSPN mais atrasadas</div><div class="panel-sub">Data de atendimento já passou e a OS segue pendente</div></div></div>
           <div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Status</th><th>Atendimento</th></tr></thead><tbody>${g.mais_atrasadas.map(o => `<tr><td>${esc(o.so_nro)}</td><td>${esc(o.cliente || '—')}</td><td>${esc(o.modelo || '—')}</td><td>${esc(o.status || '—')}</td><td>${esc(o.app_data || '—')}</td></tr>`).join('')}</tbody></table></div></div>` : '');
         animarBarras();

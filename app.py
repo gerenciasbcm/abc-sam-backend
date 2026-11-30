@@ -856,6 +856,7 @@ def dashboard():
             "ativas":       ativas,
             "atrasadas":    atras,
             "por_status":   rows_to_list(db.execute("SELECT COALESCE(status,'Sem status') AS status, COUNT(*) AS qtd FROM gspn_os WHERE ativa=1 GROUP BY 1 ORDER BY 2 DESC").fetchall()),
+            "por_setor":    rows_to_list(db.execute(f"SELECT {sync_gspn.SETOR_SQL} AS setor, COUNT(*) AS qtd, SUM(CASE WHEN o.app_data IS NOT NULL AND o.app_data < ? THEN 1 ELSE 0 END) AS atrasadas FROM gspn_os o WHERE o.ativa=1 GROUP BY 1 ORDER BY 2 DESC", (brt,)).fetchall()),
             "por_tipo":     rows_to_list(db.execute("SELECT COALESCE(tipo_servico,'Sem tipo') AS tipo, COUNT(*) AS qtd FROM gspn_os WHERE ativa=1 GROUP BY 1 ORDER BY 2 DESC").fetchall()),
             "mais_atrasadas": rows_to_list(db.execute("SELECT so_nro, cliente, modelo, status, app_data FROM gspn_os WHERE ativa=1 AND app_data IS NOT NULL AND app_data < ? ORDER BY app_data LIMIT 8", (brt,)).fetchall()),
         }
