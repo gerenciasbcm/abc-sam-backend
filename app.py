@@ -184,6 +184,15 @@ def init_db():
     db.commit()
     if "responsavel_id" not in {r[1] for r in db.execute("PRAGMA table_info(gspn_trabalho)").fetchall()}:
         db.execute("ALTER TABLE gspn_trabalho ADD COLUMN responsavel_id INTEGER")
+    _co = {r[1] for r in db.execute("PRAGMA table_info(gspn_os)").fetchall()}
+    for _n, _t in (("categoria", "TEXT"), ("area_auto", "TEXT"), ("area_motivo", "TEXT"), ("dtv_inhome", "TEXT"),
+                   ("agenda_data", "TEXT"), ("agenda_hora", "TEXT"), ("agenda_lida", "INTEGER DEFAULT 0")):
+        if _n not in _co:
+            db.execute(f"ALTER TABLE gspn_os ADD COLUMN {_n} {_t}")
+    try:
+        sync_gspn._reclassificar(db)
+    except Exception as _e:
+        print("reclassificar:", _e)
     if "setor_manual" not in {r[1] for r in db.execute("PRAGMA table_info(gspn_trabalho)").fetchall()}:
         db.execute("ALTER TABLE gspn_trabalho ADD COLUMN setor_manual TEXT")
     cols = {r[1] for r in db.execute("PRAGMA table_info(pecas)").fetchall()}

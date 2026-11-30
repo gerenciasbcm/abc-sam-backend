@@ -5,6 +5,7 @@ Tudo é identificado por chave única (nº da SO; pedido+item da peça) para nã
 e cada consulta fica no histórico (nada é apagado).
 """
 import json
+import re
 import hashlib
 import secrets
 from datetime import date, datetime, timedelta, timezone
@@ -13,11 +14,66 @@ from flask import request, jsonify, g
 BRT = timezone(timedelta(hours=-3))
 
 # Tipo de serviço do GSPN -> setor que cuida da OS (só organização interna do ABC SAM)
-SETORES = {"balcao": "Balcão", "inhome": "In-Home", "troca": "Trocas (Return Handling)", "outros": "Outros (revisar)"}
-# Setor automático pelo tipo de serviço; se o gerente reclassificou a OS à mão (setor_manual), vale a escolha dele.
+SETORES = {"balcao": "Balcão", "inhome": "In-Home", "troca": "Trocas (Return Handling)",
+           "dtv": "DTV — TV, Monitor, Soundbar, Projetor", "mx": "MX — Celular, Relógio, Tablet, Notebook",
+           "estoque": "Estoque — peças e pedidos", "dtv_inhome": "DTV In-Home — acompanhamento",
+           "outros": "Outros (revisar)"}
+# Setor automático: 1) escolha manual do gerente; 2) regra DTV/MX/In-Home/Estoque calculada no ingest (area_auto);
+# 3) tipo de serviço do GSPN (regra antiga).
 SETOR_SQL = ("COALESCE((SELECT x.setor_manual FROM gspn_trabalho x WHERE x.so_nro = o.so_nro AND x.setor_manual IS NOT NULL), "
+             "o.area_auto, "
              "CASE o.tipo_servico WHEN 'Balcão' THEN 'balcao' WHEN 'Em Domicílio' THEN 'inhome' "
              "WHEN 'Return Handling' THEN 'troca' ELSE 'outros' END)")
+CONFERIR = "NECESSÁRIO CONFERIR MANUALMENTE"
+
+
+def _categoria(modelo):
+    """DTV x MX pelo código do modelo (o GSPN trouxe só o modelo). Desconhecido => None (conferir)."""
+    m = (modelo or "").upper().strip()
+    if re.match(r"^(SM-|NP\d|NT\d|XE\d)", m):
+        return "MX"
+    if re.match(r"^(UN\d|QN\d|UE\d|QE\d|UA\d|QA\d|LH\d|TU\d|LS\d|LC\d|HW-|SP-|S\d\d[A-Z]|F\d\d[A-Z]|M\d\d[A-Z])", m):
+        return "DTV"
+    return None
+
+
+def _classificar(r):
+    """Distribuição automática (regras do gerente). Devolve (categoria, area, motivo, grupo_dtv_inhome)."""
+    cat = _categoria(r["modelo"])
+    tipo = (r["tipo_servico"] or "")
+    txt = f'{r["status"] or ""} {r["motivo"] or ""}'.lower()
+    pede_peca = "peça indisponível (asc)" in txt or "aguardando pedido da peça" in txt
+    if tipo == "Return Handling":
+        return cat, None, "Troca (Return Handling)" + ("" if cat else f" · categoria: {CONFERIR}"), None
+    if cat is None:
+        return None, None, f"Categoria DTV/MX: {CONFERIR} (modelo {r['modelo'] or '—'})", None
+    inhome = tipo == "Em Domicílio" and cat == "DTV"
+    if pede_peca:   # prioridade 1: pedido de peça -> ESTOQUE (nunca para o técnico)
+        return cat, "estoque", "Aguardando pedido da peça (GSPN: " + (r["motivo"] or "") + ")", "estoque" if inhome else None
+    if not inhome:
+        return cat, ("dtv" if cat == "DTV" else "mx"), "", None
+    # DTV In-Home
+    if r["agenda_data"]:    # prioridade 2: agendamento confirmado -> técnico DTV
+        h = f' às {r["agenda_hora"]}' if r["agenda_hora"] else ""
+        return cat, "dtv", f'Atendimento agendado ({r["agenda_data"]}{h})', "agendada"
+    if "aguardando atendimento" in txt:   # prioridade 4: fila de acompanhamento
+        return cat, "dtv_inhome", "Aguardando atendimento — em acompanhamento", "acompanhamento"
+    if r["agenda_hora"] is None and r["agenda_data"] is None and not r["agenda_lida"]:
+        return cat, "inhome", f"Agendamento: {CONFERIR} (o GSPN ainda não trouxe a agenda desta OS)", "conferir"
+    return cat, "inhome", f'Sem agendamento e fora de "Aguardando atendimento" (status: {r["status"] or "—"})', "inhome"
+
+
+def _reclassificar(db):
+    n = 0
+    for o in db.execute("SELECT * FROM gspn_os WHERE ativa=1").fetchall():
+        d = dict(o)
+        d["agenda_lida"] = d.get("agenda_lida")
+        cat, area, mot, grp = _classificar({**d, "agenda_lida": bool(d.get("agenda_lida"))})
+        db.execute("UPDATE gspn_os SET categoria=?, area_auto=?, area_motivo=?, dtv_inhome=? WHERE so_nro=?",
+                   (cat, area, mot or None, grp, d["so_nro"]))
+        n += 1
+    return n
+
 SITUACOES = ["A fazer", "Em andamento", "Aguardando peça", "Aguardando cliente", "Feito (conferir no GSPN)"]
 
 SCHEMA = """
@@ -224,6 +280,11 @@ def registrar(app, get_db, requer_auth, rows_to_list):
 
         db.executemany("INSERT INTO gspn_eventos (execucao_id, tipo, referencia, detalhe) VALUES (?,?,?,?)", ev)
         total_os = db.execute("SELECT COUNT(*) c FROM gspn_os WHERE ativa=1").fetchone()["c"]
+        for r in os_in:   # agenda lida do GSPN (se a rotina enviou)
+            if "agenda_data" in r or "agenda_hora" in r:
+                db.execute("UPDATE gspn_os SET agenda_data=?, agenda_hora=?, agenda_lida=1 WHERE so_nro=?",
+                           (_txt(r.get("agenda_data")) or None, _txt(r.get("agenda_hora")) or None, _txt(r.get("so_nro"))))
+        _reclassificar(db)
         db.execute("""UPDATE gspn_execucoes SET concluida_em=?, total_os=?, novas_os=?, os_atualizadas=?, os_saidas_pendentes=?,
                       os_atrasadas=?, novas_pendencias=?, pecas_atualizadas=?, devolucoes_atencao=?, mensagem=? WHERE id=?""",
                    (agora(), len(os_in), novas, atual, saidas, atrasadas, novas_pend, pecas_atual,
@@ -347,11 +408,11 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     def _setores_do_perfil(perfil):
         if perfil == "admin":
             return list(SETORES)
-        if perfil == "balcao":
-            return ["balcao", "troca"]   # trocas ficam com o balcão (ajustável)
-        return [perfil] if perfil == "inhome" else []
+        return {"balcao": ["balcao", "troca"], "inhome": ["inhome", "dtv_inhome"], "dtv": ["dtv"], "mx": ["mx"],
+                "estoque": ["estoque"]}.get(perfil, [])
 
-    PERFIS_DO_SETOR = {"balcao": ["balcao"], "troca": ["balcao"], "inhome": ["inhome"], "outros": ["admin"]}
+    PERFIS_DO_SETOR = {"balcao": ["balcao"], "troca": ["balcao"], "inhome": ["inhome"], "dtv": ["dtv"], "mx": ["mx"],
+                       "estoque": ["estoque"], "dtv_inhome": ["inhome"], "outros": ["admin"]}
 
     def _elegiveis(db, setor):
         perfis = PERFIS_DO_SETOR.get(setor, ["admin"])
@@ -394,7 +455,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         brt = (datetime.now(BRT)).strftime("%Y-%m-%d")
         rows = db.execute(f"""
             SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.status, o.motivo,
-                   o.app_data, o.criado, {SETOR_SQL} AS setor,
+                   o.app_data, o.criado, o.categoria, o.area_motivo, o.dtv_inhome, o.agenda_data, o.agenda_hora, {SETOR_SQL} AS setor,
                    COALESCE(t.situacao,'A fazer') AS situacao, t.obs, t.atualizado_em, u.nome AS atualizado_por,
                    t.responsavel_id, ur.nome AS responsavel_nome, ur.usuario AS responsavel_login, t.setor_manual
             FROM gspn_os o
