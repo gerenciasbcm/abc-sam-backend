@@ -1497,6 +1497,39 @@ async function carregarFila(setor) {
     document.getElementById('fila-wrap').innerHTML = vazio('alert', 'Não foi possível carregar', esc(e.message));
   }
 }
+// ── Sugestões de ação por OS (baseadas nos manuais Samsung IT enviados) ──────
+// Só sugere; quem decide é o funcionário. Nada aqui altera o GSPN.
+function sugestoesOS(i) {
+  const sug = [];
+  const t = (i.tipo_servico || '').toLowerCase();
+  const sit = i.situacao || 'A fazer';
+  const dias = i.criado ? Math.floor((Date.now() - new Date(i.criado + 'T12:00:00').getTime()) / 86400000) : null;
+  if (i.atrasada) sug.push(['Atendimento marcado já passou: entre em contato com o cliente, reagende no GSPN e anote o motivo aqui.', '']);
+  if (sit === 'A fazer') {
+    if (t.includes('troca') || i.setor === 'troca')
+      sug.push(['Confirmar com o cliente o acordo/troca e verificar a situação da troca no GSPN antes de qualquer movimentação.', '']);
+    else {
+      sug.push(['Antes de abrir nova Service, consultar o histórico do aparelho no GSPN: se o mesmo serial voltou em até 90 dias, é retorno de reparo (RRR).', 'IT-G0510']);
+      sug.push(['Tentar resolver primeiro com atualização de software (Smart Tool) e Galaxy Diagnostic, registrando os testes.', 'IT-G0510 / IT-G1018']);
+    }
+  }
+  if (sit === 'Em andamento') {
+    sug.push(['No laboratório, rodar o Galaxy Diagnostic (perfil IQC) pela própria OS para confirmar o defeito e achar sintomas ocultos (ex.: bateria no fim da vida).', 'IT-G1018']);
+    sug.push(['Se for retorno, marcar a OS e a embalagem (etiqueta vermelha) e passar para técnico experiente.', 'IT-G0510']);
+  }
+  if (sit === 'Aguardando peça') sug.push(['Conferir no GSPN se a peça foi pedida e se já chegou; checar o estoque aqui (peças vindas do GSPN) antes de pedir de novo.', '']);
+  if (sit === 'Aguardando cliente') sug.push(['Ligar para o cliente, registrar a tentativa na observação e, sem resposta, avisar o responsável para decidir o próximo passo.', '']);
+  if (sit === 'Feito (conferir no GSPN)') sug.push(['Conferir no GSPN se a OS foi encerrada de verdade e se o aparelho foi entregue. Aqui marcar "feito" não altera o GSPN.', '']);
+  if (dias !== null && dias >= 15 && sit !== 'Feito (conferir no GSPN)') sug.push([`OS aberta há ${dias} dias: peça ao responsável para revisar o que está travando.`, '']);
+  return sug;
+}
+function celulaSugestao(i) {
+  const l = sugestoesOS(i);
+  if (!l.length) return '<span class="text-muted">Sem sugestão</span>';
+  return `<details><summary class="text-sm" style="cursor:pointer">${l.length} sugest${l.length > 1 ? 'ões' : 'ão'}</summary>` +
+    `<ul class="text-sm" style="margin:6px 0 0 16px;padding:0;max-width:340px">` +
+    l.map(([txt, ref]) => `<li style="margin-bottom:4px">${esc(txt)}${ref ? ` <span class="text-muted">(${esc(ref)})</span>` : ''}</li>`).join('') + '</ul></details>';
+}
 function renderFila() {
   if (!_fila) return;
   const q = document.getElementById('fila-busca').value.toLowerCase();
@@ -1507,7 +1540,7 @@ function renderFila() {
     (!st || i.situacao === st) && (!so || i.atrasada));
   if (!lista.length) { document.getElementById('fila-wrap').innerHTML = vazio('check', 'Nenhuma OS nesta fila', 'Ajuste os filtros ou aguarde a próxima consulta ao GSPN.', true); return; }
   document.getElementById('fila-wrap').innerHTML = `<table><thead><tr>
-      <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Situação</th><th>Observação</th></tr></thead><tbody>` +
+      <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Situação</th><th>Observação</th><th>O que fazer agora</th></tr></thead><tbody>` +
     lista.map(i => `<tr class="${i.atrasada ? 'atrasada' : ''}">
       <td class="os-num">${esc(i.so_nro)}<br><span class="text-sm text-muted">${esc(i.tipo_servico || '')}</span></td>
       <td>${esc(i.cliente || '—')}<div class="text-sm text-muted">${esc(i.cidade || '')}</div></td>
@@ -1516,13 +1549,14 @@ function renderFila() {
       <td><select class="form-select" style="min-width:170px" onchange="salvarFila('${esc(i.so_nro)}','situacao',this.value,this)">${_fila.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
         ${i.atualizado_por ? `<div class="text-sm text-muted">${esc(i.atualizado_por)} · ${fmtDH(i.atualizado_em)}</div>` : ''}</td>
       <td><input type="text" class="form-input" maxlength="500" style="min-width:180px" value="${esc(i.obs || '')}" placeholder="Anotação" onchange="salvarFila('${esc(i.so_nro)}','obs',this.value,this)"></td>
+      <td>${celulaSugestao(i)}</td>
     </tr>`).join('') + '</tbody></table>';
 }
 async function salvarFila(so, campo, valor, el) {
   try {
     await api('PATCH', '/api/gspn/fila/' + encodeURIComponent(so), { [campo]: valor });
     toast('Salvo');
-    const i = _fila.itens.find(x => x.so_nro === so); if (i) i[campo] = valor;
+    const i = _fila.itens.find(x => x.so_nro === so); if (i) { i[campo] = valor; if (campo === 'situacao') renderFila(); }
   } catch (e) { toast(e.message, 'error'); }
 }
 
