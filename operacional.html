@@ -1473,6 +1473,21 @@ async function carregarDashboard() {
       extra.innerHTML = faixa + `<div class="dash-grid"><div class="panel wide">
         <div class="panel-head"><div><div class="panel-title">OS por status</div><div class="panel-sub">${tot} ${tot === 1 ? 'ordem' : 'ordens'} no total</div></div></div>
         <div class="panel-body">${d.os_por_status.length ? barras(d.os_por_status.map(r => ({ ...r, cor: cores[r.status] || '' })), tot) : vazio('os', 'Nenhuma OS cadastrada', 'Cadastre a primeira em Ordens de Serviço.')}</div></div></div>`;
+      if (d.gspn) {
+        const g = d.gspn, u = g.ultima;
+        const quando = u.concluida_em ? fmtDH(u.concluida_em) : '—';
+        const tipoCor = ['blue','purple','amber','green','gray'];
+        extra.innerHTML += `<div class="dash-grid" style="margin-top:16px">
+          <div class="panel wide"><div class="panel-head"><div><div class="panel-title">GSPN — OS em aberto</div>
+            <div class="panel-sub">Última consulta: ${esc(quando)} · somente leitura · ${g.ativas} OS pendentes, ${g.atrasadas} com data de atendimento vencida${u.novas_os ? ` · ${u.novas_os} nova(s) na última consulta` : ''}</div></div>
+            <button class="btn" onclick="navegarPara('sync')">Ver sincronização</button></div>
+            <div class="panel-body">${barras(g.por_status.map((r, i) => ({ ...r, cor: tipoCor[i % 5] })), g.ativas)}</div></div>
+          <div class="panel"><div class="panel-head"><div><div class="panel-title">Por tipo de serviço</div></div></div>
+            <div class="panel-body">${barras(g.por_tipo.map((r, i) => ({ status: r.tipo, qtd: r.qtd, cor: tipoCor[i % 5] })), g.ativas)}</div></div>
+        </div>` + (g.mais_atrasadas.length ? `<div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">OS do GSPN mais atrasadas</div><div class="panel-sub">Data de atendimento já passou e a OS segue pendente</div></div></div>
+          <div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Status</th><th>Atendimento</th></tr></thead><tbody>${g.mais_atrasadas.map(o => `<tr><td>${esc(o.so_nro)}</td><td>${esc(o.cliente || '—')}</td><td>${esc(o.modelo || '—')}</td><td>${esc(o.status || '—')}</td><td>${esc(o.app_data || '—')}</td></tr>`).join('')}</tbody></table></div></div>` : '');
+        animarBarras();
+      }
       animarBarras();
     } else {
       const tarefas = await api('GET', '/api/tarefas');

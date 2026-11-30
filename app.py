@@ -844,7 +844,24 @@ def dashboard():
         SELECT status, COUNT(*) as qtd FROM ordens GROUP BY status
     """).fetchall()
 
+    # Resumo da última consulta ao GSPN (somente leitura; vem das tabelas gspn_*)
+    brt  = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+    ult  = db.execute("SELECT * FROM gspn_execucoes WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
+    gspn = None
+    if ult:
+        ativas = db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1").fetchone()[0]
+        atras  = db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND app_data IS NOT NULL AND app_data < ?", (brt,)).fetchone()[0]
+        gspn = {
+            "ultima":       dict(ult),
+            "ativas":       ativas,
+            "atrasadas":    atras,
+            "por_status":   rows_to_list(db.execute("SELECT COALESCE(status,'Sem status') AS status, COUNT(*) AS qtd FROM gspn_os WHERE ativa=1 GROUP BY 1 ORDER BY 2 DESC").fetchall()),
+            "por_tipo":     rows_to_list(db.execute("SELECT COALESCE(tipo_servico,'Sem tipo') AS tipo, COUNT(*) AS qtd FROM gspn_os WHERE ativa=1 GROUP BY 1 ORDER BY 2 DESC").fetchall()),
+            "mais_atrasadas": rows_to_list(db.execute("SELECT so_nro, cliente, modelo, status, app_data FROM gspn_os WHERE ativa=1 AND app_data IS NOT NULL AND app_data < ? ORDER BY app_data LIMIT 8", (brt,)).fetchall()),
+        }
+
     return jsonify({
+        "gspn":           gspn,
         "total_os":       total_os,
         "os_atrasadas":   os_atrasadas,
         "tarefas_hoje":   tarefas_hoje,
