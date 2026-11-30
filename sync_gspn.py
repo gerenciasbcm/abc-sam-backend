@@ -11,9 +11,9 @@ from flask import request, jsonify, g
 BRT = timezone(timedelta(hours=-3))
 
 # Tipo de serviço do GSPN -> setor que cuida da OS (só organização interna do ABC SAM)
-SETORES = {"balcao": "Balcão", "inhome": "In-Home", "estoque": "Estoque (devoluções)", "outros": "Outros (revisar)"}
+SETORES = {"balcao": "Balcão", "inhome": "In-Home", "troca": "Trocas (Return Handling)", "outros": "Outros (revisar)"}
 SETOR_SQL = ("CASE o.tipo_servico WHEN 'Balcão' THEN 'balcao' WHEN 'Em Domicílio' THEN 'inhome' "
-             "WHEN 'Return Handling' THEN 'estoque' ELSE 'outros' END")
+             "WHEN 'Return Handling' THEN 'troca' ELSE 'outros' END")
 SITUACOES = ["A fazer", "Em andamento", "Aguardando peça", "Aguardando cliente", "Feito (conferir no GSPN)"]
 
 SCHEMA = """
@@ -300,7 +300,9 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     def _setores_do_perfil(perfil):
         if perfil == "admin":
             return list(SETORES)
-        return [perfil] if perfil in ("balcao", "inhome", "estoque") else []
+        if perfil == "balcao":
+            return ["balcao", "troca"]   # trocas ficam com o balcão (ajustável)
+        return [perfil] if perfil == "inhome" else []
 
     @app.route("/api/gspn/fila", methods=["GET"])
     @requer_auth()

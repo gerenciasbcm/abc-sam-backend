@@ -1374,9 +1374,10 @@ function construirSidebar() {
   if (p === 'dtv' || p === 'admin') operacao.push({ icon:'tv',  label:'TVs (cadastro manual)', page:'ordens', sub:'dtv' });
   if (p === 'mx'  || p === 'admin') operacao.push({ icon:'lab', label:'Laboratório (cadastro manual)', page:'ordens', sub:'mx' });
   if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Estoque', page:'estoque' });
-  const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', estoque:'Estoque (devoluções)', outros:'Outros (revisar)' };
-  if (p === 'admin') ['balcao','inhome','estoque','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
-  else if (['balcao','inhome','estoque'].includes(p)) operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:p });
+  const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', troca:'Trocas', outros:'Outros (revisar)' };
+  if (p === 'admin') ['balcao','inhome','troca','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
+  else if (['balcao','inhome'].includes(p)) operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:p });
+  if (p === 'balcao') operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' });
   const admin = [], fechamento = [];
   if (p === 'admin') {
     admin.push({ icon:'clock', label:'Sincronização GSPN', page:'sync' });
@@ -1585,7 +1586,7 @@ async function carregarDashboard() {
             <button class="btn" onclick="navegarPara('sync')">Ver sincronização</button></div>
             <div class="panel-body">${barras(g.por_status.map((r, i) => ({ ...r, cor: tipoCor[i % 5] })), g.ativas)}</div></div>
           <div class="panel"><div class="panel-head"><div><div class="panel-title">Tarefas por setor</div><div class="panel-sub">Clique para abrir a fila do setor</div></div></div>
-            <div class="panel-body">${g.por_setor.map(r => `<div class="bar-row" style="cursor:pointer" onclick="navegarPara('fila','${r.setor}')"><div>${esc({balcao:'Balcão',inhome:'In-Home',estoque:'Estoque (devoluções)',outros:'Outros (revisar)'}[r.setor] || r.setor)}</div>
+            <div class="panel-body">${g.por_setor.map(r => `<div class="bar-row" style="cursor:pointer" onclick="navegarPara('fila','${r.setor}')"><div>${esc({balcao:'Balcão',inhome:'In-Home',troca:'Trocas',outros:'Outros (revisar)'}[r.setor] || r.setor)}</div>
               <div class="bar-track"><div class="bar-fill ${r.atrasadas ? 'red' : 'blue'}" data-w="${g.ativas ? Math.round(r.qtd / g.ativas * 100) : 0}"></div></div><div class="bar-num">${r.qtd}${r.atrasadas ? ` <span class="text-sm" style="color:var(--red)">(${r.atrasadas} atras.)</span>` : ''}</div></div>`).join('')}</div></div>
         </div>` + (g.mais_atrasadas.length ? `<div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">OS do GSPN mais atrasadas</div><div class="panel-sub">Data de atendimento já passou e a OS segue pendente</div></div></div>
           <div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Status</th><th>Atendimento</th></tr></thead><tbody>${g.mais_atrasadas.map(o => `<tr><td>${esc(o.so_nro)}</td><td>${esc(o.cliente || '—')}</td><td>${esc(o.modelo || '—')}</td><td>${esc(o.status || '—')}</td><td>${esc(o.app_data || '—')}</td></tr>`).join('')}</tbody></table></div></div>` : '');
