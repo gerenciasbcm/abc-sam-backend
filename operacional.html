@@ -715,7 +715,9 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
           <div class="table-toolbar">
             <input type="text" class="table-search" placeholder="Buscar OS, cliente ou modelo..." id="fila-busca" oninput="renderFila()">
             <select class="form-select" style="width:auto" id="fila-sit" onchange="renderFila()"><option value="">Todas as situações</option></select>
+            <select class="form-select" style="width:auto" id="fila-resp" onchange="renderFila()"><option value="">Todas as pessoas</option><option value="eu">Só as minhas</option><option value="sem">Sem responsável</option></select>
             <label class="text-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="fila-atr" onchange="renderFila()"> Só atrasadas</label>
+            <button class="btn" id="fila-distribuir" style="display:none" onclick="distribuirFila()">Distribuir as sem responsável</button>
           </div>
           <div id="fila-wrap"></div>
         </div>
@@ -1478,6 +1480,7 @@ window.addEventListener('message', (ev) => {
 
 // ── Fila GSPN por setor ──────────────────────────────────────────────────────
 let _fila = null;
+let _filaSetor = '';
 async function carregarFila(setor) {
   document.getElementById('fila-wrap').innerHTML = skeleton(4);
   try {
@@ -1492,6 +1495,10 @@ async function carregarFila(setor) {
       statCard('A fazer', m.a_fazer, m.a_fazer ? 'amber' : 'green', 'tarefas') +
       statCard('Em andamento', andamento, '', 'edit');
     document.getElementById('fila-sit').innerHTML = '<option value="">Todas as situações</option>' + _fila.situacoes.map(x => `<option>${esc(x)}</option>`).join('');
+    _filaSetor = setor || '';
+    document.getElementById('fila-distribuir').style.display = (USUARIO.perfil === 'admin' && setor) ? '' : 'none';
+    const tenho = _fila.itens.some(x => x.responsavel_id === _fila.eu);
+    document.getElementById('fila-resp').value = (USUARIO.perfil !== 'admin' && tenho) ? 'eu' : '';
     renderFila();
   } catch (e) {
     document.getElementById('fila-wrap').innerHTML = vazio('alert', 'Não foi possível carregar', esc(e.message));
@@ -1530,22 +1537,43 @@ function celulaSugestao(i) {
     `<ul class="text-sm" style="margin:6px 0 0 16px;padding:0;max-width:340px">` +
     l.map(([txt, ref]) => `<li style="margin-bottom:4px">${esc(txt)}${ref ? ` <span class="text-muted">(${esc(ref)})</span>` : ''}</li>`).join('') + '</ul></details>';
 }
+function celulaResp(i) {
+  const eu = _fila.eu;
+  if (USUARIO.perfil === 'admin') {
+    const pess = _fila.responsaveis[i.setor] || [];
+    return `<select class="form-select" style="min-width:140px" onchange="salvarFila('${esc(i.so_nro)}','responsavel_id',this.value?parseInt(this.value):null,this)"><option value="">— sem responsável —</option>${pess.map(p => `<option value="${p.id}" ${p.id === i.responsavel_id ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select>`;
+  }
+  if (!i.responsavel_id) return `<button class="btn" style="padding:5px 10px;font-size:12.5px" onclick="salvarFila('${esc(i.so_nro)}','responsavel_id',${eu})">Pegar para mim</button>`;
+  if (i.responsavel_id === eu) return `<b>Você</b><div><a href="#" class="text-sm" onclick="salvarFila('${esc(i.so_nro)}','responsavel_id',null);return false">Devolver</a></div>`;
+  return esc(i.responsavel_nome || '—');
+}
+async function distribuirFila() {
+  if (!confirm('Repartir em rodízio as OS deste setor que ainda não têm responsável?')) return;
+  try {
+    const r = await api('POST', '/api/gspn/distribuir', { setor: _filaSetor });
+    toast(`${r.distribuidas} OS distribuídas entre ${r.entre} pessoa(s)`);
+    carregarFila(_filaSetor);
+  } catch (e) { toast(e.message, 'error'); }
+}
 function renderFila() {
   if (!_fila) return;
   const q = document.getElementById('fila-busca').value.toLowerCase();
   const st = document.getElementById('fila-sit').value;
   const so = document.getElementById('fila-atr').checked;
+  const rs = document.getElementById('fila-resp').value;
   const lista = _fila.itens.filter(i =>
     (!q || [i.so_nro, i.cliente, i.modelo, i.cidade].some(v => (v || '').toLowerCase().includes(q))) &&
-    (!st || i.situacao === st) && (!so || i.atrasada));
+    (!st || i.situacao === st) && (!so || i.atrasada) &&
+    (!rs || (rs === 'eu' ? i.responsavel_id === _fila.eu : !i.responsavel_id)));
   if (!lista.length) { document.getElementById('fila-wrap').innerHTML = vazio('check', 'Nenhuma OS nesta fila', 'Ajuste os filtros ou aguarde a próxima consulta ao GSPN.', true); return; }
   document.getElementById('fila-wrap').innerHTML = `<table><thead><tr>
-      <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Situação</th><th>Observação</th><th>O que fazer agora</th></tr></thead><tbody>` +
+      <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Responsável</th><th>Situação</th><th>Observação</th><th>O que fazer agora</th></tr></thead><tbody>` +
     lista.map(i => `<tr class="${i.atrasada ? 'atrasada' : ''}">
       <td class="os-num">${esc(i.so_nro)}<br><span class="text-sm text-muted">${esc(i.tipo_servico || '')}</span></td>
       <td>${esc(i.cliente || '—')}<div class="text-sm text-muted">${esc(i.cidade || '')}</div></td>
       <td>${esc(i.modelo || '—')}${i.motivo ? `<div class="text-sm text-muted">${esc(i.motivo)}</div>` : ''}</td>
       <td><span class="${i.atrasada ? 'alerta-critico' : ''}">${i.app_data ? fmtData(i.app_data) : '—'}</span></td>
+      <td>${celulaResp(i)}</td>
       <td><select class="form-select" style="min-width:170px" onchange="salvarFila('${esc(i.so_nro)}','situacao',this.value,this)">${_fila.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
         ${i.atualizado_por ? `<div class="text-sm text-muted">${esc(i.atualizado_por)} · ${fmtDH(i.atualizado_em)}</div>` : ''}</td>
       <td><input type="text" class="form-input" maxlength="500" style="min-width:180px" value="${esc(i.obs || '')}" placeholder="Anotação" onchange="salvarFila('${esc(i.so_nro)}','obs',this.value,this)"></td>
@@ -1557,6 +1585,7 @@ async function salvarFila(so, campo, valor, el) {
     await api('PATCH', '/api/gspn/fila/' + encodeURIComponent(so), { [campo]: valor });
     toast('Salvo');
     const i = _fila.itens.find(x => x.so_nro === so); if (i) { i[campo] = valor; if (campo === 'situacao') renderFila(); }
+    if (campo === 'responsavel_id') carregarFila(_filaSetor);
   } catch (e) { toast(e.message, 'error'); }
 }
 
@@ -1650,6 +1679,28 @@ async function carregarDashboard() {
            <div class="task-list">${lista.map(linhaTarefa).join('')}</div></div>`
         : `<div class="panel">${vazio('check', 'Nenhuma tarefa urgente hoje', 'Você está em dia.', true)}</div>`);
       animarBarras();
+      // Fila do setor (OS do GSPN) e estoque a conferir, conforme o perfil
+      try {
+        if (['balcao', 'inhome'].includes(USUARIO.perfil)) {
+          const f = await api('GET', '/api/gspn/fila');
+          const tot = f.setores.reduce((a, x) => a + x.total, 0), atr = f.setores.reduce((a, x) => a + x.atrasadas, 0), fz = f.setores.reduce((a, x) => a + x.a_fazer, 0);
+          const minhas = f.itens.filter(i => i.responsavel_id === f.eu), semResp = f.itens.filter(i => !i.responsavel_id).length;
+          const top = (minhas.length ? minhas : f.itens).filter(i => i.atrasada).slice(0, 6);
+          extra.innerHTML = `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Suas OS do GSPN</div>
+              <div class="panel-sub">${minhas.length} são suas · ${semResp} sem responsável (use "Pegar para mim") · ${tot} no setor, ${atr} vencidas${f.ultima_consulta ? ' · consulta de ' + fmtDH(f.ultima_consulta) : ''}</div></div></div>
+            <div class="panel-body">${f.setores.map(x => `<div class="bar-row" style="cursor:pointer" onclick="navegarPara('fila','${x.slug}')"><div>${esc(x.nome)}</div>
+              <div class="bar-track"><div class="bar-fill ${x.atrasadas ? 'red' : 'blue'}" data-w="${tot ? Math.round(x.total / tot * 100) : 0}"></div></div><div class="bar-num">${x.total}${x.atrasadas ? ' · ' + x.atrasadas + ' atras.' : ''}</div></div>`).join('')}</div></div>` +
+            (top.length ? `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Comece por estas</div><div class="panel-sub">${minhas.length ? "As suas mais atrasadas" : "As mais atrasadas do setor"}</div></div></div>
+              <div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Situação</th></tr></thead><tbody>${top.map(i => `<tr class="atrasada" style="cursor:pointer" onclick="navegarPara('fila','${i.setor}')"><td class="os-num">${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td class="alerta-critico">${fmtData(i.app_data)}</td><td>${esc(i.situacao)}</td></tr>`).join('')}</tbody></table></div></div>` : '') + extra.innerHTML;
+          animarBarras();
+        } else if (USUARIO.perfil === 'estoque') {
+          const pc = await api('GET', '/api/pecas');
+          const nc = pc.filter(p => p.origem === 'GSPN' && !p.conferida_em).length;
+          extra.innerHTML = `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Estoque para conferir</div>
+              <div class="panel-sub">${nc} de ${pc.length} peças vieram do GSPN e ainda não foram conferidas fisicamente</div></div>
+              <button class="btn" onclick="navegarPara('estoque')">Abrir estoque</button></div></div>` + extra.innerHTML;
+        }
+      } catch (e) { /* painel extra é opcional */ }
     }
   } catch(e) {
     wrap.innerHTML = `<div class="text-muted">Erro: ${esc(e.message)}</div>`;

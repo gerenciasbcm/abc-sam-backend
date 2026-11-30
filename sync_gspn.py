@@ -304,6 +304,37 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             return ["balcao", "troca"]   # trocas ficam com o balcão (ajustável)
         return [perfil] if perfil == "inhome" else []
 
+    PERFIS_DO_SETOR = {"balcao": ["balcao"], "troca": ["balcao"], "inhome": ["inhome"], "outros": ["admin"]}
+
+    def _elegiveis(db, setor):
+        perfis = PERFIS_DO_SETOR.get(setor, ["admin"])
+        marc = ",".join("?" * len(perfis))
+        return rows_to_list(db.execute(
+            f"SELECT u.id, u.nome FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE u.ativo=1 AND p.slug IN ({marc}) ORDER BY u.nome",
+            perfis).fetchall())
+
+    @app.route("/api/gspn/distribuir", methods=["POST"])
+    @requer_auth("admin")
+    def gspn_distribuir():
+        """Reparte, em rodízio, as OS do setor que ainda não têm responsável entre os funcionários do setor."""
+        b = request.get_json(silent=True) or {}
+        setor = b.get("setor")
+        if setor not in SETORES:
+            return jsonify({"erro": "Setor inválido"}), 400
+        db = get_db()
+        pessoas = _elegiveis(db, setor)
+        if not pessoas:
+            return jsonify({"erro": "Não há funcionários ativos neste setor"}), 400
+        rows = rows_to_list(db.execute(f"""SELECT o.so_nro FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro
+              WHERE o.ativa=1 AND {SETOR_SQL}=? AND t.responsavel_id IS NULL ORDER BY (o.app_data IS NULL), o.app_data, o.so_nro""", (setor,)).fetchall())
+        for n, r in enumerate(rows):
+            quem = pessoas[n % len(pessoas)]["id"]
+            db.execute("""INSERT INTO gspn_trabalho (so_nro, responsavel_id, atualizado_por, atualizado_em) VALUES (?,?,?,?)
+                          ON CONFLICT(so_nro) DO UPDATE SET responsavel_id=excluded.responsavel_id""",
+                       (r["so_nro"], quem, g.usuario_id, agora()))
+        db.commit()
+        return jsonify({"ok": True, "distribuidas": len(rows), "entre": len(pessoas)})
+
     @app.route("/api/gspn/fila", methods=["GET"])
     @requer_auth()
     def gspn_fila():
@@ -317,10 +348,12 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         rows = db.execute(f"""
             SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.status, o.motivo,
                    o.app_data, o.criado, {SETOR_SQL} AS setor,
-                   COALESCE(t.situacao,'A fazer') AS situacao, t.obs, t.atualizado_em, u.nome AS atualizado_por
+                   COALESCE(t.situacao,'A fazer') AS situacao, t.obs, t.atualizado_em, u.nome AS atualizado_por,
+                   t.responsavel_id, ur.nome AS responsavel_nome
             FROM gspn_os o
             LEFT JOIN gspn_trabalho t ON t.so_nro = o.so_nro
             LEFT JOIN usuarios u ON u.id = t.atualizado_por
+            LEFT JOIN usuarios ur ON ur.id = t.responsavel_id
             WHERE o.ativa = 1
             ORDER BY (o.app_data IS NULL), o.app_data, o.so_nro""").fetchall()
         itens, resumo = [], {k: {"slug": k, "nome": SETORES[k], "total": 0, "atrasadas": 0, "a_fazer": 0} for k in permitidos}
@@ -335,7 +368,11 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             if not setor or r["setor"] == setor:
                 itens.append(r)
         ult = db.execute("SELECT concluida_em FROM gspn_execucoes WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
+        for k, m in resumo.items():
+            m["minhas"] = sum(1 for r in itens if r["setor"] == k and r["responsavel_id"] == g.usuario_id) if not setor else 0
+        resp = {k: _elegiveis(db, k) for k in permitidos}
         return jsonify({"setores": list(resumo.values()), "itens": itens, "situacoes": SITUACOES,
+                        "responsaveis": resp, "eu": g.usuario_id,
                         "ultima_consulta": ult["concluida_em"] if ult else None})
 
     @app.route("/api/gspn/fila/<so_nro>", methods=["PATCH"])
@@ -354,9 +391,18 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             return jsonify({"erro": "Situação inválida"}), 400
         obs = (b.get("obs") if "obs" in b else (atual["obs"] if atual else None))
         obs = (obs or "").strip()[:500] or None
-        db.execute("""INSERT INTO gspn_trabalho (so_nro, situacao, obs, atualizado_por, atualizado_em) VALUES (?,?,?,?,?)
-                      ON CONFLICT(so_nro) DO UPDATE SET situacao=excluded.situacao, obs=excluded.obs,
+        resp_atual = db.execute("SELECT responsavel_id FROM gspn_trabalho WHERE so_nro=?", (so_nro,)).fetchone()
+        resp_id = resp_atual["responsavel_id"] if resp_atual else None
+        if "responsavel_id" in b:
+            novo = b.get("responsavel_id") or None
+            if g.perfil != "admin" and novo not in (None, g.usuario_id):
+                return jsonify({"erro": "Você só pode pegar a OS para você ou devolvê-la"}), 403
+            if novo is not None and novo not in [p["id"] for p in _elegiveis(db, o["setor"])] and g.perfil != "admin":
+                return jsonify({"erro": "Pessoa fora do setor"}), 400
+            resp_id = novo
+        db.execute("""INSERT INTO gspn_trabalho (so_nro, situacao, obs, responsavel_id, atualizado_por, atualizado_em) VALUES (?,?,?,?,?,?)
+                      ON CONFLICT(so_nro) DO UPDATE SET situacao=excluded.situacao, obs=excluded.obs, responsavel_id=excluded.responsavel_id,
                       atualizado_por=excluded.atualizado_por, atualizado_em=excluded.atualizado_em""",
-                   (so_nro, situacao, obs, g.usuario_id, agora()))
+                   (so_nro, situacao, obs, resp_id, g.usuario_id, agora()))
         db.commit()
         return jsonify({"ok": True})
