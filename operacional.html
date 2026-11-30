@@ -234,6 +234,10 @@ body {
   background: var(--bg);
 }
 
+
+.credito { text-align:center; font-size:11px; color:var(--text3, #6b6b78); margin-top:18px; letter-spacing:.2px; }
+.sidebar .credito { margin:auto 0 0; padding:16px 12px; }
+
 /* ═══ Pages ═══ */
 .page { display: none; }
 .page.active { display: block; }
@@ -524,6 +528,7 @@ textarea.form-input { resize: vertical; min-height: 80px; }
     </div>
     <button class="btn-primary" id="btn-entrar">Entrar</button>
     <div class="login-erro" id="login-erro"></div>
+    <div class="credito">Desenvolvido por Marlon Santos</div>
   </div>
 </div>
 
@@ -1153,7 +1158,7 @@ function construirSidebar() {
         <span class="nav-icon">${it.icon}</span>
         <span>${it.label}</span>
       </div>
-    `).join('');
+    `).join('') + `<div class="credito">Desenvolvido por Marlon Santos</div>`;
 }
 
 // ── Navegação ────────────────────────────────────────────────────────────────
