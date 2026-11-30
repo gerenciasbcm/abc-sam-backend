@@ -1,0 +1,1770 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ABC SAM — Painel Operacional</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ═══ Reset & tokens ═══ */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #0A0A0D;
+  --surface1: #111116;
+  --surface2: #17171E;
+  --surface3: #1E1E27;
+  --border:   #2A2A36;
+  --border2:  #38384A;
+  --text:     #E8E8F0;
+  --text2:    #9898B0;
+  --text3:    #52525C;
+  --blue:     #3B5BDB;
+  --blue-lt:  #4C6EF5;
+  --green:    #2BD9A0;
+  --red:      #FF5C6C;
+  --amber:    #F5B544;
+  --purple:   #9C6FFF;
+  --font:     'Inter', system-ui, sans-serif;
+  --mono:     'JetBrains Mono', ui-monospace, monospace;
+  --radius:   6px;
+  --radius-sm:4px;
+}
+
+body {
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* ═══ Login ═══ */
+#login-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse 80% 60% at 50% 0%, #1a1f4a 0%, var(--bg) 70%);
+}
+
+.login-box {
+  background: var(--surface1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 40px;
+  width: 360px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.5);
+}
+
+.login-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 28px;
+}
+
+.login-logo-icon {
+  width: 36px; height: 36px;
+  background: linear-gradient(135deg, #3B5BDB 0%, #1428A0 100%);
+  border-radius: var(--radius-sm);
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono);
+  font-weight: 700; font-size: 13px;
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(59,91,219,.4);
+}
+
+.login-logo-text { font-weight: 600; font-size: 15px; }
+.login-logo-sub  { font-size: 11px; color: var(--text2); }
+
+.login-title { font-weight: 600; font-size: 20px; margin-bottom: 6px; }
+.login-sub   { color: var(--text2); font-size: 13px; margin-bottom: 24px; }
+
+.form-group { margin-bottom: 16px; }
+.form-label { display: block; font-size: 12px; color: var(--text2); margin-bottom: 6px; font-weight: 500; letter-spacing: .02em; }
+
+.form-input {
+  width: 100%;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  padding: 10px 12px;
+  font-size: 14px;
+  font-family: var(--font);
+  outline: none;
+  transition: border-color .15s;
+}
+.form-input:focus { border-color: var(--blue); }
+
+.btn-primary {
+  width: 100%;
+  background: linear-gradient(135deg, #3B5BDB 0%, #1428A0 100%);
+  border: none;
+  border-radius: var(--radius-sm);
+  color: #fff;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 11px;
+  cursor: pointer;
+  transition: filter .15s;
+  margin-top: 4px;
+}
+.btn-primary:hover  { filter: brightness(1.1); }
+.btn-primary:active { filter: brightness(.95); }
+
+.login-erro {
+  color: var(--red);
+  font-size: 13px;
+  margin-top: 10px;
+  text-align: center;
+  min-height: 20px;
+}
+
+/* ═══ Trocar senha ═══ */
+#senha-screen {
+  min-height: 100vh;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(ellipse 80% 60% at 50% 0%, #1a1f4a 0%, var(--bg) 70%);
+}
+
+/* ═══ App ═══ */
+#app-screen { display: none; }
+
+.app-layout {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  grid-template-rows: 48px 1fr;
+  min-height: 100vh;
+}
+
+/* Topbar */
+.topbar {
+  grid-column: 1 / -1;
+  background: var(--surface1);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.topbar-logo {
+  display: flex; align-items: center; gap: 8px;
+  text-decoration: none; color: var(--text);
+}
+.topbar-logo-icon {
+  width: 28px; height: 28px;
+  background: linear-gradient(135deg, #3B5BDB 0%, #1428A0 100%);
+  border-radius: 5px;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--mono); font-weight: 700; font-size: 11px; color: #fff;
+}
+.topbar-logo-name { font-weight: 600; font-size: 14px; }
+.topbar-sep       { font-size: 12px; color: var(--text3); margin: 0 2px; }
+.topbar-modulo    { font-size: 12px; color: var(--text2); }
+
+.topbar-spacer { flex: 1; }
+
+.topbar-user {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--text2);
+}
+.topbar-perfil-badge {
+  background: var(--surface3);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--text2);
+}
+
+.btn-logout {
+  background: none; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); color: var(--text2);
+  padding: 5px 10px; font-size: 12px; cursor: pointer;
+  transition: all .15s;
+}
+.btn-logout:hover { border-color: var(--border2); color: var(--text); }
+
+/* Sidebar */
+.sidebar {
+  background: var(--surface1);
+  border-right: 1px solid var(--border);
+  padding: 16px 0;
+  overflow-y: auto;
+}
+
+.nav-section-title {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text3);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  padding: 8px 16px 4px;
+}
+
+.nav-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 16px;
+  color: var(--text2);
+  cursor: pointer;
+  transition: all .15s;
+  border-left: 2px solid transparent;
+  font-size: 13px;
+  user-select: none;
+}
+.nav-item:hover         { color: var(--text); background: var(--surface2); }
+.nav-item.active        { color: var(--blue-lt); border-left-color: var(--blue-lt); background: rgba(59,91,219,.08); }
+.nav-item .nav-icon     { font-size: 15px; width: 18px; text-align: center; }
+.nav-item .nav-badge    { margin-left: auto; background: var(--red); color: #fff; border-radius: 10px; padding: 1px 7px; font-size: 11px; font-weight: 600; }
+
+/* Main content */
+.main-content {
+  overflow-y: auto;
+  padding: 24px;
+  background: var(--bg);
+}
+
+/* ═══ Pages ═══ */
+.page { display: none; }
+.page.active { display: block; }
+
+.page-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 20px;
+}
+.page-title { font-size: 20px; font-weight: 600; }
+.page-sub   { color: var(--text2); font-size: 13px; margin-top: 2px; }
+
+/* ═══ Stat cards ═══ */
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.stat-card {
+  background: var(--surface1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  position: relative;
+  overflow: hidden;
+}
+.stat-card::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 2px;
+  background: var(--border2);
+  transition: background .2s;
+}
+.stat-card:hover::before { background: var(--blue); }
+.stat-card.urgente::before { background: var(--red); }
+.stat-card.ok::before     { background: var(--green); }
+.stat-card.atencao::before{ background: var(--amber); }
+
+.stat-value {
+  font-family: var(--mono);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+.stat-value.red    { color: var(--red); }
+.stat-value.green  { color: var(--green); }
+.stat-value.amber  { color: var(--amber); }
+.stat-label { font-size: 12px; color: var(--text2); }
+
+/* ═══ Tabela ═══ */
+.table-wrap {
+  background: var(--surface1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.table-toolbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.table-search {
+  flex: 1;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  padding: 7px 12px;
+  font-size: 13px;
+  outline: none;
+}
+.table-search:focus { border-color: var(--blue); }
+
+.btn {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  padding: 7px 14px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all .15s;
+  white-space: nowrap;
+}
+.btn:hover { border-color: var(--border2); background: var(--surface3); }
+.btn.btn-blue {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+.btn.btn-blue:hover { background: var(--blue-lt); border-color: var(--blue-lt); }
+.btn.btn-sm { padding: 4px 10px; font-size: 12px; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+th {
+  text-align: left;
+  padding: 10px 16px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text3);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface2);
+  position: sticky; top: 0;
+}
+td {
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: var(--surface2); }
+tr.atrasada td { background: rgba(255,92,108,.04); }
+
+.os-num  { font-family: var(--mono); font-size: 13px; font-weight: 500; color: var(--blue-lt); }
+.os-tipo { font-size: 11px; }
+
+/* Badge de status */
+.badge {
+  display: inline-flex; align-items: center;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.badge-pendente       { background: rgba(245,181,68,.12);  color: var(--amber); }
+.badge-andamento      { background: rgba(59,91,219,.15);   color: var(--blue-lt); }
+.badge-peca           { background: rgba(156,111,255,.12); color: var(--purple); }
+.badge-cliente        { background: rgba(152,152,176,.12); color: var(--text2); }
+.badge-agendamento    { background: rgba(43,217,160,.1);   color: var(--green); }
+.badge-agendado       { background: rgba(43,217,160,.18);  color: var(--green); }
+.badge-concluido      { background: rgba(43,217,160,.12);  color: var(--green); }
+.badge-atrasado       { background: rgba(255,92,108,.12);  color: var(--red); }
+
+/* Badge prioridade */
+.badge-normal  { background: var(--surface3); color: var(--text2); }
+.badge-alta    { background: rgba(245,181,68,.12); color: var(--amber); }
+.badge-urgente { background: rgba(255,92,108,.12); color: var(--red); }
+
+/* Alerta estoque */
+.alerta-atencao  { color: var(--amber); font-weight: 600; }
+.alerta-alto     { color: #FF9B44; font-weight: 600; }
+.alerta-critico  { color: var(--red); font-weight: 700; }
+
+.empty-state {
+  text-align: center;
+  padding: 48px;
+  color: var(--text3);
+  font-size: 14px;
+}
+.empty-icon { font-size: 32px; margin-bottom: 10px; }
+
+/* ═══ Modal ═══ */
+.modal-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.7);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 1000;
+  display: none;
+}
+.modal-overlay.open { display: flex; }
+
+.modal {
+  background: var(--surface1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  width: 520px;
+  max-width: 95vw;
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: 24px;
+}
+
+.modal-title {
+  font-size: 17px; font-weight: 600;
+  margin-bottom: 20px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.modal-close {
+  background: none; border: none; color: var(--text2);
+  font-size: 20px; cursor: pointer; line-height: 1;
+  padding: 0 4px;
+}
+.modal-close:hover { color: var(--text); }
+
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+
+.form-select {
+  width: 100%;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  padding: 10px 12px;
+  font-size: 14px;
+  outline: none;
+  appearance: none;
+  cursor: pointer;
+}
+.form-select:focus { border-color: var(--blue); }
+
+textarea.form-input { resize: vertical; min-height: 80px; }
+
+.modal-footer {
+  display: flex; justify-content: flex-end; gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.form-erro { color: var(--red); font-size: 12px; margin-top: 6px; }
+
+/* ═══ Toast ═══ */
+#toast-container {
+  position: fixed; bottom: 24px; right: 24px;
+  z-index: 2000;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.toast {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  font-size: 13px;
+  animation: slideUp .2s ease;
+  max-width: 320px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.4);
+}
+.toast.ok  { border-left: 3px solid var(--green); }
+.toast.err { border-left: 3px solid var(--red); }
+@keyframes slideUp {
+  from { transform: translateY(16px); opacity: 0; }
+  to   { transform: translateY(0);    opacity: 1; }
+}
+
+/* ═══ Spinner ═══ */
+.spinner {
+  display: inline-block;
+  width: 16px; height: 16px;
+  border: 2px solid var(--border);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: spin .6s linear infinite;
+  vertical-align: middle;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ═══ Utilitários ═══ */
+.flex { display: flex; }
+.gap-8 { gap: 8px; }
+.text-sm { font-size: 12px; }
+.text-muted { color: var(--text2); }
+.mt-16 { margin-top: 16px; }
+.mb-16 { margin-bottom: 16px; }
+</style>
+</head>
+<body>
+
+<!-- ═══ LOGIN ═══ -->
+<div id="login-screen">
+  <div class="login-box">
+    <div class="login-logo">
+      <div class="login-logo-icon">AS</div>
+      <div>
+        <div class="login-logo-text">ABC SAM</div>
+        <div class="login-logo-sub">Sistema Operacional</div>
+      </div>
+    </div>
+    <div class="login-title">Entrar</div>
+    <div class="login-sub">Digite seu usuário e senha para acessar o painel.</div>
+
+    <div class="form-group">
+      <label class="form-label">Usuário</label>
+      <input type="text" id="inp-user" class="form-input" placeholder="ex: balcao01" autocomplete="username">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Senha</label>
+      <input type="password" id="inp-pass" class="form-input" placeholder="••••••••" autocomplete="current-password">
+    </div>
+    <button class="btn-primary" id="btn-entrar">Entrar</button>
+    <div class="login-erro" id="login-erro"></div>
+  </div>
+</div>
+
+<!-- ═══ TROCAR SENHA (primeiro acesso) ═══ -->
+<div id="senha-screen" style="display:none; min-height:100vh; align-items:center; justify-content:center; background:radial-gradient(ellipse 80% 60% at 50% 0%, #1a1f4a 0%, #0A0A0D 70%);">
+  <div class="login-box">
+    <div class="login-title" style="margin-bottom:6px;">Criar nova senha</div>
+    <div class="login-sub">Por segurança, crie uma senha pessoal para continuar.</div>
+
+    <div class="form-group">
+      <label class="form-label">Senha atual</label>
+      <input type="password" id="inp-senha-atual" class="form-input" placeholder="••••••••">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Nova senha (mín. 8 caracteres)</label>
+      <input type="password" id="inp-senha-nova" class="form-input" placeholder="••••••••">
+    </div>
+    <div class="form-group">
+      <label class="form-label">Confirmar nova senha</label>
+      <input type="password" id="inp-senha-conf" class="form-input" placeholder="••••••••">
+    </div>
+    <button class="btn-primary" id="btn-trocar-senha">Salvar nova senha</button>
+    <div class="login-erro" id="senha-erro"></div>
+  </div>
+</div>
+
+<!-- ═══ APP ═══ -->
+<div id="app-screen">
+  <div class="app-layout">
+
+    <!-- Topbar -->
+    <div class="topbar">
+      <div class="topbar-logo">
+        <div class="topbar-logo-icon">AS</div>
+        <span class="topbar-logo-name">ABC SAM</span>
+      </div>
+      <span class="topbar-sep">/</span>
+      <span class="topbar-modulo">Gestão Operacional</span>
+      <div class="topbar-spacer"></div>
+      <div class="topbar-user">
+        <span id="topbar-nome">—</span>
+        <span class="topbar-perfil-badge" id="topbar-perfil">—</span>
+        <button class="btn-logout" onclick="logout()">Sair</button>
+      </div>
+    </div>
+
+    <!-- Sidebar -->
+    <nav class="sidebar" id="sidebar">
+      <!-- preenchida por JS conforme perfil -->
+    </nav>
+
+    <!-- Main -->
+    <main class="main-content" id="main-content">
+
+      <!-- ── Dashboard ── -->
+      <div class="page active" id="page-dashboard">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Dashboard</div>
+            <div class="page-sub" id="dash-sub">Visão geral operacional</div>
+          </div>
+          <button class="btn" onclick="carregarDashboard()">↻ Atualizar</button>
+        </div>
+        <div class="stats-row" id="dash-stats"></div>
+        <div id="dash-extra"></div>
+      </div>
+
+      <!-- ── Tarefas ── -->
+      <div class="page" id="page-tarefas">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Tarefas do Dia</div>
+            <div class="page-sub">Suas obrigações e pendências</div>
+          </div>
+          <button class="btn btn-blue" onclick="abrirModalTarefa()">+ Nova tarefa</button>
+        </div>
+        <div class="table-wrap">
+          <div class="table-toolbar">
+            <input type="text" class="table-search" placeholder="Buscar tarefa..." id="busca-tarefa" oninput="filtrarTarefas()">
+            <select class="btn" style="appearance:none; padding-right:24px;" id="filtro-status-tarefa" onchange="filtrarTarefas()">
+              <option value="">Todos os status</option>
+              <option>Pendente</option>
+              <option>Em andamento</option>
+              <option>Aguardando peça</option>
+              <option>Aguardando cliente</option>
+              <option>Aguardando agendamento</option>
+              <option>Agendado</option>
+              <option>Concluído</option>
+              <option>Atrasado</option>
+            </select>
+          </div>
+          <div id="tabela-tarefas-wrap"></div>
+        </div>
+      </div>
+
+      <!-- ── OS ── -->
+      <div class="page" id="page-ordens">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Ordens de Serviço</div>
+            <div class="page-sub" id="os-sub-title">Lista de OS</div>
+          </div>
+          <button class="btn btn-blue" onclick="abrirModalOS()">+ Nova OS</button>
+        </div>
+        <div class="table-wrap">
+          <div class="table-toolbar">
+            <input type="text" class="table-search" placeholder="Buscar OS, cliente, produto..." id="busca-os" oninput="filtrarOS()">
+            <select class="btn" id="filtro-status-os" onchange="filtrarOS()">
+              <option value="">Todos</option>
+              <option>Pendente</option>
+              <option>Em andamento</option>
+              <option>Aguardando peça</option>
+              <option>Aguardando cliente</option>
+              <option>Concluído</option>
+            </select>
+          </div>
+          <div id="tabela-os-wrap"></div>
+        </div>
+      </div>
+
+      <!-- ── Estoque ── -->
+      <div class="page" id="page-estoque">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Estoque de Peças</div>
+            <div class="page-sub">Controle de permanência e devoluções</div>
+          </div>
+          <button class="btn btn-blue" onclick="abrirModalPeca()">+ Registrar peça</button>
+        </div>
+        <div class="stats-row" id="estoque-stats"></div>
+        <div class="table-wrap mt-16">
+          <div class="table-toolbar">
+            <input type="text" class="table-search" placeholder="Buscar código, descrição..." id="busca-peca" oninput="filtrarPecas()">
+            <select class="btn" id="filtro-alerta-peca" onchange="filtrarPecas()">
+              <option value="">Todos</option>
+              <option value="critico">+90 dias (crítico)</option>
+              <option value="alto">+60 dias (alto)</option>
+              <option value="atencao">+45 dias (atenção)</option>
+              <option value="devolver">A devolver</option>
+            </select>
+          </div>
+          <div id="tabela-pecas-wrap"></div>
+        </div>
+      </div>
+
+      <!-- ── Usuários (admin) ── -->
+      <div class="page" id="page-usuarios">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Usuários do Sistema</div>
+            <div class="page-sub">Gerencie funcionários e acessos</div>
+          </div>
+          <button class="btn btn-blue" onclick="abrirModalUsuario()">+ Novo usuário</button>
+        </div>
+        <div class="table-wrap">
+          <div id="tabela-usuarios-wrap"></div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<!-- ═══ Modais ═══ -->
+
+<!-- Modal OS -->
+<div class="modal-overlay" id="modal-os">
+  <div class="modal">
+    <div class="modal-title">
+      <span id="modal-os-titulo">Nova OS</span>
+      <button class="modal-close" onclick="fecharModal('modal-os')">×</button>
+    </div>
+    <div id="modal-os-body">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Nº GSPN *</label>
+          <input type="text" id="os-gspn" class="form-input" placeholder="ex: 190001">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Nº SSAM</label>
+          <input type="text" id="os-ssam" class="form-input" placeholder="ex: 12345">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Tipo *</label>
+          <select id="os-tipo" class="form-select">
+            <option value="balcao">Balcão</option>
+            <option value="inhome">In-Home</option>
+            <option value="dtv">DTV (Televisor)</option>
+            <option value="mx">MX (Lab)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Prioridade</label>
+          <select id="os-prioridade" class="form-select">
+            <option>Normal</option>
+            <option>Alta</option>
+            <option>Urgente</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Cliente</label>
+          <input type="text" id="os-cliente" class="form-input" placeholder="Nome do cliente">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Telefone</label>
+          <input type="text" id="os-tel" class="form-input" placeholder="(11) 99999-9999">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Endereço (In-Home)</label>
+        <input type="text" id="os-end" class="form-input" placeholder="Rua, número, bairro...">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Produto</label>
+          <input type="text" id="os-produto" class="form-input" placeholder="ex: TV 55' Samsung">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <select id="os-status" class="form-select">
+            <option>Pendente</option>
+            <option>Em andamento</option>
+            <option>Aguardando peça</option>
+            <option>Aguardando cliente</option>
+            <option>Aguardando agendamento</option>
+            <option>Agendado</option>
+            <option>Concluído</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Defeito / Descrição</label>
+        <textarea id="os-defeito" class="form-input" placeholder="Descreva o defeito ou solicitação..."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Observações</label>
+        <textarea id="os-obs" class="form-input" placeholder="Informações adicionais..."></textarea>
+      </div>
+      <div id="os-erro" class="form-erro"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="fecharModal('modal-os')">Cancelar</button>
+      <button class="btn btn-blue" onclick="salvarOS()">Salvar OS</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Tarefa -->
+<div class="modal-overlay" id="modal-tarefa">
+  <div class="modal">
+    <div class="modal-title">
+      <span id="modal-tarefa-titulo">Nova Tarefa</span>
+      <button class="modal-close" onclick="fecharModal('modal-tarefa')">×</button>
+    </div>
+    <div>
+      <div class="form-group">
+        <label class="form-label">Título *</label>
+        <input type="text" id="tarefa-titulo" class="form-input" placeholder="O que precisa ser feito?">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Próxima ação necessária</label>
+        <input type="text" id="tarefa-proxima" class="form-input" placeholder="ex: Ligar para cliente, Verificar peça...">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <select id="tarefa-status" class="form-select">
+            <option>Pendente</option>
+            <option>Em andamento</option>
+            <option>Aguardando peça</option>
+            <option>Aguardando cliente</option>
+            <option>Aguardando agendamento</option>
+            <option>Agendado</option>
+            <option>Concluído</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Prioridade</label>
+          <select id="tarefa-prioridade" class="form-select">
+            <option>Normal</option>
+            <option>Alta</option>
+            <option>Urgente</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Prazo</label>
+          <input type="date" id="tarefa-prazo" class="form-input">
+        </div>
+        <div class="form-group" id="tarefa-os-wrap">
+          <label class="form-label">OS vinculada (GSPN)</label>
+          <input type="text" id="tarefa-os-num" class="form-input" placeholder="ex: 190001" list="lista-os-gspn">
+          <datalist id="lista-os-gspn"></datalist>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Descrição / Detalhes</label>
+        <textarea id="tarefa-desc" class="form-input" placeholder="Mais informações..."></textarea>
+      </div>
+      <div id="tarefa-erro" class="form-erro"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="fecharModal('modal-tarefa')">Cancelar</button>
+      <button class="btn btn-blue" onclick="salvarTarefa()">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Peça -->
+<div class="modal-overlay" id="modal-peca">
+  <div class="modal">
+    <div class="modal-title">
+      <span>Registrar Peça</span>
+      <button class="modal-close" onclick="fecharModal('modal-peca')">×</button>
+    </div>
+    <div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Código *</label>
+          <input type="text" id="peca-codigo" class="form-input" placeholder="ex: GH96-16718A">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Quantidade</label>
+          <input type="number" id="peca-qtd" class="form-input" value="1" min="1">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Descrição *</label>
+        <input type="text" id="peca-desc" class="form-input" placeholder="ex: Placa principal TV 55">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Data de entrada</label>
+          <input type="date" id="peca-entrada" class="form-input">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <select id="peca-status" class="form-select">
+            <option value="disponivel">Disponível</option>
+            <option value="reservada">Reservada</option>
+            <option value="devolver">A devolver</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">OS vinculada (nº GSPN)</label>
+          <input type="text" id="peca-os" class="form-input" placeholder="ex: 190001" list="lista-os-gspn2">
+          <datalist id="lista-os-gspn2"></datalist>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Prazo devolução</label>
+          <input type="date" id="peca-prazo-dev" class="form-input">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Observações</label>
+        <textarea id="peca-obs" class="form-input"></textarea>
+      </div>
+      <div id="peca-erro" class="form-erro"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="fecharModal('modal-peca')">Cancelar</button>
+      <button class="btn btn-blue" onclick="salvarPeca()">Registrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Usuário -->
+<div class="modal-overlay" id="modal-usuario">
+  <div class="modal">
+    <div class="modal-title">
+      <span>Novo Usuário</span>
+      <button class="modal-close" onclick="fecharModal('modal-usuario')">×</button>
+    </div>
+    <div>
+      <div class="form-group">
+        <label class="form-label">Nome completo *</label>
+        <input type="text" id="usr-nome" class="form-input">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Usuário (login) *</label>
+          <input type="text" id="usr-login" class="form-input" placeholder="ex: joao.silva">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Perfil *</label>
+          <select id="usr-perfil" class="form-select">
+            <option value="2">Atendimento — Balcão</option>
+            <option value="3">Atendimento — In-Home</option>
+            <option value="4">Estoque</option>
+            <option value="5">Técnico DTV</option>
+            <option value="6">Técnico MX</option>
+            <option value="1">Administrador</option>
+          </select>
+        </div>
+      </div>
+      <div class="text-sm text-muted mt-16">
+        Senha inicial: <code>@Novasenha2029</code> — o funcionário deverá trocá-la no primeiro acesso.
+      </div>
+      <div id="usr-erro" class="form-erro"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="fecharModal('modal-usuario')">Cancelar</button>
+      <button class="btn btn-blue" onclick="salvarUsuario()">Criar usuário</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+
+<!-- ═══ SCRIPT ═══ -->
+<script>
+// ── Config ──────────────────────────────────────────────────────────────────
+const API = 'https://abc-sam-api.railway.app'; // substituir depois do deploy
+// Para dev local:
+// const API = 'http://localhost:5001';
+
+// ── Estado ──────────────────────────────────────────────────────────────────
+let TOKEN    = null;
+let USUARIO  = null;  // {id, nome, perfil, perfil_nome, primeiro_acesso}
+let _tarefas = [];
+let _ordens  = [];
+let _pecas   = [];
+let _editOS  = null;  // id da OS sendo editada (null = nova)
+let _editTarefa = null;
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+async function api(method, path, body) {
+  const opts = {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+  };
+  if (TOKEN) opts.headers['Authorization'] = 'Bearer ' + TOKEN;
+  if (body)  opts.body = JSON.stringify(body);
+  const r = await fetch(API + path, opts);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.erro || r.statusText);
+  return j;
+}
+
+function toast(msg, tipo = 'ok') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + tipo;
+  el.textContent = msg;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+function statusBadge(status) {
+  const map = {
+    'Pendente':              'badge-pendente',
+    'Em andamento':          'badge-andamento',
+    'Aguardando peça':       'badge-peca',
+    'Aguardando cliente':    'badge-cliente',
+    'Aguardando agendamento':'badge-agendamento',
+    'Agendado':              'badge-agendado',
+    'Concluído':             'badge-concluido',
+    'Atrasado':              'badge-atrasado',
+  };
+  return `<span class="badge ${map[status] || ''}">${status}</span>`;
+}
+
+function prioridadeBadge(p) {
+  const map = { 'Normal': 'badge-normal', 'Alta': 'badge-alta', 'Urgente': 'badge-urgente' };
+  return `<span class="badge ${map[p] || ''}">${p}</span>`;
+}
+
+function fmtData(d) {
+  if (!d) return '—';
+  try {
+    const [y, m, dia] = d.split('T')[0].split('-');
+    return `${dia}/${m}/${y}`;
+  } catch { return d; }
+}
+
+function hoje() {
+  return new Date().toISOString().split('T')[0];
+}
+
+function abrirModal(id)  { document.getElementById(id).classList.add('open'); }
+function fecharModal(id) { document.getElementById(id).classList.remove('open'); }
+
+// ── Login ────────────────────────────────────────────────────────────────────
+document.getElementById('btn-entrar').addEventListener('click', fazerLogin);
+document.getElementById('inp-pass').addEventListener('keydown', e => {
+  if (e.key === 'Enter') fazerLogin();
+});
+
+async function fazerLogin() {
+  const user = document.getElementById('inp-user').value.trim();
+  const pass = document.getElementById('inp-pass').value;
+  const erro = document.getElementById('login-erro');
+  erro.textContent = '';
+
+  if (!user || !pass) { erro.textContent = 'Preencha usuário e senha.'; return; }
+
+  try {
+    const r = await api('POST', '/api/auth/login', { usuario: user, senha: pass });
+    TOKEN   = r.token;
+    USUARIO = r;
+
+    if (r.primeiro_acesso) {
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('senha-screen').style.display = 'flex';
+    } else {
+      iniciarApp();
+    }
+  } catch(e) {
+    erro.textContent = e.message || 'Erro ao fazer login.';
+  }
+}
+
+// ── Trocar senha ─────────────────────────────────────────────────────────────
+document.getElementById('btn-trocar-senha').addEventListener('click', async () => {
+  const atual = document.getElementById('inp-senha-atual').value;
+  const nova  = document.getElementById('inp-senha-nova').value;
+  const conf  = document.getElementById('inp-senha-conf').value;
+  const erro  = document.getElementById('senha-erro');
+  erro.textContent = '';
+
+  if (nova !== conf) { erro.textContent = 'As senhas não coincidem.'; return; }
+  if (nova.length < 8) { erro.textContent = 'Mínimo 8 caracteres.'; return; }
+
+  try {
+    await api('POST', '/api/auth/trocar-senha', { senha_atual: atual, senha_nova: nova });
+    toast('Senha alterada com sucesso!');
+    document.getElementById('senha-screen').style.display = 'none';
+    iniciarApp();
+  } catch(e) {
+    erro.textContent = e.message;
+  }
+});
+
+// ── App ──────────────────────────────────────────────────────────────────────
+function iniciarApp() {
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('senha-screen').style.display = 'none';
+  document.getElementById('app-screen').style.display   = 'block';
+
+  document.getElementById('topbar-nome').textContent   = USUARIO.nome;
+  document.getElementById('topbar-perfil').textContent = USUARIO.perfil_nome;
+
+  construirSidebar();
+  navegarPara('dashboard');
+}
+
+function logout() {
+  TOKEN = null; USUARIO = null;
+  document.getElementById('app-screen').style.display   = 'none';
+  document.getElementById('login-screen').style.display = 'flex';
+  document.getElementById('inp-pass').value = '';
+  document.getElementById('login-erro').textContent = '';
+}
+
+// ── Sidebar ──────────────────────────────────────────────────────────────────
+function construirSidebar() {
+  const p = USUARIO.perfil;
+  const itens = [];
+
+  // Sempre: dashboard e tarefas
+  itens.push({ icon:'📊', label:'Dashboard',      page:'dashboard' });
+  itens.push({ icon:'✅', label:'Minhas Tarefas', page:'tarefas'   });
+
+  // OS por perfil
+  if (['admin','balcao','inhome'].includes(p)) {
+    itens.push({ icon:'📋', label:'Ordens de Serviço', page:'ordens', sub:'todas' });
+  }
+  if (p === 'dtv' || p === 'admin') {
+    itens.push({ icon:'📺', label:'OS — Televisores',  page:'ordens', sub:'dtv' });
+  }
+  if (p === 'mx' || p === 'admin') {
+    itens.push({ icon:'📱', label:'OS — Laboratório',  page:'ordens', sub:'mx' });
+  }
+
+  // Estoque
+  if (['admin','estoque'].includes(p)) {
+    itens.push({ icon:'📦', label:'Estoque', page:'estoque' });
+  }
+
+  // Admin extra
+  if (p === 'admin') {
+    itens.push({ icon:'👥', label:'Usuários', page:'usuarios' });
+  }
+
+  const sidebar = document.getElementById('sidebar');
+  sidebar.innerHTML = `<div class="nav-section-title">Menu</div>` +
+    itens.map(it => `
+      <div class="nav-item" onclick="navegarPara('${it.page}', '${it.sub||''}')">
+        <span class="nav-icon">${it.icon}</span>
+        <span>${it.label}</span>
+      </div>
+    `).join('');
+}
+
+// ── Navegação ────────────────────────────────────────────────────────────────
+let _paginaAtual = '';
+let _subAtual    = '';
+
+function navegarPara(page, sub = '') {
+  _paginaAtual = page;
+  _subAtual    = sub;
+
+  // Marcar ativo na sidebar
+  document.querySelectorAll('.nav-item').forEach(el => {
+    el.classList.toggle('active',
+      el.textContent.trim() === document.querySelector(`.nav-item[onclick*="'${page}'"][onclick*="'${sub}'"]`)?.textContent.trim()
+    );
+  });
+
+  // Esconder todas as pages
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById('page-' + page)?.classList.add('active');
+
+  // Carregar conteúdo
+  if (page === 'dashboard') carregarDashboard();
+  if (page === 'tarefas')   carregarTarefas();
+  if (page === 'ordens')    carregarOrdens(sub);
+  if (page === 'estoque')   carregarEstoque();
+  if (page === 'usuarios')  carregarUsuarios();
+}
+
+// ── Dashboard ────────────────────────────────────────────────────────────────
+async function carregarDashboard() {
+  const wrap = document.getElementById('dash-stats');
+  wrap.innerHTML = '<div class="spinner"></div>';
+
+  try {
+    if (USUARIO.perfil === 'admin') {
+      const d = await api('GET', '/api/dashboard');
+      wrap.innerHTML = `
+        <div class="stat-card ${d.total_os === 0 ? '' : 'ok'}">
+          <div class="stat-value">${d.total_os}</div>
+          <div class="stat-label">Total de OS</div>
+        </div>
+        <div class="stat-card ${d.os_atrasadas > 0 ? 'urgente' : 'ok'}">
+          <div class="stat-value ${d.os_atrasadas > 0 ? 'red' : 'green'}">${d.os_atrasadas}</div>
+          <div class="stat-label">OS Atrasadas</div>
+        </div>
+        <div class="stat-card ${d.tarefas_hoje > 0 ? 'atencao' : ''}">
+          <div class="stat-value ${d.tarefas_hoje > 0 ? 'amber' : ''}">${d.tarefas_hoje}</div>
+          <div class="stat-label">Tarefas para Hoje</div>
+        </div>
+        <div class="stat-card ${d.tarefas_atraso > 0 ? 'urgente' : 'ok'}">
+          <div class="stat-value ${d.tarefas_atraso > 0 ? 'red' : 'green'}">${d.tarefas_atraso}</div>
+          <div class="stat-label">Tarefas Atrasadas</div>
+        </div>
+        <div class="stat-card ${d.pecas_criticas > 0 ? 'urgente' : ''}">
+          <div class="stat-value ${d.pecas_criticas > 0 ? 'red' : ''}">${d.pecas_criticas}</div>
+          <div class="stat-label">Peças +90 Dias</div>
+        </div>
+        <div class="stat-card ${d.pecas_devolver > 0 ? 'urgente' : ''}">
+          <div class="stat-value ${d.pecas_devolver > 0 ? 'red' : ''}">${d.pecas_devolver}</div>
+          <div class="stat-label">Devoluções Atrasadas</div>
+        </div>
+      `;
+      // OS por status
+      if (d.os_por_status.length) {
+        document.getElementById('dash-extra').innerHTML = `
+          <div class="table-wrap mt-16">
+            <table>
+              <thead><tr><th>Status</th><th>Quantidade</th></tr></thead>
+              <tbody>${d.os_por_status.map(r => `<tr><td>${statusBadge(r.status)}</td><td><span class="os-num">${r.qtd}</span></td></tr>`).join('')}</tbody>
+            </table>
+          </div>`;
+      }
+    } else {
+      // Funcionário: mostra suas tarefas do dia
+      const tarefas = await api('GET', '/api/tarefas');
+      const hoje_   = hoje();
+      const urgent  = tarefas.filter(t => t.atrasada);
+      const hj      = tarefas.filter(t => t.data_vencimento === hoje_ && !t.atrasada && t.status !== 'Concluído');
+      const pend    = tarefas.filter(t => t.status !== 'Concluído' && !t.atrasada && t.data_vencimento !== hoje_);
+
+      wrap.innerHTML = `
+        <div class="stat-card ${urgent.length > 0 ? 'urgente' : 'ok'}">
+          <div class="stat-value ${urgent.length > 0 ? 'red' : 'green'}">${urgent.length}</div>
+          <div class="stat-label">Atrasadas</div>
+        </div>
+        <div class="stat-card ${hj.length > 0 ? 'atencao' : ''}">
+          <div class="stat-value ${hj.length > 0 ? 'amber' : ''}">${hj.length}</div>
+          <div class="stat-label">Para Hoje</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">${pend.length}</div>
+          <div class="stat-label">Pendentes</div>
+        </div>
+        <div class="stat-card ok">
+          <div class="stat-value green">${tarefas.filter(t => t.status === 'Concluído').length}</div>
+          <div class="stat-label">Concluídas</div>
+        </div>
+      `;
+
+      document.getElementById('dash-sub').textContent =
+        `Olá, ${USUARIO.nome.split(' ')[0]}! Aqui está o seu resumo do dia.`;
+
+      // Lista de tarefas urgentes/hoje
+      if (urgent.length || hj.length) {
+        const lista = [...urgent, ...hj].slice(0, 10);
+        document.getElementById('dash-extra').innerHTML = `
+          <div class="table-wrap mt-16">
+            <table>
+              <thead><tr>
+                <th>Tarefa</th><th>Status</th><th>Prazo</th><th>Prioridade</th>
+              </tr></thead>
+              <tbody>${lista.map(t => `
+                <tr class="${t.atrasada ? 'atrasada' : ''}">
+                  <td>
+                    <div style="font-weight:500">${t.titulo}</div>
+                    ${t.proxima_acao ? `<div class="text-sm text-muted">${t.proxima_acao}</div>` : ''}
+                    ${t.numero_gspn  ? `<div class="text-sm os-num">OS ${t.numero_gspn}</div>` : ''}
+                  </td>
+                  <td>${statusBadge(t.status)}</td>
+                  <td><span class="${t.atrasada ? 'alerta-critico' : ''}">${fmtData(t.data_vencimento)}</span></td>
+                  <td>${prioridadeBadge(t.prioridade)}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>`;
+      } else {
+        document.getElementById('dash-extra').innerHTML =
+          `<div class="empty-state"><div class="empty-icon">🎉</div>Nenhuma tarefa urgente hoje!</div>`;
+      }
+    }
+  } catch(e) {
+    wrap.innerHTML = `<div class="text-muted">Erro: ${e.message}</div>`;
+  }
+}
+
+// ── Tarefas ──────────────────────────────────────────────────────────────────
+async function carregarTarefas() {
+  document.getElementById('tabela-tarefas-wrap').innerHTML = '<div style="padding:24px"><span class="spinner"></span></div>';
+  try {
+    _tarefas = await api('GET', '/api/tarefas');
+    // Preencher datalist de OS
+    const os = await api('GET', '/api/ordens');
+    document.getElementById('lista-os-gspn').innerHTML =
+      os.map(o => `<option value="${o.numero_gspn}">`).join('');
+    _ordens = os;
+    renderTarefas(_tarefas);
+  } catch(e) {
+    document.getElementById('tabela-tarefas-wrap').innerHTML = `<div class="empty-state">${e.message}</div>`;
+  }
+}
+
+function filtrarTarefas() {
+  const q  = document.getElementById('busca-tarefa').value.toLowerCase();
+  const st = document.getElementById('filtro-status-tarefa').value;
+  renderTarefas(_tarefas.filter(t =>
+    (!q  || t.titulo.toLowerCase().includes(q) || (t.numero_gspn||'').includes(q)) &&
+    (!st || t.status === st)
+  ));
+}
+
+function renderTarefas(lista) {
+  if (!lista.length) {
+    document.getElementById('tabela-tarefas-wrap').innerHTML =
+      '<div class="empty-state"><div class="empty-icon">✅</div>Nenhuma tarefa encontrada.</div>';
+    return;
+  }
+  document.getElementById('tabela-tarefas-wrap').innerHTML = `
+    <table>
+      <thead><tr>
+        <th>Tarefa</th><th>OS</th><th>Status</th><th>Prioridade</th><th>Prazo</th><th>Ação</th>
+      </tr></thead>
+      <tbody>${lista.map(t => `
+        <tr class="${t.atrasada ? 'atrasada' : ''}">
+          <td>
+            <div style="font-weight:500">${t.titulo}</div>
+            ${t.proxima_acao ? `<div class="text-sm text-muted">↳ ${t.proxima_acao}</div>` : ''}
+          </td>
+          <td class="os-num">${t.numero_gspn || '—'}</td>
+          <td>${statusBadge(t.atrasada && t.status !== 'Concluído' ? 'Atrasado' : t.status)}</td>
+          <td>${prioridadeBadge(t.prioridade)}</td>
+          <td><span class="${t.atrasada ? 'alerta-critico' : ''}">${fmtData(t.data_vencimento)}</span></td>
+          <td>
+            <div class="flex gap-8">
+              ${t.status !== 'Concluído' ? `<button class="btn btn-sm" onclick="concluirTarefa(${t.id})">✓</button>` : ''}
+              <button class="btn btn-sm" onclick="editarTarefa(${t.id})">Editar</button>
+            </div>
+          </td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+function abrirModalTarefa(id = null) {
+  _editTarefa = id;
+  document.getElementById('modal-tarefa-titulo').textContent = id ? 'Editar Tarefa' : 'Nova Tarefa';
+  document.getElementById('tarefa-erro').textContent = '';
+  if (!id) {
+    document.getElementById('tarefa-titulo').value   = '';
+    document.getElementById('tarefa-proxima').value  = '';
+    document.getElementById('tarefa-status').value   = 'Pendente';
+    document.getElementById('tarefa-prioridade').value = 'Normal';
+    document.getElementById('tarefa-prazo').value    = '';
+    document.getElementById('tarefa-os-num').value   = '';
+    document.getElementById('tarefa-desc').value     = '';
+  }
+  abrirModal('modal-tarefa');
+}
+
+function editarTarefa(id) {
+  const t = _tarefas.find(x => x.id === id);
+  if (!t) return;
+  _editTarefa = id;
+  document.getElementById('modal-tarefa-titulo').textContent = 'Editar Tarefa';
+  document.getElementById('tarefa-titulo').value   = t.titulo;
+  document.getElementById('tarefa-proxima').value  = t.proxima_acao || '';
+  document.getElementById('tarefa-status').value   = t.status;
+  document.getElementById('tarefa-prioridade').value = t.prioridade;
+  document.getElementById('tarefa-prazo').value    = t.data_vencimento || '';
+  document.getElementById('tarefa-os-num').value   = t.numero_gspn || '';
+  document.getElementById('tarefa-desc').value     = t.descricao || '';
+  document.getElementById('tarefa-erro').textContent = '';
+  abrirModal('modal-tarefa');
+}
+
+async function concluirTarefa(id) {
+  try {
+    await api('PATCH', `/api/tarefas/${id}`, { status: 'Concluído' });
+    toast('Tarefa concluída!');
+    carregarTarefas();
+  } catch(e) { toast(e.message, 'err'); }
+}
+
+async function salvarTarefa() {
+  const titulo   = document.getElementById('tarefa-titulo').value.trim();
+  const osGspn   = document.getElementById('tarefa-os-num').value.trim();
+  const erro     = document.getElementById('tarefa-erro');
+  erro.textContent = '';
+
+  if (!titulo) { erro.textContent = 'Título obrigatório.'; return; }
+
+  // Resolver ID da OS pelo número GSPN
+  let ordemId = null;
+  if (osGspn) {
+    const os = _ordens.find(o => o.numero_gspn === osGspn);
+    if (os) ordemId = os.id;
+  }
+
+  const body = {
+    titulo,
+    proxima_acao:   document.getElementById('tarefa-proxima').value.trim() || null,
+    status:         document.getElementById('tarefa-status').value,
+    prioridade:     document.getElementById('tarefa-prioridade').value,
+    data_vencimento:document.getElementById('tarefa-prazo').value || null,
+    descricao:      document.getElementById('tarefa-desc').value.trim() || null,
+    ordem_id:       ordemId,
+  };
+
+  try {
+    if (_editTarefa) {
+      await api('PATCH', `/api/tarefas/${_editTarefa}`, body);
+      toast('Tarefa atualizada!');
+    } else {
+      await api('POST', '/api/tarefas', body);
+      toast('Tarefa criada!');
+    }
+    fecharModal('modal-tarefa');
+    carregarTarefas();
+  } catch(e) {
+    erro.textContent = e.message;
+  }
+}
+
+// ── OS ───────────────────────────────────────────────────────────────────────
+async function carregarOrdens(sub = '') {
+  const titulo = {
+    '':     'Todas as Ordens de Serviço',
+    'dtv':  'OS — Televisores (DTV)',
+    'mx':   'OS — Laboratório (MX)',
+    'balcao':'OS — Balcão',
+    'inhome':'OS — In-Home',
+  };
+  document.getElementById('os-sub-title').textContent = titulo[sub] || 'Lista de OS';
+  document.getElementById('tabela-os-wrap').innerHTML = '<div style="padding:24px"><span class="spinner"></span></div>';
+
+  try {
+    _ordens = await api('GET', '/api/ordens');
+    let lista = _ordens;
+    if (sub) lista = lista.filter(o => o.tipo === sub);
+    renderOS(lista);
+  } catch(e) {
+    document.getElementById('tabela-os-wrap').innerHTML = `<div class="empty-state">${e.message}</div>`;
+  }
+}
+
+function filtrarOS() {
+  const q  = document.getElementById('busca-os').value.toLowerCase();
+  const st = document.getElementById('filtro-status-os').value;
+  let lista = _ordens;
+  if (_subAtual) lista = lista.filter(o => o.tipo === _subAtual);
+  renderOS(lista.filter(o =>
+    (!q  || o.numero_gspn.includes(q) || (o.cliente_nome||'').toLowerCase().includes(q) || (o.produto||'').toLowerCase().includes(q)) &&
+    (!st || o.status === st)
+  ));
+}
+
+function renderOS(lista) {
+  if (!lista.length) {
+    document.getElementById('tabela-os-wrap').innerHTML =
+      '<div class="empty-state"><div class="empty-icon">📋</div>Nenhuma OS encontrada.</div>';
+    return;
+  }
+
+  const podeColunaFinanceira = false; // nunca exibir para nenhum perfil operacional
+  document.getElementById('tabela-os-wrap').innerHTML = `
+    <table>
+      <thead><tr>
+        <th>GSPN</th><th>Tipo</th><th>Cliente</th><th>Produto</th>
+        <th>Status</th><th>Prioridade</th><th>Prazo</th><th>Dias</th><th>Ação</th>
+      </tr></thead>
+      <tbody>${lista.map(o => `
+        <tr class="${o.atrasada ? 'atrasada' : ''}">
+          <td class="os-num">${o.numero_gspn}${o.numero_ssam ? `<br><span class="text-sm text-muted">SSAM: ${o.numero_ssam}</span>` : ''}</td>
+          <td><span class="os-tipo">${tipoLabel(o.tipo)}</span></td>
+          <td>
+            <div>${o.cliente_nome || '—'}</div>
+            ${o.cliente_tel ? `<div class="text-sm text-muted">${o.cliente_tel}</div>` : ''}
+          </td>
+          <td>${o.produto || '—'}</td>
+          <td>${statusBadge(o.atrasada && o.status !== 'Concluído' ? 'Atrasado' : o.status)}</td>
+          <td>${prioridadeBadge(o.prioridade)}</td>
+          <td><span class="${o.atrasada ? 'alerta-critico' : ''}">${fmtData(o.data_prazo)}</span></td>
+          <td>${o.dias_em_aberto != null ? o.dias_em_aberto + 'd' : '—'}</td>
+          <td><button class="btn btn-sm" onclick="editarOS(${o.id})">Editar</button></td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+function tipoLabel(t) {
+  return { balcao:'Balcão', inhome:'In-Home', dtv:'DTV', mx:'MX' }[t] || t;
+}
+
+function abrirModalOS() {
+  _editOS = null;
+  document.getElementById('modal-os-titulo').textContent = 'Nova OS';
+  ['os-gspn','os-ssam','os-cliente','os-tel','os-end','os-produto','os-defeito','os-obs'].forEach(id => {
+    document.getElementById(id).value = '';
+  });
+  document.getElementById('os-tipo').value      = 'balcao';
+  document.getElementById('os-status').value    = 'Pendente';
+  document.getElementById('os-prioridade').value = 'Normal';
+  document.getElementById('os-erro').textContent = '';
+  abrirModal('modal-os');
+}
+
+function editarOS(id) {
+  const o = _ordens.find(x => x.id === id);
+  if (!o) return;
+  _editOS = id;
+  document.getElementById('modal-os-titulo').textContent = 'Editar OS ' + o.numero_gspn;
+  document.getElementById('os-gspn').value     = o.numero_gspn;
+  document.getElementById('os-ssam').value     = o.numero_ssam || '';
+  document.getElementById('os-tipo').value     = o.tipo;
+  document.getElementById('os-prioridade').value = o.prioridade;
+  document.getElementById('os-cliente').value  = o.cliente_nome || '';
+  document.getElementById('os-tel').value      = o.cliente_tel  || '';
+  document.getElementById('os-end').value      = o.cliente_end  || '';
+  document.getElementById('os-produto').value  = o.produto || '';
+  document.getElementById('os-status').value   = o.status;
+  document.getElementById('os-defeito').value  = o.defeito || '';
+  document.getElementById('os-obs').value      = o.observacoes || '';
+  document.getElementById('os-erro').textContent = '';
+  abrirModal('modal-os');
+}
+
+async function salvarOS() {
+  const gspn = document.getElementById('os-gspn').value.trim();
+  const erro = document.getElementById('os-erro');
+  erro.textContent = '';
+
+  if (!gspn) { erro.textContent = 'Número GSPN obrigatório.'; return; }
+
+  const body = {
+    numero_gspn: gspn,
+    numero_ssam: document.getElementById('os-ssam').value.trim() || null,
+    tipo:        document.getElementById('os-tipo').value,
+    prioridade:  document.getElementById('os-prioridade').value,
+    cliente_nome:document.getElementById('os-cliente').value.trim() || null,
+    cliente_tel: document.getElementById('os-tel').value.trim() || null,
+    cliente_end: document.getElementById('os-end').value.trim() || null,
+    produto:     document.getElementById('os-produto').value.trim() || null,
+    status:      document.getElementById('os-status').value,
+    defeito:     document.getElementById('os-defeito').value.trim() || null,
+    observacoes: document.getElementById('os-obs').value.trim() || null,
+  };
+
+  try {
+    if (_editOS) {
+      await api('PATCH', `/api/ordens/${_editOS}`, body);
+      toast('OS atualizada!');
+    } else {
+      await api('POST', '/api/ordens', body);
+      toast('OS registrada!');
+    }
+    fecharModal('modal-os');
+    carregarOrdens(_subAtual);
+  } catch(e) {
+    erro.textContent = e.message;
+  }
+}
+
+// ── Estoque ──────────────────────────────────────────────────────────────────
+async function carregarEstoque() {
+  document.getElementById('tabela-pecas-wrap').innerHTML = '<div style="padding:24px"><span class="spinner"></span></div>';
+  try {
+    _pecas = await api('GET', '/api/pecas');
+    renderEstoqueStats(_pecas);
+    renderPecas(_pecas);
+    // datalist para peças
+    const os = await api('GET', '/api/ordens');
+    document.getElementById('lista-os-gspn2').innerHTML =
+      os.map(o => `<option value="${o.numero_gspn}">`).join('');
+    _ordens = os;
+  } catch(e) {
+    document.getElementById('tabela-pecas-wrap').innerHTML = `<div class="empty-state">${e.message}</div>`;
+  }
+}
+
+function renderEstoqueStats(lista) {
+  const c = { atencao:0, alto:0, critico:0, devolver:0 };
+  lista.forEach(p => {
+    if (p.alerta === 'critico')      c.critico++;
+    else if (p.alerta === 'alto')    c.alto++;
+    else if (p.alerta === 'atencao') c.atencao++;
+    if (p.devolucao_atrasada)        c.devolver++;
+  });
+  document.getElementById('estoque-stats').innerHTML = `
+    <div class="stat-card ${c.critico ? 'urgente' : ''}">
+      <div class="stat-value ${c.critico ? 'red' : ''}">${c.critico}</div>
+      <div class="stat-label">Alerta crítico (+90 dias)</div>
+    </div>
+    <div class="stat-card ${c.alto ? 'atencao' : ''}">
+      <div class="stat-value ${c.alto ? 'amber' : ''}">${c.alto}</div>
+      <div class="stat-label">Alta prioridade (+60 dias)</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value">${c.atencao}</div>
+      <div class="stat-label">Atenção (+45 dias)</div>
+    </div>
+    <div class="stat-card ${c.devolver ? 'urgente' : ''}">
+      <div class="stat-value ${c.devolver ? 'red' : ''}">${c.devolver}</div>
+      <div class="stat-label">Devoluções atrasadas</div>
+    </div>
+  `;
+}
+
+function filtrarPecas() {
+  const q  = document.getElementById('busca-peca').value.toLowerCase();
+  const al = document.getElementById('filtro-alerta-peca').value;
+  renderPecas(_pecas.filter(p =>
+    (!q  || p.codigo.toLowerCase().includes(q) || p.descricao.toLowerCase().includes(q)) &&
+    (!al || (al === 'devolver' ? p.devolucao_atrasada : p.alerta === al))
+  ));
+}
+
+function renderPecas(lista) {
+  if (!lista.length) {
+    document.getElementById('tabela-pecas-wrap').innerHTML =
+      '<div class="empty-state"><div class="empty-icon">📦</div>Nenhuma peça encontrada.</div>';
+    return;
+  }
+  document.getElementById('tabela-pecas-wrap').innerHTML = `
+    <table>
+      <thead><tr>
+        <th>Código</th><th>Descrição</th><th>Qtd</th><th>Entrada</th>
+        <th>Dias</th><th>OS</th><th>Status</th><th>Dev. até</th><th>Ação</th>
+      </tr></thead>
+      <tbody>${lista.map(p => `
+        <tr class="${p.devolucao_atrasada || p.alerta === 'critico' ? 'atrasada' : ''}">
+          <td class="os-num">${p.codigo}</td>
+          <td>${p.descricao}</td>
+          <td>${p.quantidade}</td>
+          <td>${fmtData(p.data_entrada)}</td>
+          <td class="${p.alerta ? 'alerta-'+p.alerta : ''}">${p.dias_em_estoque ?? '—'}d</td>
+          <td class="os-num">${p.numero_gspn || '—'}</td>
+          <td>${statusPecaBadge(p.status)}</td>
+          <td><span class="${p.devolucao_atrasada ? 'alerta-critico' : ''}">${fmtData(p.prazo_devolucao)}</span></td>
+          <td>
+            <select class="btn btn-sm" onchange="atualizarStatusPeca(${p.id}, this.value)" style="appearance:none; padding:4px 8px;">
+              <option value="">Status...</option>
+              <option value="disponivel" ${p.status==='disponivel'?'selected':''}>Disponível</option>
+              <option value="reservada"  ${p.status==='reservada' ?'selected':''}>Reservada</option>
+              <option value="devolver"   ${p.status==='devolver'  ?'selected':''}>A devolver</option>
+              <option value="devolvida"  ${p.status==='devolvida' ?'selected':''}>Devolvida</option>
+            </select>
+          </td>
+        </tr>`).join('')}
+      </tbody>
+    </table>`;
+}
+
+function statusPecaBadge(s) {
+  const map = {
+    disponivel: 'badge-concluido',
+    reservada:  'badge-andamento',
+    devolver:   'badge-atrasado',
+    devolvida:  'badge-pendente',
+  };
+  const labels = { disponivel:'Disponível', reservada:'Reservada', devolver:'A devolver', devolvida:'Devolvida' };
+  return `<span class="badge ${map[s]||''}">${labels[s]||s}</span>`;
+}
+
+async function atualizarStatusPeca(id, status) {
+  if (!status) return;
+  try {
+    await api('PATCH', `/api/pecas/${id}`, { status });
+    toast('Status atualizado!');
+    carregarEstoque();
+  } catch(e) { toast(e.message, 'err'); }
+}
+
+function abrirModalPeca() {
+  ['peca-codigo','peca-desc','peca-obs','peca-os','peca-prazo-dev'].forEach(id => {
+    document.getElementById(id).value = '';
+  });
+  document.getElementById('peca-qtd').value     = '1';
+  document.getElementById('peca-entrada').value  = hoje();
+  document.getElementById('peca-status').value   = 'disponivel';
+  document.getElementById('peca-erro').textContent = '';
+  abrirModal('modal-peca');
+}
+
+async function salvarPeca() {
+  const codigo = document.getElementById('peca-codigo').value.trim();
+  const desc   = document.getElementById('peca-desc').value.trim();
+  const erro   = document.getElementById('peca-erro');
+  erro.textContent = '';
+
+  if (!codigo || !desc) { erro.textContent = 'Código e descrição obrigatórios.'; return; }
+
+  const osGspn = document.getElementById('peca-os').value.trim();
+  let ordemId  = null;
+  if (osGspn) {
+    const os = _ordens.find(o => o.numero_gspn === osGspn);
+    if (os) ordemId = os.id;
+  }
+
+  const body = {
+    codigo, descricao: desc,
+    quantidade:       parseInt(document.getElementById('peca-qtd').value) || 1,
+    data_entrada:     document.getElementById('peca-entrada').value || hoje(),
+    status:           document.getElementById('peca-status').value,
+    prazo_devolucao:  document.getElementById('peca-prazo-dev').value || null,
+    observacoes:      document.getElementById('peca-obs').value.trim() || null,
+    ordem_id:         ordemId,
+  };
+
+  try {
+    await api('POST', '/api/pecas', body);
+    toast('Peça registrada!');
+    fecharModal('modal-peca');
+    carregarEstoque();
+  } catch(e) { erro.textContent = e.message; }
+}
+
+// ── Usuários ─────────────────────────────────────────────────────────────────
+async function carregarUsuarios() {
+  document.getElementById('tabela-usuarios-wrap').innerHTML = '<div style="padding:24px"><span class="spinner"></span></div>';
+  try {
+    const lista = await api('GET', '/api/usuarios');
+    document.getElementById('tabela-usuarios-wrap').innerHTML = `
+      <table>
+        <thead><tr>
+          <th>Nome</th><th>Usuário</th><th>Perfil</th><th>Situação</th><th>Ação</th>
+        </tr></thead>
+        <tbody>${lista.map(u => `
+          <tr>
+            <td>${u.nome}</td>
+            <td class="os-num">${u.usuario}</td>
+            <td>${u.perfil_nome}</td>
+            <td>${u.ativo ? '<span class="badge badge-concluido">Ativo</span>' : '<span class="badge badge-atrasado">Inativo</span>'}</td>
+            <td>
+              <div class="flex gap-8">
+                <button class="btn btn-sm" onclick="toggleUsuario(${u.id}, ${u.ativo})">${u.ativo ? 'Desativar' : 'Ativar'}</button>
+                <button class="btn btn-sm" onclick="resetSenha(${u.id})">Resetar senha</button>
+              </div>
+            </td>
+          </tr>`).join('')}
+        </tbody>
+      </table>`;
+  } catch(e) {
+    document.getElementById('tabela-usuarios-wrap').innerHTML = `<div class="empty-state">${e.message}</div>`;
+  }
+}
+
+async function toggleUsuario(id, ativo) {
+  try {
+    await api('PATCH', `/api/usuarios/${id}`, { ativo: ativo ? 0 : 1 });
+    toast(ativo ? 'Usuário desativado.' : 'Usuário ativado.');
+    carregarUsuarios();
+  } catch(e) { toast(e.message, 'err'); }
+}
+
+async function resetSenha(id) {
+  if (!confirm('Resetar a senha deste usuário para @Novasenha2029?')) return;
+  try {
+    await api('PATCH', `/api/usuarios/${id}`, { reset_senha: true });
+    toast('Senha resetada. Usuário deverá trocá-la no próximo acesso.');
+  } catch(e) { toast(e.message, 'err'); }
+}
+
+function abrirModalUsuario() {
+  ['usr-nome','usr-login'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('usr-perfil').value = '2';
+  document.getElementById('usr-erro').textContent = '';
+  abrirModal('modal-usuario');
+}
+
+async function salvarUsuario() {
+  const nome  = document.getElementById('usr-nome').value.trim();
+  const login = document.getElementById('usr-login').value.trim();
+  const perfil= document.getElementById('usr-perfil').value;
+  const erro  = document.getElementById('usr-erro');
+  erro.textContent = '';
+
+  if (!nome || !login) { erro.textContent = 'Nome e usuário obrigatórios.'; return; }
+
+  try {
+    await api('POST', '/api/usuarios', { nome, usuario: login, perfil_id: parseInt(perfil) });
+    toast('Usuário criado! Senha: @Novasenha2029');
+    fecharModal('modal-usuario');
+    carregarUsuarios();
+  } catch(e) { erro.textContent = e.message; }
+}
+
+// ── Fechar modal com Escape ───────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.pyo
+operacional.db
+.env
+*.env

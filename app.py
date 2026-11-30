@@ -1,0 +1,855 @@
+"""
+ABC SAM — Backend Operacional
+Flask + SQLite + JWT
+"""
+
+import sqlite3
+import hashlib
+import secrets
+import json
+import os
+import re
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+from flask import Flask, request, jsonify, g
+
+import jwt as pyjwt
+
+# ─── Config ───────────────────────────────────────────────────────────────────
+SECRET_KEY = os.environ.get("JWT_SECRET", "abc-sam-secret-2026-change-in-prod")
+DB_PATH    = os.environ.get("DB_PATH", os.path.join(os.path.dirname(__file__), "operacional.db"))
+TOKEN_EXP_HOURS = 12
+
+app = Flask(__name__)
+
+# ─── CORS manual (sem flask-cors) ─────────────────────────────────────────────
+ALLOWED_ORIGINS = [
+    "https://abc-sam-app.netlify.app",
+    "http://localhost:3000",
+    "http://localhost:8080",
+    "http://127.0.0.1:5500",
+]
+
+@app.after_request
+def add_cors(response):
+    origin = request.headers.get("Origin", "")
+    if origin in ALLOWED_ORIGINS or os.environ.get("DEV_MODE"):
+        response.headers["Access-Control-Allow-Origin"]  = origin or "*"
+    else:
+        response.headers["Access-Control-Allow-Origin"]  = "https://abc-sam-app.netlify.app"
+    response.headers["Access-Control-Allow-Credentials"] = "true"
+    response.headers["Access-Control-Allow-Methods"]     = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+    response.headers["Access-Control-Allow-Headers"]     = "Content-Type, Authorization"
+    return response
+
+@app.before_request
+def handle_preflight():
+    if request.method == "OPTIONS":
+        return jsonify({}), 200
+
+# ─── Banco de dados ───────────────────────────────────────────────────────────
+def get_db():
+    if "db" not in g:
+        g.db = sqlite3.connect(DB_PATH)
+        g.db.row_factory = sqlite3.Row
+        g.db.execute("PRAGMA foreign_keys = ON")
+        g.db.execute("PRAGMA journal_mode = WAL")
+    return g.db
+
+@app.teardown_appcontext
+def close_db(exc):
+    db = g.pop("db", None)
+    if db:
+        db.close()
+
+def init_db():
+    db = sqlite3.connect(DB_PATH)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+
+    db.executescript("""
+    -- Perfis de acesso
+    CREATE TABLE IF NOT EXISTS perfis (
+        id   INTEGER PRIMARY KEY,
+        nome TEXT NOT NULL UNIQUE,
+        slug TEXT NOT NULL UNIQUE   -- balcao, inhome, estoque, dtv, mx, admin
+    );
+
+    -- Usuários
+    CREATE TABLE IF NOT EXISTS usuarios (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        nome            TEXT NOT NULL,
+        usuario         TEXT NOT NULL UNIQUE,
+        senha_hash      TEXT NOT NULL,
+        salt            TEXT NOT NULL,
+        perfil_id       INTEGER NOT NULL REFERENCES perfis(id),
+        primeiro_acesso INTEGER NOT NULL DEFAULT 1,  -- 1 = exige troca de senha
+        ativo           INTEGER NOT NULL DEFAULT 1,
+        criado_em       TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- OS (ordens de serviço)
+    CREATE TABLE IF NOT EXISTS ordens (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        numero_gspn     TEXT NOT NULL,
+        numero_ssam     TEXT,
+        cliente_nome    TEXT,
+        cliente_tel     TEXT,
+        cliente_end     TEXT,
+        produto         TEXT,
+        defeito         TEXT,
+        tipo            TEXT NOT NULL DEFAULT 'balcao', -- balcao | inhome | dtv | mx
+        status          TEXT NOT NULL DEFAULT 'Pendente',
+        prioridade      TEXT NOT NULL DEFAULT 'Normal',  -- Normal | Alta | Urgente
+        prazo_dias      INTEGER,
+        data_entrada    TEXT NOT NULL DEFAULT (date('now')),
+        data_prazo      TEXT,
+        tecnico_id      INTEGER REFERENCES usuarios(id),
+        atendente_id    INTEGER REFERENCES usuarios(id),
+        observacoes     TEXT,
+        criado_em       TEXT NOT NULL DEFAULT (datetime('now')),
+        atualizado_em   TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- Tarefas diárias
+    CREATE TABLE IF NOT EXISTS tarefas (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        titulo          TEXT NOT NULL,
+        descricao       TEXT,
+        proxima_acao    TEXT,
+        status          TEXT NOT NULL DEFAULT 'Pendente',
+        prioridade      TEXT NOT NULL DEFAULT 'Normal',
+        responsavel_id  INTEGER NOT NULL REFERENCES usuarios(id),
+        ordem_id        INTEGER REFERENCES ordens(id),
+        data_vencimento TEXT,
+        concluida_em    TEXT,
+        criado_em       TEXT NOT NULL DEFAULT (datetime('now')),
+        atualizado_em   TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- Peças em estoque
+    CREATE TABLE IF NOT EXISTS pecas (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        codigo          TEXT NOT NULL,
+        descricao       TEXT NOT NULL,
+        quantidade      INTEGER NOT NULL DEFAULT 1,
+        data_entrada    TEXT NOT NULL DEFAULT (date('now')),
+        ordem_id        INTEGER REFERENCES ordens(id),
+        status          TEXT NOT NULL DEFAULT 'disponivel', -- disponivel | reservada | devolver | devolvida
+        prazo_devolucao TEXT,
+        observacoes     TEXT,
+        criado_em       TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- Log de atividades
+    CREATE TABLE IF NOT EXISTS log_atividades (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        usuario_id  INTEGER REFERENCES usuarios(id),
+        acao        TEXT NOT NULL,
+        tabela      TEXT,
+        registro_id INTEGER,
+        detalhes    TEXT,
+        criado_em   TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    -- Seed: perfis
+    INSERT OR IGNORE INTO perfis (id, nome, slug) VALUES
+        (1, 'Administrador',              'admin'),
+        (2, 'Atendimento — Balcão',       'balcao'),
+        (3, 'Atendimento — In-Home',      'inhome'),
+        (4, 'Estoque',                    'estoque'),
+        (5, 'Técnico DTV — Balcão',       'dtv'),
+        (6, 'Técnico MX — Laboratório',   'mx');
+    """)
+    db.commit()
+
+    # Criar usuários iniciais se não existirem
+    _create_initial_users(db)
+    db.close()
+
+
+def _hash_senha(senha: str, salt: str) -> str:
+    return hashlib.pbkdf2_hmac("sha256", senha.encode(), salt.encode(), 200_000).hex()
+
+
+def _create_initial_users(db):
+    SENHA_INICIAL = "@Novasenha2029"
+    users = [
+        ("Administrador",    "admin",    1),
+        ("Atendimento Balcão","balcao01",2),
+        ("Atendimento In-Home","inhome01",3),
+        ("Estoque",          "estoque01",4),
+        ("Técnico DTV",      "dtv01",    5),
+        ("Técnico MX",       "mx01",     6),
+    ]
+    for nome, usuario, perfil_id in users:
+        existente = db.execute("SELECT id FROM usuarios WHERE usuario = ?", (usuario,)).fetchone()
+        if not existente:
+            salt      = secrets.token_hex(16)
+            hash_     = _hash_senha(SENHA_INICIAL, salt)
+            db.execute(
+                "INSERT INTO usuarios (nome, usuario, senha_hash, salt, perfil_id, primeiro_acesso) VALUES (?,?,?,?,?,1)",
+                (nome, usuario, hash_, salt, perfil_id)
+            )
+    db.commit()
+
+# ─── Auth ─────────────────────────────────────────────────────────────────────
+def gerar_token(usuario_id: int, perfil_slug: str) -> str:
+    payload = {
+        "sub":   str(usuario_id),
+        "perfil": perfil_slug,
+        "exp":   datetime.now(tz=timezone.utc) + timedelta(hours=TOKEN_EXP_HOURS),
+        "iat":   datetime.now(tz=timezone.utc),
+    }
+    return pyjwt.encode(payload, SECRET_KEY, algorithm="HS256")
+
+
+def requer_auth(*perfis_permitidos):
+    """Decorator: requer token JWT válido. Se perfis_permitidos vazio = qualquer perfil."""
+    def decorator(f):
+        @wraps(f)
+        def wrapped(*args, **kwargs):
+            auth = request.headers.get("Authorization", "")
+            if not auth.startswith("Bearer "):
+                return jsonify({"erro": "Token ausente"}), 401
+            token = auth[7:]
+            try:
+                payload = pyjwt.decode(token, SECRET_KEY, algorithms=["HS256"])
+            except pyjwt.ExpiredSignatureError:
+                return jsonify({"erro": "Sessão expirada"}), 401
+            except pyjwt.InvalidTokenError:
+                return jsonify({"erro": "Token inválido"}), 401
+
+            if perfis_permitidos and payload["perfil"] not in perfis_permitidos:
+                return jsonify({"erro": "Acesso negado para este perfil"}), 403
+
+            g.usuario_id  = int(payload["sub"])
+            g.perfil      = payload["perfil"]
+            return f(*args, **kwargs)
+        return wrapped
+    return decorator
+
+
+def usuario_atual(db):
+    row = db.execute(
+        "SELECT u.*, p.slug as perfil_slug, p.nome as perfil_nome "
+        "FROM usuarios u JOIN perfis p ON p.id = u.perfil_id "
+        "WHERE u.id = ?", (g.usuario_id,)
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def logar(db, acao, tabela=None, registro_id=None, detalhes=None):
+    db.execute(
+        "INSERT INTO log_atividades (usuario_id, acao, tabela, registro_id, detalhes) VALUES (?,?,?,?,?)",
+        (g.get("usuario_id"), acao, tabela, registro_id, json.dumps(detalhes) if detalhes else None)
+    )
+
+# ─── Utils ────────────────────────────────────────────────────────────────────
+def row_to_dict(row):
+    return dict(row) if row else None
+
+def rows_to_list(rows):
+    return [dict(r) for r in rows]
+
+def now_str():
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+def hoje():
+    return datetime.now().strftime("%Y-%m-%d")
+
+# ─── Rotas de autenticação ─────────────────────────────────────────────────────
+@app.route("/api/auth/login", methods=["POST"])
+def login():
+    data     = request.get_json() or {}
+    usuario  = (data.get("usuario") or "").strip().lower()
+    senha    = data.get("senha") or ""
+
+    if not usuario or not senha:
+        return jsonify({"erro": "Usuário e senha obrigatórios"}), 400
+
+    db  = get_db()
+    row = db.execute(
+        "SELECT u.*, p.slug as perfil_slug, p.nome as perfil_nome "
+        "FROM usuarios u JOIN perfis p ON p.id = u.perfil_id "
+        "WHERE lower(u.usuario) = ? AND u.ativo = 1", (usuario,)
+    ).fetchone()
+
+    if not row:
+        return jsonify({"erro": "Usuário ou senha incorretos"}), 401
+
+    u = dict(row)
+    h = _hash_senha(senha, u["salt"])
+    if h != u["senha_hash"]:
+        return jsonify({"erro": "Usuário ou senha incorretos"}), 401
+
+    token = gerar_token(u["id"], u["perfil_slug"])
+    g.usuario_id = u["id"]
+    logar(db, "login")
+    db.commit()
+
+    return jsonify({
+        "token":          token,
+        "usuario_id":     u["id"],
+        "nome":           u["nome"],
+        "perfil":         u["perfil_slug"],
+        "perfil_nome":    u["perfil_nome"],
+        "primeiro_acesso": bool(u["primeiro_acesso"]),
+    })
+
+
+@app.route("/api/auth/trocar-senha", methods=["POST"])
+@requer_auth()
+def trocar_senha():
+    data        = request.get_json() or {}
+    senha_atual = data.get("senha_atual") or ""
+    senha_nova  = data.get("senha_nova")  or ""
+
+    if len(senha_nova) < 8:
+        return jsonify({"erro": "A nova senha deve ter pelo menos 8 caracteres"}), 400
+
+    db  = get_db()
+    u   = db.execute("SELECT * FROM usuarios WHERE id = ?", (g.usuario_id,)).fetchone()
+    u   = dict(u)
+    h   = _hash_senha(senha_atual, u["salt"])
+    if h != u["senha_hash"]:
+        return jsonify({"erro": "Senha atual incorreta"}), 400
+
+    salt     = secrets.token_hex(16)
+    novo_hash = _hash_senha(senha_nova, salt)
+    db.execute(
+        "UPDATE usuarios SET senha_hash=?, salt=?, primeiro_acesso=0 WHERE id=?",
+        (novo_hash, salt, g.usuario_id)
+    )
+    logar(db, "trocar_senha")
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/auth/me", methods=["GET"])
+@requer_auth()
+def me():
+    db = get_db()
+    u  = usuario_atual(db)
+    if not u:
+        return jsonify({"erro": "Usuário não encontrado"}), 404
+    u.pop("senha_hash", None)
+    u.pop("salt", None)
+    return jsonify(u)
+
+# ─── Rotas de tarefas ─────────────────────────────────────────────────────────
+STATUS_VALIDOS    = ["Pendente","Em andamento","Aguardando peça","Aguardando cliente",
+                     "Aguardando agendamento","Agendado","Concluído","Atrasado"]
+PRIORIDADE_VALIDA = ["Normal","Alta","Urgente"]
+
+@app.route("/api/tarefas", methods=["GET"])
+@requer_auth()
+def listar_tarefas():
+    db     = get_db()
+    perfil = g.perfil
+
+    # Admin vê todas; outros só as próprias
+    if perfil == "admin":
+        rows = db.execute("""
+            SELECT t.*, u.nome as responsavel_nome, p.slug as responsavel_perfil,
+                   o.numero_gspn, o.tipo as os_tipo
+            FROM tarefas t
+            JOIN usuarios u ON u.id = t.responsavel_id
+            JOIN perfis p ON p.id = u.perfil_id
+            LEFT JOIN ordens o ON o.id = t.ordem_id
+            ORDER BY
+                CASE t.prioridade WHEN 'Urgente' THEN 1 WHEN 'Alta' THEN 2 ELSE 3 END,
+                t.data_vencimento ASC NULLS LAST,
+                t.criado_em DESC
+        """).fetchall()
+    else:
+        rows = db.execute("""
+            SELECT t.*, u.nome as responsavel_nome, p.slug as responsavel_perfil,
+                   o.numero_gspn, o.tipo as os_tipo
+            FROM tarefas t
+            JOIN usuarios u ON u.id = t.responsavel_id
+            JOIN perfis p ON p.id = u.perfil_id
+            LEFT JOIN ordens o ON o.id = t.ordem_id
+            WHERE t.responsavel_id = ?
+            ORDER BY
+                CASE t.prioridade WHEN 'Urgente' THEN 1 WHEN 'Alta' THEN 2 ELSE 3 END,
+                t.data_vencimento ASC NULLS LAST,
+                t.criado_em DESC
+        """, (g.usuario_id,)).fetchall()
+
+    tarefas = rows_to_list(rows)
+
+    # Marcar atrasadas automaticamente
+    hoje_str = hoje()
+    for t in tarefas:
+        if (t["data_vencimento"] and t["data_vencimento"] < hoje_str
+                and t["status"] not in ("Concluído",)):
+            t["atrasada"] = True
+        else:
+            t["atrasada"] = False
+
+    return jsonify(tarefas)
+
+
+@app.route("/api/tarefas", methods=["POST"])
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+def criar_tarefa():
+    data = request.get_json() or {}
+    db   = get_db()
+
+    titulo = (data.get("titulo") or "").strip()
+    if not titulo:
+        return jsonify({"erro": "Título obrigatório"}), 400
+
+    # Responsável: admin pode atribuir a qualquer um; outros só a si mesmo
+    responsavel_id = data.get("responsavel_id") or g.usuario_id
+    if g.perfil != "admin":
+        responsavel_id = g.usuario_id
+
+    cur = db.execute("""
+        INSERT INTO tarefas
+            (titulo, descricao, proxima_acao, status, prioridade,
+             responsavel_id, ordem_id, data_vencimento)
+        VALUES (?,?,?,?,?,?,?,?)
+    """, (
+        titulo,
+        data.get("descricao"),
+        data.get("proxima_acao"),
+        data.get("status", "Pendente"),
+        data.get("prioridade", "Normal"),
+        responsavel_id,
+        data.get("ordem_id"),
+        data.get("data_vencimento"),
+    ))
+    db.commit()
+    logar(db, "criar_tarefa", "tarefas", cur.lastrowid)
+    db.commit()
+
+    tarefa = row_to_dict(db.execute("SELECT * FROM tarefas WHERE id=?", (cur.lastrowid,)).fetchone())
+    return jsonify(tarefa), 201
+
+
+@app.route("/api/tarefas/<int:tid>", methods=["PATCH"])
+@requer_auth()
+def atualizar_tarefa(tid):
+    db    = get_db()
+    t     = db.execute("SELECT * FROM tarefas WHERE id=?", (tid,)).fetchone()
+    if not t:
+        return jsonify({"erro": "Tarefa não encontrada"}), 404
+
+    # Verificar acesso
+    if g.perfil != "admin" and t["responsavel_id"] != g.usuario_id:
+        return jsonify({"erro": "Acesso negado"}), 403
+
+    data     = request.get_json() or {}
+    campos   = {}
+    if "titulo"         in data: campos["titulo"]         = data["titulo"]
+    if "descricao"      in data: campos["descricao"]      = data["descricao"]
+    if "proxima_acao"   in data: campos["proxima_acao"]   = data["proxima_acao"]
+    if "status"         in data: campos["status"]         = data["status"]
+    if "prioridade"     in data: campos["prioridade"]     = data["prioridade"]
+    if "data_vencimento"in data: campos["data_vencimento"]= data["data_vencimento"]
+    if "ordem_id"       in data and g.perfil == "admin":
+        campos["ordem_id"] = data["ordem_id"]
+
+    if data.get("status") == "Concluído":
+        campos["concluida_em"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    if not campos:
+        return jsonify({"erro": "Nenhum campo para atualizar"}), 400
+
+    campos["atualizado_em"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    set_clause = ", ".join(f"{k}=?" for k in campos)
+    db.execute(f"UPDATE tarefas SET {set_clause} WHERE id=?", (*campos.values(), tid))
+    logar(db, "atualizar_tarefa", "tarefas", tid, campos)
+    db.commit()
+
+    tarefa = row_to_dict(db.execute("SELECT * FROM tarefas WHERE id=?", (tid,)).fetchone())
+    return jsonify(tarefa)
+
+
+@app.route("/api/tarefas/<int:tid>", methods=["DELETE"])
+@requer_auth("admin")
+def deletar_tarefa(tid):
+    db = get_db()
+    db.execute("DELETE FROM tarefas WHERE id=?", (tid,))
+    logar(db, "deletar_tarefa", "tarefas", tid)
+    db.commit()
+    return jsonify({"ok": True})
+
+# ─── Rotas de OS ──────────────────────────────────────────────────────────────
+TIPO_OS_VALIDOS  = ["balcao", "inhome", "dtv", "mx"]
+PERFIL_TIPO_MAP  = {
+    "balcao":  ["balcao", "admin"],
+    "inhome":  ["inhome", "admin"],
+    "dtv":     ["dtv",    "admin"],
+    "mx":      ["mx",     "admin"],
+    "estoque": ["balcao", "inhome", "dtv", "mx", "admin"],  # estoque vê todas
+}
+
+@app.route("/api/ordens", methods=["GET"])
+@requer_auth()
+def listar_ordens():
+    db     = get_db()
+    perfil = g.perfil
+
+    if perfil == "admin":
+        rows = db.execute("""
+            SELECT o.*,
+                   u1.nome as tecnico_nome,
+                   u2.nome as atendente_nome
+            FROM ordens o
+            LEFT JOIN usuarios u1 ON u1.id = o.tecnico_id
+            LEFT JOIN usuarios u2 ON u2.id = o.atendente_id
+            ORDER BY o.data_entrada DESC
+        """).fetchall()
+    elif perfil == "estoque":
+        rows = db.execute("""
+            SELECT o.*,
+                   u1.nome as tecnico_nome,
+                   u2.nome as atendente_nome
+            FROM ordens o
+            LEFT JOIN usuarios u1 ON u1.id = o.tecnico_id
+            LEFT JOIN usuarios u2 ON u2.id = o.atendente_id
+            ORDER BY o.data_entrada DESC
+        """).fetchall()
+    elif perfil in ("balcao", "inhome"):
+        rows = db.execute("""
+            SELECT o.*,
+                   u1.nome as tecnico_nome,
+                   u2.nome as atendente_nome
+            FROM ordens o
+            LEFT JOIN usuarios u1 ON u1.id = o.tecnico_id
+            LEFT JOIN usuarios u2 ON u2.id = o.atendente_id
+            WHERE o.tipo = ? OR o.atendente_id = ?
+            ORDER BY o.data_entrada DESC
+        """, (perfil, g.usuario_id)).fetchall()
+    elif perfil in ("dtv", "mx"):
+        rows = db.execute("""
+            SELECT o.*,
+                   u1.nome as tecnico_nome,
+                   u2.nome as atendente_nome
+            FROM ordens o
+            LEFT JOIN usuarios u1 ON u1.id = o.tecnico_id
+            LEFT JOIN usuarios u2 ON u2.id = o.atendente_id
+            WHERE o.tipo = ?
+            ORDER BY o.data_entrada DESC
+        """, (perfil,)).fetchall()
+    else:
+        rows = []
+
+    ordens = rows_to_list(rows)
+    hoje_str = hoje()
+    for o in ordens:
+        if o["data_prazo"] and o["data_prazo"] < hoje_str and o["status"] not in ("Concluído",):
+            o["atrasada"] = True
+        else:
+            o["atrasada"] = False
+        dias = None
+        if o["data_entrada"]:
+            try:
+                d = datetime.strptime(o["data_entrada"], "%Y-%m-%d")
+                dias = (datetime.now() - d).days
+            except:
+                pass
+        o["dias_em_aberto"] = dias
+
+    return jsonify(ordens)
+
+
+@app.route("/api/ordens", methods=["POST"])
+@requer_auth("admin", "balcao", "inhome", "dtv", "mx")
+def criar_ordem():
+    data = request.get_json() or {}
+    db   = get_db()
+
+    numero_gspn = (data.get("numero_gspn") or "").strip()
+    if not numero_gspn:
+        return jsonify({"erro": "Número GSPN obrigatório"}), 400
+
+    tipo = (data.get("tipo") or "balcao").lower()
+    if tipo not in TIPO_OS_VALIDOS:
+        return jsonify({"erro": f"Tipo inválido. Use: {TIPO_OS_VALIDOS}"}), 400
+
+    # Calcular prazo
+    prazo_dias = data.get("prazo_dias")
+    if prazo_dias is None:
+        prazo_dias = 7 if tipo == "inhome" else 3
+    data_prazo = None
+    try:
+        data_prazo = (datetime.now() + timedelta(days=int(prazo_dias))).strftime("%Y-%m-%d")
+    except:
+        pass
+
+    cur = db.execute("""
+        INSERT INTO ordens
+            (numero_gspn, numero_ssam, cliente_nome, cliente_tel, cliente_end,
+             produto, defeito, tipo, status, prioridade, prazo_dias, data_prazo,
+             tecnico_id, atendente_id, observacoes)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    """, (
+        numero_gspn,
+        data.get("numero_ssam"),
+        data.get("cliente_nome"),
+        data.get("cliente_tel"),
+        data.get("cliente_end"),
+        data.get("produto"),
+        data.get("defeito"),
+        tipo,
+        data.get("status", "Pendente"),
+        data.get("prioridade", "Normal"),
+        prazo_dias,
+        data_prazo,
+        data.get("tecnico_id"),
+        data.get("atendente_id") or g.usuario_id,
+        data.get("observacoes"),
+    ))
+    db.commit()
+    logar(db, "criar_ordem", "ordens", cur.lastrowid, {"numero_gspn": numero_gspn})
+    db.commit()
+
+    ordem = row_to_dict(db.execute("SELECT * FROM ordens WHERE id=?", (cur.lastrowid,)).fetchone())
+    return jsonify(ordem), 201
+
+
+@app.route("/api/ordens/<int:oid>", methods=["PATCH"])
+@requer_auth()
+def atualizar_ordem(oid):
+    db = get_db()
+    o  = db.execute("SELECT * FROM ordens WHERE id=?", (oid,)).fetchone()
+    if not o:
+        return jsonify({"erro": "OS não encontrada"}), 404
+
+    # Verificar acesso por tipo
+    perfil = g.perfil
+    o      = dict(o)
+    if perfil not in ("admin", "estoque"):
+        tipo_map = {"balcao": "balcao", "inhome": "inhome", "dtv": "dtv", "mx": "mx"}
+        if perfil in tipo_map and o["tipo"] != tipo_map[perfil]:
+            return jsonify({"erro": "Acesso negado para esta OS"}), 403
+
+    data   = request.get_json() or {}
+    campos = {}
+    for f in ("numero_ssam","cliente_nome","cliente_tel","cliente_end",
+              "produto","defeito","status","prioridade","observacoes","data_prazo"):
+        if f in data:
+            campos[f] = data[f]
+    if "tecnico_id" in data and perfil == "admin":
+        campos["tecnico_id"] = data["tecnico_id"]
+
+    if not campos:
+        return jsonify({"erro": "Nenhum campo para atualizar"}), 400
+
+    campos["atualizado_em"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    set_clause = ", ".join(f"{k}=?" for k in campos)
+    db.execute(f"UPDATE ordens SET {set_clause} WHERE id=?", (*campos.values(), oid))
+    logar(db, "atualizar_ordem", "ordens", oid, campos)
+    db.commit()
+
+    ordem = row_to_dict(db.execute("SELECT * FROM ordens WHERE id=?", (oid,)).fetchone())
+    return jsonify(ordem)
+
+# ─── Rotas de peças (estoque) ─────────────────────────────────────────────────
+@app.route("/api/pecas", methods=["GET"])
+@requer_auth("admin", "estoque")
+def listar_pecas():
+    db   = get_db()
+    rows = db.execute("""
+        SELECT p.*, o.numero_gspn
+        FROM pecas p
+        LEFT JOIN ordens o ON o.id = p.ordem_id
+        ORDER BY p.data_entrada ASC
+    """).fetchall()
+    pecas    = rows_to_list(rows)
+    hoje_str = hoje()
+    for peca in pecas:
+        try:
+            d    = datetime.strptime(peca["data_entrada"], "%Y-%m-%d")
+            dias = (datetime.now() - d).days
+            peca["dias_em_estoque"] = dias
+            if dias > 90:
+                peca["alerta"] = "critico"
+            elif dias > 60:
+                peca["alerta"] = "alto"
+            elif dias > 45:
+                peca["alerta"] = "atencao"
+            else:
+                peca["alerta"] = None
+        except:
+            peca["dias_em_estoque"] = None
+            peca["alerta"]          = None
+
+        if peca["prazo_devolucao"] and peca["prazo_devolucao"] < hoje_str:
+            peca["devolucao_atrasada"] = True
+        else:
+            peca["devolucao_atrasada"] = False
+
+    return jsonify(pecas)
+
+
+@app.route("/api/pecas", methods=["POST"])
+@requer_auth("admin", "estoque")
+def criar_peca():
+    data = request.get_json() or {}
+    db   = get_db()
+
+    codigo = (data.get("codigo") or "").strip()
+    desc   = (data.get("descricao") or "").strip()
+    if not codigo or not desc:
+        return jsonify({"erro": "Código e descrição obrigatórios"}), 400
+
+    cur = db.execute("""
+        INSERT INTO pecas (codigo, descricao, quantidade, data_entrada, ordem_id,
+                           status, prazo_devolucao, observacoes)
+        VALUES (?,?,?,?,?,?,?,?)
+    """, (
+        codigo, desc,
+        data.get("quantidade", 1),
+        data.get("data_entrada", hoje()),
+        data.get("ordem_id"),
+        data.get("status", "disponivel"),
+        data.get("prazo_devolucao"),
+        data.get("observacoes"),
+    ))
+    db.commit()
+    logar(db, "criar_peca", "pecas", cur.lastrowid)
+    db.commit()
+    peca = row_to_dict(db.execute("SELECT * FROM pecas WHERE id=?", (cur.lastrowid,)).fetchone())
+    return jsonify(peca), 201
+
+
+@app.route("/api/pecas/<int:pid>", methods=["PATCH"])
+@requer_auth("admin", "estoque")
+def atualizar_peca(pid):
+    db   = get_db()
+    data = request.get_json() or {}
+
+    campos = {}
+    for f in ("status","prazo_devolucao","quantidade","observacoes","ordem_id"):
+        if f in data:
+            campos[f] = data[f]
+    if not campos:
+        return jsonify({"erro": "Nenhum campo"}), 400
+
+    set_clause = ", ".join(f"{k}=?" for k in campos)
+    db.execute(f"UPDATE pecas SET {set_clause} WHERE id=?", (*campos.values(), pid))
+    logar(db, "atualizar_peca", "pecas", pid, campos)
+    db.commit()
+    peca = row_to_dict(db.execute("SELECT * FROM pecas WHERE id=?", (pid,)).fetchone())
+    return jsonify(peca)
+
+# ─── Rotas de usuários (admin) ────────────────────────────────────────────────
+@app.route("/api/usuarios", methods=["GET"])
+@requer_auth("admin")
+def listar_usuarios():
+    db   = get_db()
+    rows = db.execute("""
+        SELECT u.id, u.nome, u.usuario, u.perfil_id, u.ativo,
+               u.primeiro_acesso, u.criado_em,
+               p.nome as perfil_nome, p.slug as perfil_slug
+        FROM usuarios u JOIN perfis p ON p.id = u.perfil_id
+        ORDER BY u.perfil_id, u.nome
+    """).fetchall()
+    return jsonify(rows_to_list(rows))
+
+
+@app.route("/api/usuarios", methods=["POST"])
+@requer_auth("admin")
+def criar_usuario():
+    data     = request.get_json() or {}
+    db       = get_db()
+    nome     = (data.get("nome") or "").strip()
+    usuario  = (data.get("usuario") or "").strip().lower()
+    perfil_id= data.get("perfil_id")
+
+    if not nome or not usuario or not perfil_id:
+        return jsonify({"erro": "Nome, usuário e perfil obrigatórios"}), 400
+
+    # Senha provisória
+    senha    = data.get("senha", "@Novasenha2029")
+    salt     = secrets.token_hex(16)
+    hash_    = _hash_senha(senha, salt)
+
+    try:
+        cur = db.execute(
+            "INSERT INTO usuarios (nome, usuario, senha_hash, salt, perfil_id, primeiro_acesso) VALUES (?,?,?,?,?,1)",
+            (nome, usuario, hash_, salt, perfil_id)
+        )
+        db.commit()
+        logar(db, "criar_usuario", "usuarios", cur.lastrowid)
+        db.commit()
+    except sqlite3.IntegrityError:
+        return jsonify({"erro": "Usuário já existe"}), 409
+
+    return jsonify({"id": cur.lastrowid, "nome": nome, "usuario": usuario}), 201
+
+
+@app.route("/api/usuarios/<int:uid>", methods=["PATCH"])
+@requer_auth("admin")
+def atualizar_usuario(uid):
+    data  = request.get_json() or {}
+    db    = get_db()
+    campos = {}
+    if "nome"      in data: campos["nome"]      = data["nome"]
+    if "ativo"     in data: campos["ativo"]     = int(data["ativo"])
+    if "perfil_id" in data: campos["perfil_id"] = data["perfil_id"]
+
+    if data.get("reset_senha"):
+        salt           = secrets.token_hex(16)
+        hash_          = _hash_senha("@Novasenha2029", salt)
+        campos["senha_hash"]     = hash_
+        campos["salt"]           = salt
+        campos["primeiro_acesso"]= 1
+
+    if not campos:
+        return jsonify({"erro": "Nada para atualizar"}), 400
+
+    set_clause = ", ".join(f"{k}=?" for k in campos)
+    db.execute(f"UPDATE usuarios SET {set_clause} WHERE id=?", (*campos.values(), uid))
+    logar(db, "atualizar_usuario", "usuarios", uid)
+    db.commit()
+    return jsonify({"ok": True})
+
+# ─── Dashboard de resumo (admin) ──────────────────────────────────────────────
+@app.route("/api/dashboard", methods=["GET"])
+@requer_auth("admin")
+def dashboard():
+    db    = get_db()
+    hoje_ = hoje()
+
+    total_os       = db.execute("SELECT COUNT(*) FROM ordens").fetchone()[0]
+    os_atrasadas   = db.execute("SELECT COUNT(*) FROM ordens WHERE data_prazo < ? AND status != 'Concluído'", (hoje_,)).fetchone()[0]
+    tarefas_hoje   = db.execute("SELECT COUNT(*) FROM tarefas WHERE data_vencimento = ? AND status != 'Concluído'", (hoje_,)).fetchone()[0]
+    tarefas_atraso = db.execute("SELECT COUNT(*) FROM tarefas WHERE data_vencimento < ? AND status != 'Concluído'", (hoje_,)).fetchone()[0]
+    pecas_criticas = db.execute("SELECT COUNT(*) FROM pecas WHERE date(data_entrada) <= date(?, '-90 days')", (hoje_,)).fetchone()[0]
+    pecas_devolver = db.execute("SELECT COUNT(*) FROM pecas WHERE prazo_devolucao < ? AND status != 'devolvida'", (hoje_,)).fetchone()[0]
+
+    por_status = db.execute("""
+        SELECT status, COUNT(*) as qtd FROM ordens GROUP BY status
+    """).fetchall()
+
+    return jsonify({
+        "total_os":       total_os,
+        "os_atrasadas":   os_atrasadas,
+        "tarefas_hoje":   tarefas_hoje,
+        "tarefas_atraso": tarefas_atraso,
+        "pecas_criticas": pecas_criticas,
+        "pecas_devolver": pecas_devolver,
+        "os_por_status":  rows_to_list(por_status),
+    })
+
+# ─── Health check ─────────────────────────────────────────────────────────────
+@app.route("/api/health", methods=["GET"])
+def health():
+    return jsonify({"ok": True, "sistema": "ABC SAM Operacional", "versao": "1.0.0"})
+
+@app.route("/", methods=["GET"])
+def root():
+    return jsonify({"sistema": "ABC SAM — API Operacional", "docs": "/api/health"})
+
+# ─── Init ─────────────────────────────────────────────────────────────────────
+if __name__ == "__main__":
+    init_db()
+    port = int(os.environ.get("PORT", 5001))
+    print(f"✅ ABC SAM Backend rodando na porta {port}")
+    app.run(host="0.0.0.0", port=port, debug=False)
