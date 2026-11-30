@@ -5,6 +5,8 @@ Tudo é identificado por chave única (nº da SO; pedido+item da peça) para nã
 e cada consulta fica no histórico (nada é apagado).
 """
 import json
+import hashlib
+import secrets
 from datetime import date, datetime, timedelta, timezone
 from flask import request, jsonify, g
 
@@ -52,6 +54,9 @@ CREATE INDEX IF NOT EXISTS ix_gspn_ev_exec ON gspn_eventos (execucao_id);
 CREATE TABLE IF NOT EXISTS gspn_trabalho (
     so_nro TEXT PRIMARY KEY, situacao TEXT NOT NULL DEFAULT 'A fazer', obs TEXT,
     atualizado_por INTEGER, atualizado_em TEXT
+);
+CREATE TABLE IF NOT EXISTS gspn_chaves (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, criada_em TEXT, ativa INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS feriados_extra (
     data TEXT PRIMARY KEY, descricao TEXT NOT NULL, criado_por INTEGER,
@@ -116,7 +121,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     def sync_ingest():
         """Recebe o que foi LIDO do GSPN. Escopo das OS = lista de OS pendentes (campo os_escopo)."""
         db = get_db()
-        body = request.get_json(silent=True) or {}
+        body = getattr(g, "_corpo", None) or request.get_json(silent=True) or {}
         os_in = body.get("os") or []
         pecas_in = body.get("pecas") or []
         if not isinstance(os_in, list) or not isinstance(pecas_in, list) or not (os_in or pecas_in):
@@ -227,6 +232,46 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         return jsonify({"execucao_id": ex, "total_os_consultadas": len(os_in), "novas_os": novas, "os_atualizadas": atual,
                         "os_saidas_pendentes": saidas, "os_atrasadas": atrasadas, "pecas_atualizadas": pecas_atual,
                         "os_ativas_no_abc_sam": total_os}), 201
+
+    # ── Entrada por formulário com chave própria (a rotina da manhã envia o que leu do GSPN sem expor o login do gerente)
+    def _chave_ok(db, chave):
+        if not chave:
+            return False
+        h = hashlib.sha256(chave.encode()).hexdigest()
+        return db.execute("SELECT 1 FROM gspn_chaves WHERE hash=? AND ativa=1", (h,)).fetchone() is not None
+
+    @app.route("/api/sync/chave", methods=["POST"])
+    @requer_auth("admin")
+    def sync_nova_chave():
+        """Gera uma chave que SÓ serve para enviar leituras do GSPN. A anterior deixa de valer."""
+        db = get_db()
+        k = secrets.token_urlsafe(24)
+        db.execute("UPDATE gspn_chaves SET ativa=0")
+        db.execute("INSERT INTO gspn_chaves (hash, criada_em, ativa) VALUES (?,?,1)", (hashlib.sha256(k.encode()).hexdigest(), agora()))
+        db.commit()
+        return jsonify({"chave": k})
+
+    @app.route("/api/sync/ingest-form", methods=["POST"])
+    def sync_ingest_form():
+        db = get_db()
+        if not _chave_ok(db, request.form.get("chave", "")):
+            return "chave invalida", 403
+        try:
+            corpo = json.loads(request.form.get("payload", "") or "{}")
+        except ValueError:
+            return "payload invalido", 400
+        adm = db.execute("SELECT u.id FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE p.slug='admin' AND u.ativo=1 ORDER BY u.id LIMIT 1").fetchone()
+        g.usuario_id, g.perfil = adm["id"], "admin"
+        tipo = request.form.get("tipo", "ingest")
+        g._corpo = corpo
+        if tipo == "ingest":
+            r = sync_ingest.__wrapped__()
+        elif tipo == "estoque":
+            r = app.view_functions["importar_pecas_gspn"].__wrapped__()
+        else:
+            return "tipo invalido", 400
+        resp = r[0] if isinstance(r, tuple) else r
+        return resp.get_data(as_text=True), (r[1] if isinstance(r, tuple) else 200), {"Content-Type": "text/plain; charset=utf-8"}
 
     @app.route("/api/sync/falha", methods=["POST"])
     @requer_auth("admin")

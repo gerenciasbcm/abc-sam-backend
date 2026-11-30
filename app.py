@@ -802,7 +802,7 @@ def atualizar_peca(pid):
 def importar_pecas_gspn():
     """Recebe o estoque JÁ LIDO do GSPN (somente leitura lá). Marca origem=GSPN e não conferido fisicamente.
     Chave única: código da peça. Reimportar só atualiza os dados do GSPN; nunca apaga nem duplica."""
-    b = request.get_json(silent=True) or {}
+    b = getattr(g, "_corpo", None) or request.get_json(silent=True) or {}
     itens = b.get("itens") or []
     db = get_db()
     novos = atualizados = 0
