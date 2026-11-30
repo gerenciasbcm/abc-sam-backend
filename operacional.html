@@ -733,6 +733,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
           </div>
           <button class="btn btn-blue" onclick="abrirModalTarefa()">+ Nova tarefa</button>
         </div>
+        <div id="tarefas-auto"></div>
         <div class="table-wrap">
           <div class="table-toolbar">
             <input type="text" class="table-search" placeholder="Buscar tarefa..." id="busca-tarefa" oninput="filtrarTarefas()">
@@ -1716,7 +1717,36 @@ async function carregarDashboard() {
 }
 
 // ── Tarefas ──────────────────────────────────────────────────────────────────
+// Pendências que chegam sozinhas (GSPN / estoque), já separadas pelo setor do login
+async function carregarPendenciasAuto() {
+  const box = document.getElementById('tarefas-auto');
+  if (!box) return;
+  box.innerHTML = '';
+  try {
+    if (['balcao', 'inhome'].includes(USUARIO.perfil)) {
+      const f = await api('GET', '/api/gspn/fila');
+      const minhas = f.itens.filter(i => i.responsavel_id === f.eu);
+      const base = minhas.length ? minhas : f.itens;
+      const abertas = base.filter(i => i.situacao !== 'Feito (conferir no GSPN)').slice(0, 10);
+      const atr = f.itens.filter(i => i.atrasada).length;
+      box.innerHTML = `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div>
+          <div class="panel-title">Pendências do seu setor (vêm sozinhas do GSPN)</div>
+          <div class="panel-sub">${f.itens.length} OS em aberto · ${atr} com atendimento vencido${f.ultima_consulta ? ' · consulta de ' + fmtDH(f.ultima_consulta) : ''}${minhas.length ? ` · mostrando as ${minhas.length} suas` : ''}</div></div>
+          <button class="btn btn-blue" onclick="navegarPara('fila','${f.setores[0] ? f.setores[0].slug : ''}')">Abrir fila completa</button></div>
+        ${abertas.length ? `<div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th><th>Situação</th></tr></thead><tbody>${abertas.map(i => `<tr class="${i.atrasada ? 'atrasada' : ''}" style="cursor:pointer" onclick="navegarPara('fila','${i.setor}')"><td class="os-num">${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td class="${i.atrasada ? 'alerta-critico' : ''}">${i.app_data ? fmtData(i.app_data) : '—'}</td><td>${esc(i.situacao)}</td></tr>`).join('')}</tbody></table></div>`
+          : vazio('check', 'Nenhuma OS pendente no seu setor', 'Quando o GSPN trouxer novas, elas aparecem aqui.', true)}</div>`;
+    } else if (USUARIO.perfil === 'estoque') {
+      const pc = await api('GET', '/api/pecas');
+      const nc = pc.filter(p => p.origem === 'GSPN' && !p.conferida_em);
+      box.innerHTML = `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div>
+          <div class="panel-title">Pendências do estoque</div>
+          <div class="panel-sub">${nc.length} peça(s) vindas do GSPN ainda não conferidas fisicamente</div></div>
+          <button class="btn btn-blue" onclick="navegarPara('estoque')">Abrir estoque</button></div></div>`;
+    }
+  } catch (e) { /* opcional */ }
+}
 async function carregarTarefas() {
+  carregarPendenciasAuto();
   document.getElementById('tabela-tarefas-wrap').innerHTML = skeleton();
   try {
     _tarefas = await api('GET', '/api/tarefas');
