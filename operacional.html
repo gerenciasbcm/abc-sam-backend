@@ -640,6 +640,24 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 .orc-carga{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
 .orc-carga>div{background:#fff;border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 12px;font-size:13px}
 .orc-carga b{font-size:18px;margin-right:4px}
+
+/* ── Indicadores ── */
+.ind-resumo{display:flex;gap:16px;align-items:center;background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:16px 20px;margin-bottom:18px;box-shadow:var(--shadow-sm);flex-wrap:wrap}
+.ind-anel{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:15px;flex:none}
+.ind-anel span{background:#fff;width:48px;height:48px;border-radius:50%;display:grid;place-items:center}
+.ind-fam{font-size:13px;font-weight:600;color:var(--text2);margin:22px 0 10px}
+.ind-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.ind-card{background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;cursor:pointer;display:flex;flex-direction:column;gap:6px;box-shadow:var(--shadow-sm);border-top:3px solid var(--border2)}
+.ind-card.ok{border-top-color:var(--green)}.ind-card.at{border-top-color:var(--amber)}.ind-card.ruim{border-top-color:var(--red)}
+.ind-nome{font-size:13px;color:var(--text2)}
+.ind-linha{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.ind-val{font-size:26px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.ind-meta{font-size:12px;color:var(--text3)}
+.ind-tag{font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px}
+.ind-tag.ok{background:var(--green-soft);color:var(--green-ink)}.ind-tag.at{background:var(--amber-soft);color:var(--amber-ink)}.ind-tag.ruim{background:var(--red-soft);color:var(--red-ink)}.ind-tag.n{background:var(--surface3);color:var(--text2)}
+.ind-dica{display:none;border-top:1px dashed var(--border2);padding-top:8px;font-size:13px;line-height:1.45;color:var(--text)}
+.ind-card.aberto .ind-dica{display:block}
+.ind-dica b{display:block;font-size:11.5px;color:var(--text3);font-weight:600;margin-top:6px}
 </style>
 </head>
 <body>
@@ -812,6 +830,18 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <input type="text" class="table-search" style="margin-bottom:16px;max-width:380px" placeholder="Buscar OS, cliente ou modelo..." id="orc-busca" oninput="renderOrcamentos()">
         <div class="orc-col" id="orc-lista"></div>
         <div class="text-sm text-muted mt-16">Tudo aqui é anotação interna do ABC SAM: o GSPN nunca é alterado. Depois que o cliente responder, atualize o orçamento no GSPN normalmente.</div>
+      </div>
+
+      <!-- ── Indicadores ── -->
+      <div class="page" id="page-indicadores">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Indicadores</div>
+            <div class="page-sub" id="ind-sub">Metas Samsung do seu setor</div>
+          </div>
+          <div class="orc-chips" style="margin:0" id="ind-modo"></div>
+        </div>
+        <div id="ind-conteudo"><div class="text-muted">Carregando…</div></div>
       </div>
 
       <!-- ── Tarefas ── -->
@@ -1025,6 +1055,14 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 </div>
 
 <!-- Modal Tarefa -->
+<div class="modal-overlay" id="modal-orc">
+  <div class="modal">
+    <div class="modal-title"><span id="orc-m-titulo"></span><button class="modal-close" onclick="fecharModal('modal-orc')">×</button></div>
+    <div id="orc-m-corpo"></div>
+    <div class="modal-footer"><button class="btn" onclick="fecharModal('modal-orc')">Fechar</button><button class="btn btn-primary" id="orc-m-ok"></button></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-tarefa">
   <div class="modal">
     <div class="modal-title">
@@ -1462,6 +1500,7 @@ function construirSidebar() {
   const principal = [
     { icon:'dashboard', label:'Dashboard',      page:'dashboard' },
     { icon:'tarefas',   label:'Minhas Tarefas', page:'tarefas'   },
+    { icon:'dashboard', label:'Indicadores',    page:'indicadores' },
   ];
   const operacao = [];
   if (['admin','balcao','inhome'].includes(p)) operacao.push({ icon:'os',  label:'OS cadastradas aqui', page:'ordens', sub:'todas' });
@@ -1553,9 +1592,80 @@ function navegarPara(page, sub = '') {
   if (page === 'fila')      carregarFila(sub);
   if (page === 'prazos')    carregarPrazos();
   if (page === 'orcamentos') carregarOrcamentos();
+  if (page === 'indicadores') carregarIndicadores();
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
 
+
+
+// ── Indicadores Samsung ──────────────────────────────────────────────────────
+let _ind = { dados: null, modo: 'mes' };
+async function carregarIndicadores() {
+  try { _ind.dados = await api('GET', '/api/indicadores'); renderIndicadores(); }
+  catch (e) { document.getElementById('ind-conteudo').innerHTML = '<div class="text-muted">Não foi possível carregar os indicadores.</div>'; }
+}
+function indModo(m) { _ind.modo = m; renderIndicadores(); }
+function indFmt(v, u) {
+  if (v === null || v === undefined) return '—';
+  const n = v.toLocaleString('pt-BR', { minimumFractionDigits: u === 'un' ? 0 : 2, maximumFractionDigits: u === 'un' ? 0 : 2 });
+  return u === '%' ? n + '%' : u === 'R$' ? 'R$ ' + n : u === 'dias' ? n + ' d' : n;
+}
+const _MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+function indAvalia(k, v) {
+  if (v === null || v === undefined || k.meta === null || k.meta === undefined) return 'n';
+  const bom = k.direcao === 'alta' ? v >= k.meta : v <= k.meta;
+  if (bom) return 'ok';
+  const folga = Math.abs(k.meta) * 0.1;
+  return (k.direcao === 'alta' ? k.meta - v <= folga : v - k.meta <= folga) ? 'at' : 'ruim';
+}
+function indSpark(k) {
+  const ms = Object.keys(k.meses).sort(), vs = ms.map(m => k.meses[m]);
+  const ok = vs.filter(v => v !== null); if (ok.length < 2) return '';
+  const mn = Math.min(...ok, k.meta ?? Infinity), mx = Math.max(...ok, k.meta ?? -Infinity), W = 220, H = 34, d = (mx - mn) || 1;
+  const X = i => 4 + i * (W - 8) / (vs.length - 1), Y = v => H - 4 - (v - mn) / d * (H - 8);
+  let pts = vs.map((v, i) => v === null ? null : [X(i), Y(v)]);
+  const linha = pts.filter(Boolean).map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  const meta = k.meta != null ? `<line x1="0" x2="${W}" y1="${Y(k.meta).toFixed(1)}" y2="${Y(k.meta).toFixed(1)}" stroke="#8A94A6" stroke-dasharray="3 3" stroke-width="1"/>` : '';
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" aria-hidden="true">${meta}<path d="${linha}" fill="none" stroke="#2954E5" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+function renderIndicadores() {
+  const D = _ind.dados; if (!D) return;
+  const ult = k => { const ms = Object.keys(k.meses).sort().filter(m => k.meses[m] !== null); return ms.length ? ms[ms.length - 1] : null; };
+  const lista = D.indicadores.map(k => {
+    const m = ult(k), v = _ind.modo === 'mes' ? (m ? k.meses[m] : null) : k.ano;
+    return { k, v, m, st: indAvalia(k, v) };
+  });
+  const com = lista.filter(x => x.v !== null), sem = lista.filter(x => x.v === null);
+  const comMeta = com.filter(x => x.st !== 'n'), ok = comMeta.filter(x => x.st === 'ok').length;
+  const pct = comMeta.length ? Math.round(ok / comMeta.length * 100) : 0;
+  const cor = pct >= 80 ? 'var(--green)' : pct >= 50 ? 'var(--amber)' : 'var(--red)';
+  const ruins = comMeta.filter(x => x.st === 'ruim');
+  const msg = !comMeta.length ? 'Ainda não há indicadores com meta para o seu setor.'
+    : pct === 100 ? 'Parabéns! Todos os indicadores do seu setor estão na meta. Continue assim.'
+    : pct >= 80 ? `Muito bom! ${ok} de ${comMeta.length} indicadores estão na meta. Falta pouco para fechar todos.`
+    : `${ok} de ${comMeta.length} indicadores estão na meta. Comece por: ${ruins.slice(0, 3).map(x => x.k.nome).join(', ') || 'os que estão em amarelo'}.`;
+  const ref = _ind.modo === 'mes' ? 'último mês com dados' : 'acumulado de 2026';
+  document.getElementById('ind-sub').textContent = (D.perfil === 'admin' ? 'Todos os setores' : 'Indicadores do seu setor') + ' · ' + ref + (D.atualizado ? ' · dados até ' + D.atualizado.split('-').reverse().join('/') : '');
+  document.getElementById('ind-modo').innerHTML = [['mes','Último mês'],['ano','Acumulado 2026']].map(([k, t]) => `<button class="orc-chip ${_ind.modo === k ? 'on' : ''}" onclick="indModo('${k}')">${t}</button>`).join('');
+  let html = `<div class="ind-resumo"><div class="ind-anel" style="background:conic-gradient(${cor} ${pct * 3.6}deg, var(--surface3) 0)"><span>${pct}%</span></div><div><div style="font-weight:600">${msg}</div><div class="text-sm text-muted">Verde: na meta · Amarelo: perto da meta (até 10%) · Vermelho: precisa melhorar. Toque num cartão para ver como melhorar.</div></div></div>`;
+  ['FTC','Velocidade','Perfeição','Peças','Qualidade'].forEach(fam => {
+    const itens = com.filter(x => x.k.familia === fam).sort((a, b) => ({ruim:0, at:1, n:2, ok:3})[a.st] - ({ruim:0, at:1, n:2, ok:3})[b.st]);
+    if (!itens.length) return;
+    html += `<div class="ind-fam">${fam}</div><div class="ind-grid">` + itens.map(x => {
+      const k = x.k, tag = { ok:'Na meta', at:'Perto', ruim:'Melhorar', n:'Sem meta' }[x.st];
+      const ref = _ind.modo === 'mes' && x.m ? ' · ' + _MESES[Number(x.m) - 1] : '';
+      const dica = x.st === 'ok' ? `<b>Parabéns</b>${esc(k.parabens)}` : x.st === 'n' ? '' : `<b>Como melhorar</b>${esc(k.como_melhorar)}`;
+      return `<div class="ind-card ${x.st}" onclick="this.classList.toggle('aberto')">
+        <div class="ind-linha"><span class="ind-nome">${esc(k.nome)}</span><span class="ind-tag ${x.st}">${tag}</span></div>
+        <div class="ind-linha"><span class="ind-val">${indFmt(x.v, k.unidade)}</span><span class="ind-meta">${k.meta != null ? 'meta ' + (k.direcao === 'baixa' ? '≤ ' : '≥ ') + indFmt(k.meta, k.unidade) : 'sem meta'}${ref}</span></div>
+        ${indSpark(k)}
+        <div class="ind-dica"><span class="text-muted">${esc(k.o_que)}</span>${dica}</div></div>`;
+    }).join('') + '</div>';
+  });
+  if (sem.length) html += `<div class="text-sm text-muted" style="margin-top:20px">Sem dados no período: ${sem.map(x => esc(x.k.nome)).join(', ')}.</div>`;
+  if (D.perfil === 'admin') html += '<div class="text-sm text-muted" style="margin-top:8px">Como admin você vê todos os setores. Cada pessoa vê só os indicadores do próprio setor.</div>';
+  document.getElementById('ind-conteudo').innerHTML = html;
+}
 
 // ── Mesa de orçamentos (In-Home) ─────────────────────────────────────────────
 let _orc = { itens: [], equipe: [], eu: null, filtro: 'apresentar' };
@@ -1624,15 +1734,30 @@ async function orcPatch(so, corpo) {
   catch (e) { toast(e.message || 'Não foi possível salvar', 'erro'); }
 }
 function orcApresentei(so) {
-  const v = prompt('Valor do orçamento apresentado (opcional, ex.: 350,00):', '');
-  if (v === null) return;
-  const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
-  orcPatch(so, { apresentado_em: hoje, valor: v.trim() || null });
+  document.getElementById('orc-m-titulo').textContent = 'Apresentei o orçamento — OS ' + so;
+  document.getElementById('orc-m-corpo').innerHTML = '<div class="form-group"><label class="form-label">Valor apresentado (opcional)</label><input type="text" id="orc-valor" class="form-input" placeholder="ex.: 350,00"></div>';
+  const ok = document.getElementById('orc-m-ok'); ok.textContent = 'Salvar';
+  ok.onclick = () => {
+    const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+    const v = document.getElementById('orc-valor').value.trim();
+    fecharModal('modal-orc'); orcPatch(so, { apresentado_em: hoje, valor: v || null });
+  };
+  abrirModal('modal-orc'); setTimeout(() => document.getElementById('orc-valor')?.focus(), 50);
 }
 function orcMsg(so) {
-  const x = _orc.itens.find(i => i.so_nro === so); if (!x) return;
+  const x = _orc.itens.find(i => String(i.so_nro) === String(so)); if (!x) return;
   const t = `Olá${x.cliente ? ', ' + x.cliente.split(' ')[0] : ''}! Aqui é da ABC SAM. O orçamento do reparo do seu ${x.modelo || 'aparelho'} (OS ${x.so_nro}) está pronto${x.ow.valor ? ' no valor de R$ ' + x.ow.valor : ''}. Podemos seguir com o reparo?`;
-  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Mensagem copiada'), () => window.prompt('Copie a mensagem:', t));
+  document.getElementById('orc-m-titulo').textContent = 'Mensagem para o cliente — OS ' + so;
+  document.getElementById('orc-m-corpo').innerHTML = '<textarea id="orc-texto" class="form-input" rows="5" style="width:100%"></textarea>';
+  const ta = document.getElementById('orc-texto'); ta.value = t;
+  const ok = document.getElementById('orc-m-ok'); ok.textContent = 'Copiar';
+  ok.onclick = () => {
+    ta.select();
+    let copiou = false; try { copiou = document.execCommand('copy'); } catch (e) {}
+    if (!copiou && navigator.clipboard) navigator.clipboard.writeText(ta.value).then(() => toast('Mensagem copiada'), () => toast('Selecione o texto e copie com Ctrl+C', 'erro'));
+    else toast(copiou ? 'Mensagem copiada' : 'Selecione o texto e copie com Ctrl+C', copiou ? 'ok' : 'erro');
+  };
+  abrirModal('modal-orc'); setTimeout(() => { ta.focus(); ta.select(); }, 50);
 }
 async function orcDividir() {
   const pessoas = _orc.equipe.map(p => p.id);

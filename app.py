@@ -16,6 +16,7 @@ from flask import Flask, request, jsonify, g, send_from_directory
 import jwt as pyjwt
 import sync_gspn
 import fechamento
+import indicadores
 
 # ─── Config ───────────────────────────────────────────────────────────────────
 SECRET_KEY = os.environ.get("JWT_SECRET", "abc-sam-secret-2026-change-in-prod")
@@ -180,6 +181,7 @@ def init_db():
     """)
     db.commit()
     db.executescript(sync_gspn.SCHEMA)
+    db.executescript(indicadores.SCHEMA)
     db.commit()
     db.executescript(PECAS_MOV_SCHEMA)
     db.commit()
@@ -1068,6 +1070,7 @@ def dashboard():
 
 sync_gspn.registrar(app, get_db, requer_auth, rows_to_list)
 fechamento.registrar(app, get_db, requer_auth, rows_to_list)
+indicadores.registrar(app, get_db, requer_auth, rows_to_list)
 
 # ─── Health check ─────────────────────────────────────────────────────────────
 @app.route("/api/health", methods=["GET"])
