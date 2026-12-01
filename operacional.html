@@ -1526,7 +1526,7 @@ async function carregarPrazos() {
       `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Tarefas e lembretes</div><div class="panel-sub">${tarefas.length} para ${d.perfil === 'admin' ? 'todos os setores' : 'o seu login'}</div></div></div><div class="panel-body"><ul class="text-sm" style="margin:0 0 0 16px;padding:0;line-height:1.5">` +
       (tarefas.slice(0, 60).map(({ i, t }) => `<li><span class="text-muted">[${esc(t.destino)}]</span> ${esc(t.texto)}${t.diaria ? ' <span class="text-muted">(diário)</span>' : ''}</li>`).join('') || '<li>Nenhuma tarefa.</li>') + `</ul></div></div>` +
       `<div class="panel"><div class="panel-head"><div><div class="panel-title">OS que pedem intervenção</div><div class="panel-sub">Ordenadas da mais crítica para a menos</div></div></div><div class="table-wrap"><table style="min-width:0"><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Situação do prazo</th></tr></thead><tbody>` +
-      lista.map(i => `<tr style="cursor:pointer" onclick="navegarPara('fila','${i.setor}')"><td class="os-num">${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td>${prazoBadge(i)}</td></tr>`).join('') + `</tbody></table></div></div>`;
+      lista.map(i => `<tr style="cursor:pointer" onclick="navegarPara('fila','${i.setor}')"><td class="os-num">${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td><div style="display:flex;gap:4px;flex-wrap:wrap">${prazoBadge(i)}</div><div class="text-sm">${esc(i.prazo.fase || '')}</div></td></tr>`).join('') + `</tbody></table></div></div>`;
   } catch (e) { box.innerHTML = vazio('alert', 'Não foi possível carregar', esc(e.message)); }
 }
 async function carregarFila(setor) {
@@ -1585,9 +1585,15 @@ function prazoBadge(i) {
   const p = i.prazo;
   if (!p) return '';
   const c = PRIO_COR[p.prio];
-  return `<div style="margin-top:4px"><span class="badge" style="background:${i.garantia === 'LP' ? '#dcfce7' : '#f3e8ff'};color:#1e293b;padding:1px 7px;border-radius:10px;font-size:11px">${i.garantia || 'LP/OW a conferir'}</span>` +
-    (c ? ` <span class="badge" style="background:${c[0]};color:${c[1]};padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600">${c[2]}</span>` : '') +
-    `<div class="text-sm" style="max-width:260px;${p.prio === 'exltp' || p.prio === 'emergencia' ? 'color:#991b1b;font-weight:600' : ''}">${esc(p.fase || '')}${p.dia ? ` (dia ${p.dia})` : ''}</div></div>`;
+  return `<span class="badge" style="background:${i.garantia === 'LP' ? '#dcfce7' : '#f3e8ff'};color:#1e293b;padding:1px 7px;border-radius:10px;font-size:11px">${i.garantia || 'LP/OW ?'}</span>` +
+    (c ? `<span class="badge" style="background:${c[0]};color:${c[1]};padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600">${c[2]}</span>` : '');
+}
+function faseLinha(i) {
+  const p = i.prazo;
+  if (!p || !p.fase) return '';
+  const forte = p.prio === 'exltp' || p.prio === 'emergencia';
+  return `<div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px;${forte ? 'color:#991b1b' : ''}"><b>${esc(p.fase)}</b>${p.dia ? `<span class="text-muted">· dia ${p.dia}</span>` : ''}` +
+    (i.area_motivo ? `<span class="${/CONFERIR/.test(i.area_motivo) ? 'alerta-critico' : 'text-muted'}">· ${esc(i.area_motivo)}</span>` : '') + '</div>';
 }
 async function salvarOW(so, campo, valor) {
   try { await api('PATCH', '/api/gspn/ow/' + encodeURIComponent(so), { [campo]: valor || null }); toast('Registrado'); if (_paginaAtual === 'prazos') carregarPrazos(); else carregarFila(_filaSetor); }
@@ -1607,7 +1613,7 @@ function formOW(i) {
 function celulaSugestao(i) {
   const l = sugestoesOS(i);
   if (!l.length) return '<span class="text-muted">Sem sugestão</span>' + formOW(i);
-  return `<div class="text-sm" style="background:#f8fafc;border-left:3px solid #94a3b8;padding:8px 12px;border-radius:4px"><b>O que fazer agora</b>` +
+  return `<div class="text-sm" style="background:#f8fafc;border-left:3px solid ${i.prazo && (i.prazo.prio === 'exltp' || i.prazo.prio === 'emergencia') ? '#dc2626' : '#94a3b8'};padding:8px 12px;border-radius:4px">${faseLinha(i)}<b>O que fazer agora</b>` +
     `<ul style="margin:4px 0 0 16px;padding:0;line-height:1.45">` +
     l.map(([txt, ref]) => `<li style="margin-bottom:3px">${esc(txt)}${ref ? ` <span class="text-muted">(${esc(ref)})</span>` : ''}</li>`).join('') + '</ul>' + (i.prazo && i.prazo.tarefas && i.prazo.tarefas.length ? `<div style="margin-top:6px"><b>Tarefas</b><ul style="margin:2px 0 0 16px;padding:0">${i.prazo.tarefas.map(t => `<li>${esc(t.texto)}${t.diaria ? ' <span class="text-muted">(lembrete diário)</span>' : ''}</li>`).join('')}</ul></div>` : '') + formOW(i) + '</div>';
 }
@@ -1646,9 +1652,8 @@ function renderFila() {
       <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th>${USUARIO.perfil === 'admin' ? '<th>Setor</th>' : ''}<th>Responsável</th><th>Situação</th><th>Observação</th></tr></thead><tbody>` +
     lista.map(i => `<tr class="${i.atrasada ? 'atrasada' : ''}">
       <td class="os-num">${esc(i.so_nro)}<br><span class="text-sm text-muted">${esc(i.tipo_servico || '')}</span>
-        <div>${i.categoria ? `<span class="badge" style="background:${i.categoria === 'DTV' ? '#dbeafe' : '#ede9fe'};color:#1e293b;padding:1px 7px;border-radius:10px;font-size:11px">${i.categoria}${i.tipo_servico === 'Em Domicílio' && i.categoria === 'DTV' ? ' In-Home' : ''}</span>` : '<span class="badge" style="background:#fef3c7;color:#92400e;padding:1px 7px;border-radius:10px;font-size:11px">categoria a conferir</span>'}</div>
-        ${prazoBadge(i)}
-        ${i.area_motivo ? `<div class="text-sm ${/CONFERIR/.test(i.area_motivo) ? 'alerta-critico' : 'text-muted'}" style="max-width:230px">${esc(i.area_motivo)}</div>` : ''}</td>
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">${i.categoria ? `<span class="badge" style="background:${i.categoria === 'DTV' ? '#dbeafe' : '#ede9fe'};color:#1e293b;padding:1px 7px;border-radius:10px;font-size:11px">${i.categoria}${i.tipo_servico === 'Em Domicílio' && i.categoria === 'DTV' ? ' In-Home' : ''}</span>` : '<span class="badge" style="background:#fef3c7;color:#92400e;padding:1px 7px;border-radius:10px;font-size:11px">categoria a conferir</span>'}</div>
+        ${prazoBadge(i)}</div></td>
       <td>${esc(i.cliente || '—')}<div class="text-sm text-muted">${esc(i.cidade || '')}</div></td>
       <td>${esc(i.modelo || '—')}${i.motivo ? `<div class="text-sm text-muted">${esc(i.motivo)}</div>` : ''}</td>
       <td><span class="${i.atrasada ? 'alerta-critico' : ''}">${i.app_data ? fmtData(i.app_data) : '—'}</span></td>
