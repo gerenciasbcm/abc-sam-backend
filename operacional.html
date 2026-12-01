@@ -701,6 +701,14 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div id="fechamento-box" class="fech-box"></div>
       </div>
 
+      <!-- ── Prazos LP x OW ── -->
+      <div class="page" id="page-prazos">
+        <div class="page-header"><div><div class="page-title">Prazos — LP (garantia) e OW (orçamentos)</div>
+          <div class="page-sub" id="prazos-sub"></div></div>
+          <button class="btn" onclick="carregarPrazos()">Atualizar</button></div>
+        <div id="prazos-box"></div>
+      </div>
+
       <!-- ── Fila GSPN por setor ── -->
       <div class="page" id="page-fila">
         <div class="page-header">
@@ -716,6 +724,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
             <input type="text" class="table-search" placeholder="Buscar OS, cliente ou modelo..." id="fila-busca" oninput="renderFila()">
             <select class="form-select" style="width:auto" id="fila-sit" onchange="renderFila()"><option value="">Todas as situações</option></select>
             <select class="form-select" style="width:auto" id="fila-grupo" onchange="renderFila()" title="DTV In-Home"><option value="">DTV In-Home: todas</option><option value="agendada">Agendadas (técnico DTV)</option><option value="inhome">Direcionadas ao In-Home</option><option value="estoque">Aguardando pedido de peça</option><option value="acompanhamento">Em acompanhamento</option><option value="conferir">Conferir agenda manualmente</option></select>
+            <select class="form-select" style="width:auto" id="fila-tipo" onchange="renderFila()" title="Garantia x Orçamento"><option value="">LP e OW</option><option value="LP">Só LP (garantia)</option><option value="OW">Só OW (orçamento)</option></select>
             <select class="form-select" style="width:auto" id="fila-resp" onchange="renderFila()"><option value="">Todas as pessoas</option><option value="eu">Só as minhas</option><option value="sem">Sem responsável</option></select>
             <label class="text-sm" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="fila-atr" onchange="renderFila()"> Só atrasadas</label>
             <button class="btn" id="fila-distribuir" style="display:none" onclick="distribuirFila()">Distribuir as sem responsável</button>
@@ -1383,6 +1392,7 @@ function construirSidebar() {
   else if (p === 'balcao') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'balcao' }); operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' }); }
   else if (p === 'inhome') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'inhome' }); operacao.push({ icon:'tarefas', label:'DTV In-Home (acompanhamento)', page:'fila', sub:'dtv_inhome' }); }
   else if (['dtv','mx','estoque'].includes(p)) operacao.push({ icon:'tarefas', label:p === 'estoque' ? 'Pedidos de peças (GSPN)' : 'Minha fila GSPN', page:'fila', sub:p });
+  operacao.push({ icon:'clock', label:'Prazos LP × OW', page:'prazos' });
   const admin = [], fechamento = [];
   if (p === 'admin') {
     admin.push({ icon:'clock', label:'Sincronização GSPN', page:'sync' });
@@ -1450,6 +1460,7 @@ function navegarPara(page, sub = '') {
   if (page === 'usuarios')  carregarUsuarios();
   if (page === 'sync')      carregarSync();
   if (page === 'fila')      carregarFila(sub);
+  if (page === 'prazos')    carregarPrazos();
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
 
@@ -1484,6 +1495,40 @@ window.addEventListener('message', (ev) => {
 // ── Fila GSPN por setor ──────────────────────────────────────────────────────
 let _fila = null;
 let _filaSetor = '';
+async function carregarPrazos() {
+  const box = document.getElementById('prazos-box');
+  box.innerHTML = skeleton(4);
+  try {
+    const d = await api('GET', '/api/gspn/prazos');
+    const L = d.itens.filter(i => i.garantia === 'LP'), O = d.itens.filter(i => i.garantia === 'OW'), X = d.itens.filter(i => !i.garantia);
+    const ih = i => i.tipo_servico === 'Em Domicílio', pr = i => i.prazo.prio;
+    const lpN = L.filter(i => !ih(i)), lpI = L.filter(ih);
+    const et = k => O.filter(i => i.prazo.etapa === k).length;
+    const aberta = O.filter(i => i.prazo.etapa !== 'entregue');
+    const card = (t, n, tom, hint) => statCard(t, n, n ? tom : '', 'clock', hint || '');
+    const tarefas = [];
+    d.itens.forEach(i => (i.prazo.tarefas || []).forEach(t => tarefas.push({ i, t })));
+    const lista = d.itens.filter(i => i.prazo.prio && i.prazo.prio !== 'normal' && i.prazo.etapa !== 'entregue').slice(0, 40);
+    document.getElementById('prazos-sub').textContent = `Hoje: ${fmtData(d.hoje)} · contagem em dias corridos desde a abertura da OS (dia 1 = dia da abertura) · só leitura`;
+    box.innerHTML =
+      `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Painel LP — Garantia</div><div class="panel-sub">${L.length} OS · limite de 3 dias (In-Home: 7)</div></div></div><div class="stats-row" style="padding:0 16px 16px">` +
+      card('LP dentro do prazo', lpN.filter(i => pr(i) === 'normal').length, 'blue') + card('LP urgentes (dia 2)', lpN.filter(i => pr(i) === 'urgente').length, 'amber') +
+      card('LP no limite (dia 3)', lpN.filter(i => pr(i) === 'maxima').length, 'red') + card('LP EXLTP (estourado)', lpN.filter(i => pr(i) === 'exltp').length, 'red') +
+      card('LP In-Home no prazo', lpI.filter(i => pr(i) !== 'exltp').length, 'blue') + card('LP In-Home estourado', lpI.filter(i => pr(i) === 'exltp').length, 'red') +
+      card('LP aguardando pedido de peças', L.filter(i => /indispon/i.test(i.motivo || '') && /asc/i.test(i.motivo || '')).length, 'amber') + `</div></div>` +
+      `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Painel OW — Orçamentos</div><div class="panel-sub">${O.length} OS · 7 dias para aprovação · fica no acompanhamento até o produto ser ENTREGUE</div></div></div><div class="stats-row" style="padding:0 16px 16px">` +
+      card('OW aguardando análise', et('analise'), 'blue') + card('Aguardando apresentação do orçamento', et('apresentar'), 'amber', 'sem data de apresentação registrada') +
+      card('Aguardando aprovação do cliente', et('aprovacao') + et('proximo'), 'blue') + card('Próximas do vencimento', et('proximo'), 'amber') +
+      card('Prazo de 7 dias vencido', et('venc7'), 'red') + card('Aguardando visita In-Home', et('visita'), 'amber') +
+      card('Aprovadas aguardando pedido de peças', et('aprov_pecas'), 'amber') + card('Recusadas aguardando finalização', et('recusada'), 'red') +
+      card('Aguardando retirada pelo cliente', et('retirada'), 'amber') + card('Aguardando entrega do produto', aberta.length, 'blue', 'todas as OW ainda não entregues') + `</div></div>` +
+      (X.length ? `<div class="panel" style="margin-bottom:16px"><div class="panel-body text-sm">${X.length} OS sem tipo LP/OW informado pelo GSPN: <b>NECESSÁRIO CONFERIR MANUALMENTE</b>.</div></div>` : '') +
+      `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Tarefas e lembretes</div><div class="panel-sub">${tarefas.length} para ${d.perfil === 'admin' ? 'todos os setores' : 'o seu login'}</div></div></div><div class="panel-body"><ul class="text-sm" style="margin:0 0 0 16px;padding:0;line-height:1.5">` +
+      (tarefas.slice(0, 60).map(({ i, t }) => `<li><span class="text-muted">[${esc(t.destino)}]</span> ${esc(t.texto)}${t.diaria ? ' <span class="text-muted">(diário)</span>' : ''}</li>`).join('') || '<li>Nenhuma tarefa.</li>') + `</ul></div></div>` +
+      `<div class="panel"><div class="panel-head"><div><div class="panel-title">OS que pedem intervenção</div><div class="panel-sub">Ordenadas da mais crítica para a menos</div></div></div><div class="table-wrap"><table style="min-width:0"><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Situação do prazo</th></tr></thead><tbody>` +
+      lista.map(i => `<tr style="cursor:pointer" onclick="navegarPara('fila','${i.setor}')"><td class="os-num">${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td>${prazoBadge(i)}</td></tr>`).join('') + `</tbody></table></div></div>`;
+  } catch (e) { box.innerHTML = vazio('alert', 'Não foi possível carregar', esc(e.message)); }
+}
 async function carregarFila(setor) {
   document.getElementById('fila-wrap').innerHTML = skeleton(4);
   try {
@@ -1511,6 +1556,7 @@ async function carregarFila(setor) {
 // Só sugere; quem decide é o funcionário. Nada aqui altera o GSPN.
 function sugestoesOS(i) {
   const sug = [];
+  if (i.prazo) { (i.prazo.alertas || []).forEach(a => sug.push(['ALERTA: ' + a, ''])); (i.prazo.sugestoes || []).forEach(x => sug.push([x, ''])); (i.prazo.conferir || []).forEach(x => sug.push([x, ''])); }
   const t = (i.tipo_servico || '').toLowerCase();
   const sit = i.situacao || 'A fazer';
   const dias = i.criado ? Math.floor((Date.now() - new Date(i.criado + 'T12:00:00').getTime()) / 86400000) : null;
@@ -1533,12 +1579,37 @@ function sugestoesOS(i) {
   if (dias !== null && dias >= 15 && sit !== 'Feito (conferir no GSPN)') sug.push([`OS aberta há ${dias} dias: peça ao responsável para revisar o que está travando.`, '']);
   return sug;
 }
+const PRIO_PESO = { exltp: 5, emergencia: 5, maxima: 4, urgente: 3, normal: 1, '': 0 };
+const PRIO_COR = { exltp: ['#fee2e2', '#991b1b', 'EXLTP'], emergencia: ['#fee2e2', '#991b1b', 'EMERGÊNCIA'], maxima: ['#ffedd5', '#9a3412', 'PRIORIDADE MÁXIMA'], urgente: ['#fef3c7', '#92400e', 'URGENTE'], normal: ['#e0f2fe', '#075985', 'no prazo'] };
+function prazoBadge(i) {
+  const p = i.prazo;
+  if (!p) return '';
+  const c = PRIO_COR[p.prio];
+  return `<div style="margin-top:4px"><span class="badge" style="background:${i.garantia === 'LP' ? '#dcfce7' : '#f3e8ff'};color:#1e293b;padding:1px 7px;border-radius:10px;font-size:11px">${i.garantia || 'LP/OW a conferir'}</span>` +
+    (c ? ` <span class="badge" style="background:${c[0]};color:${c[1]};padding:1px 7px;border-radius:10px;font-size:11px;font-weight:600">${c[2]}</span>` : '') +
+    `<div class="text-sm" style="max-width:260px;${p.prio === 'exltp' || p.prio === 'emergencia' ? 'color:#991b1b;font-weight:600' : ''}">${esc(p.fase || '')}${p.dia ? ` (dia ${p.dia})` : ''}</div></div>`;
+}
+async function salvarOW(so, campo, valor) {
+  try { await api('PATCH', '/api/gspn/ow/' + encodeURIComponent(so), { [campo]: valor || null }); toast('Registrado'); if (_paginaAtual === 'prazos') carregarPrazos(); else carregarFila(_filaSetor); }
+  catch (e) { toast(e.message, 'error'); }
+}
+function formOW(i) {
+  if (i.garantia !== 'OW') return '';
+  const o = i.ow || {}, so = esc(i.so_nro);
+  const dt = (k, lb) => `<label class="text-sm" style="display:inline-flex;flex-direction:column;margin:4px 10px 0 0">${lb}<input type="date" class="form-input" style="min-width:140px" value="${esc(o[k] || '')}" onchange="salvarOW('${so}','${k}',this.value)"></label>`;
+  return `<details style="margin-top:8px"><summary class="text-sm" style="cursor:pointer"><b>Registrar etapas do orçamento (OW)</b></summary><div>` +
+    dt('analise_em', 'Análise feita em') + dt('apresentado_em', 'Orçamento apresentado em') +
+    `<label class="text-sm" style="display:inline-flex;flex-direction:column;margin:4px 10px 0 0">Valor<input type="text" class="form-input" style="min-width:110px" value="${esc(o.valor || '')}" placeholder="R$" onchange="salvarOW('${so}','valor',this.value)"></label>` +
+    `<label class="text-sm" style="display:inline-flex;flex-direction:column;margin:4px 10px 0 0">Resposta do cliente<select class="form-select" style="min-width:120px" onchange="salvarOW('${so}','resultado',this.value)"><option value="">sem resposta</option><option value="aprovado" ${o.resultado === 'aprovado' ? 'selected' : ''}>aprovou</option><option value="recusado" ${o.resultado === 'recusado' ? 'selected' : ''}>recusou</option></select></label>` +
+    dt('visita_em', 'Visita In-Home em') + dt('pecas_pedidas_em', 'Peças pedidas em') + dt('msg_enviada_em', 'Mensagem de retirada enviada em') + dt('concluido_em', 'Serviço concluído em') + dt('entregue_em', 'Produto ENTREGUE em') +
+    `<div class="text-sm text-muted" style="margin-top:4px">Só registra aqui; nada é alterado no GSPN nem enviado ao cliente.</div></div></details>`;
+}
 function celulaSugestao(i) {
   const l = sugestoesOS(i);
-  if (!l.length) return '<span class="text-muted">Sem sugestão</span>';
+  if (!l.length) return '<span class="text-muted">Sem sugestão</span>' + formOW(i);
   return `<div class="text-sm" style="background:#f8fafc;border-left:3px solid #94a3b8;padding:8px 12px;border-radius:4px"><b>O que fazer agora</b>` +
     `<ul style="margin:4px 0 0 16px;padding:0;line-height:1.45">` +
-    l.map(([txt, ref]) => `<li style="margin-bottom:3px">${esc(txt)}${ref ? ` <span class="text-muted">(${esc(ref)})</span>` : ''}</li>`).join('') + '</ul></div>';
+    l.map(([txt, ref]) => `<li style="margin-bottom:3px">${esc(txt)}${ref ? ` <span class="text-muted">(${esc(ref)})</span>` : ''}</li>`).join('') + '</ul>' + (i.prazo && i.prazo.tarefas && i.prazo.tarefas.length ? `<div style="margin-top:6px"><b>Tarefas</b><ul style="margin:2px 0 0 16px;padding:0">${i.prazo.tarefas.map(t => `<li>${esc(t.texto)}${t.diaria ? ' <span class="text-muted">(lembrete diário)</span>' : ''}</li>`).join('')}</ul></div>` : '') + formOW(i) + '</div>';
 }
 function celulaResp(i) {
   const eu = _fila.eu;
@@ -1565,16 +1636,18 @@ function renderFila() {
   const so = document.getElementById('fila-atr').checked;
   const rs = document.getElementById('fila-resp').value;
   const gp = document.getElementById('fila-grupo').value;
-  const lista = _fila.itens.filter(i =>
+  const tp = document.getElementById('fila-tipo').value;
+  const lista = _fila.itens.filter(i => (!tp || (i.garantia === tp)) &&
     (!q || [i.so_nro, i.cliente, i.modelo, i.cidade].some(v => (v || '').toLowerCase().includes(q))) &&
     (!st || i.situacao === st) && (!so || i.atrasada) &&
-    (!rs || (rs === 'eu' ? i.responsavel_id === _fila.eu : !i.responsavel_id)) && (!gp || i.dtv_inhome === gp));
+    (!rs || (rs === 'eu' ? i.responsavel_id === _fila.eu : !i.responsavel_id)) && (!gp || i.dtv_inhome === gp)).sort((a, b) => PRIO_PESO[(b.prazo || {}).prio || ''] - PRIO_PESO[(a.prazo || {}).prio || ''] || 0);
   if (!lista.length) { document.getElementById('fila-wrap').innerHTML = vazio('check', 'Nenhuma OS nesta fila', 'Ajuste os filtros ou aguarde a próxima consulta ao GSPN.', true); return; }
   document.getElementById('fila-wrap').innerHTML = `<div style="overflow-x:auto;max-width:100%"><table style="min-width:0;table-layout:auto"><thead><tr>
       <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th>${USUARIO.perfil === 'admin' ? '<th>Setor</th>' : ''}<th>Responsável</th><th>Situação</th><th>Observação</th></tr></thead><tbody>` +
     lista.map(i => `<tr class="${i.atrasada ? 'atrasada' : ''}">
       <td class="os-num">${esc(i.so_nro)}<br><span class="text-sm text-muted">${esc(i.tipo_servico || '')}</span>
         <div>${i.categoria ? `<span class="badge" style="background:${i.categoria === 'DTV' ? '#dbeafe' : '#ede9fe'};color:#1e293b;padding:1px 7px;border-radius:10px;font-size:11px">${i.categoria}${i.tipo_servico === 'Em Domicílio' && i.categoria === 'DTV' ? ' In-Home' : ''}</span>` : '<span class="badge" style="background:#fef3c7;color:#92400e;padding:1px 7px;border-radius:10px;font-size:11px">categoria a conferir</span>'}</div>
+        ${prazoBadge(i)}
         ${i.area_motivo ? `<div class="text-sm ${/CONFERIR/.test(i.area_motivo) ? 'alerta-critico' : 'text-muted'}" style="max-width:230px">${esc(i.area_motivo)}</div>` : ''}</td>
       <td>${esc(i.cliente || '—')}<div class="text-sm text-muted">${esc(i.cidade || '')}</div></td>
       <td>${esc(i.modelo || '—')}${i.motivo ? `<div class="text-sm text-muted">${esc(i.motivo)}</div>` : ''}</td>

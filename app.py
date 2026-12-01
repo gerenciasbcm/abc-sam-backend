@@ -186,9 +186,12 @@ def init_db():
         db.execute("ALTER TABLE gspn_trabalho ADD COLUMN responsavel_id INTEGER")
     _co = {r[1] for r in db.execute("PRAGMA table_info(gspn_os)").fetchall()}
     for _n, _t in (("categoria", "TEXT"), ("area_auto", "TEXT"), ("area_motivo", "TEXT"), ("dtv_inhome", "TEXT"),
-                   ("agenda_data", "TEXT"), ("agenda_hora", "TEXT"), ("agenda_lida", "INTEGER DEFAULT 0")):
+                   ("agenda_data", "TEXT"), ("agenda_hora", "TEXT"), ("agenda_lida", "INTEGER DEFAULT 0"), ("garantia", "TEXT")):
         if _n not in _co:
             db.execute(f"ALTER TABLE gspn_os ADD COLUMN {_n} {_t}")
+    db.execute("""CREATE TABLE IF NOT EXISTS gspn_ow (so_nro TEXT PRIMARY KEY, analise_em TEXT, apresentado_em TEXT, valor TEXT,
+                  resultado TEXT, visita_em TEXT, pecas_pedidas_em TEXT, msg_enviada_em TEXT, concluido_em TEXT, entregue_em TEXT,
+                  atualizado_por INTEGER, atualizado_em TEXT)""")
     try:
         sync_gspn._reclassificar(db)
     except Exception as _e:

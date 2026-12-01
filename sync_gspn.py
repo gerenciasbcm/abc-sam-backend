@@ -121,6 +121,168 @@ CREATE TABLE IF NOT EXISTS feriados_extra (
 """
 
 
+
+# ---- LP (garantia) x OW (orçamento): prazos, prioridades, tarefas e sugestões -------------------------------
+PRIO_PESO = {"exltp": 5, "emergencia": 5, "maxima": 4, "urgente": 3, "normal": 1, None: 0}
+OW_CAMPOS = ("analise_em", "apresentado_em", "valor", "resultado", "visita_em", "pecas_pedidas_em",
+             "msg_enviada_em", "concluido_em", "entregue_em")
+
+
+def _garantia(wty):
+    t = (wty or "").lower()
+    if "fora" in t or t.strip() in ("ow", "oow"):
+        return "OW"
+    if "garantia" in t or t.strip() in ("lp", "iw"):
+        return "LP"
+    return None
+
+
+def _d(v):
+    try:
+        return date.fromisoformat(str(v)[:10])
+    except Exception:
+        return None
+
+
+def _prazos(r, ow, hoje):
+    """Calcula fase, prioridade, tarefas e sugestões de uma OS. Nada é inventado: sem data => conferir."""
+    ow = ow or {}
+    tipo = r.get("garantia")
+    out = {"tipo": tipo, "dia": None, "prio": None, "fase": None, "alertas": [], "tarefas": [], "sugestoes": [],
+           "conferir": [], "contagem": "dias corridos desde a abertura (dia 1 = dia da abertura)"}
+    if tipo not in ("LP", "OW"):
+        out["fase"] = "LP/OW: " + CONFERIR
+        out["conferir"].append("Tipo de garantia não informado pelo GSPN")
+        return out
+    ab = _d(r.get("criado"))
+    dia = (hoje - ab).days + 1 if ab else None
+    out["dia"] = dia
+    inhome = (r.get("tipo_servico") or "") == "Em Domicílio"
+    setor = r.get("setor")
+    motivo = (r.get("motivo") or "").lower()
+    so = r.get("so_nro")
+    if dia is None:
+        out["fase"] = "Data de abertura: " + CONFERIR
+        out["conferir"].append("Data de abertura ausente")
+        return out
+
+    def tar(dest, txt, diaria=False):
+        out["tarefas"].append({"destino": dest, "texto": txt, "diaria": diaria})
+
+    if tipo == "LP":
+        lim = 7 if inhome else 3
+        if inhome:
+            if dia <= 1: out["fase"], out["prio"] = "LP In-Home · Dia 1: analisar a garantia e definir providências", "normal"
+            elif dia < 7: out["fase"], out["prio"] = f"LP In-Home · Dia {dia}: acompanhar execução e pendências", "normal"
+            elif dia == 7: out["fase"], out["prio"] = "LP In-Home · Dia 7: PRAZO MÁXIMO", "maxima"
+            else: out["fase"], out["prio"] = f"LP In-Home · {dia - 7} dia(s) após o limite de 7: PRAZO ESTOURADO", "exltp"
+        else:
+            if dia <= 1: out["fase"], out["prio"] = "LP · Dia 1: prazo normal", "normal"
+            elif dia == 2: out["fase"], out["prio"] = "LP · Dia 2: URGENTE", "urgente"
+            elif dia == 3: out["fase"], out["prio"] = "LP · Dia 3: LIMITE MÁXIMO (prioridade máxima)", "maxima"
+            else: out["fase"], out["prio"] = f"LP · EXLTP: {dia - 3} dia(s) além do limite de 3", "exltp"
+        p = out["prio"]
+        if p in ("urgente", "maxima", "exltp"):
+            out["alertas"].append(out["fase"])
+        if p == "urgente":
+            tar(setor, f"OS {so} (LP) chegou ao dia 2: priorizar análise e providências.")
+        if p == "maxima":
+            tar(setor, f"OS {so} (LP) está no dia {lim}, limite máximo: finalizar hoje.", True)
+        if p == "exltp":
+            tar(setor, f"OS {so} (LP) estourou o prazo de {lim} dias: ação imediata e justificativa.", True)
+            out["sugestoes"].append(f"Prazo estourado ({dia} dias): ver hoje o que trava a OS (peça, aprovação da Samsung, cliente) e anotar o motivo.")
+        if "indispon" in motivo and "asc" in motivo:
+            out["sugestoes"].append("Garantia aguardando pedido de peça: o estoque deve pedir no mesmo dia da análise.")
+        if dia >= 2 and p == "normal" and inhome:
+            out["sugestoes"].append(f"Faltam {lim - dia} dia(s) para o limite de 7 dias.")
+        return out
+
+    # ---------------- OW ----------------
+    entregue = _d(ow.get("entregue_em"))
+    res = (ow.get("resultado") or "").lower() or None
+    if not res:
+        if "reprovad" in motivo: res = "recusado"
+        elif "custo do reparo confirmado" in motivo: res = "aprovado"
+    apres = _d(ow.get("apresentado_em"))
+    visita = _d(ow.get("visita_em"))
+    concl = _d(ow.get("concluido_em"))
+    if entregue:
+        out["fase"] = f"Produto ENTREGUE em {entregue.strftime('%d/%m/%Y')}"
+        out["etapa"] = "entregue"
+        return out
+    if res == "recusado":
+        out["fase"], out["prio"] = "OW recusada: finalizar como ORÇAMENTO RECUSADO e pedir a retirada", "emergencia"
+        out["etapa"] = "recusada"
+        if not concl:
+            tar("inhome", f"OS {so}: finalizar como ORÇAMENTO RECUSADO (procedimento autorizado, manual no GSPN).", True)
+        if not ow.get("msg_enviada_em"):
+            tar("inhome", f"OS {so}: enviar mensagem ao cliente pedindo a retirada do produto (lembrete diário até registrar o envio).", True)
+            out["alertas"].append("Mensagem de retirada ainda não enviada")
+        else:
+            out["fase"] = "OW recusada: aguardando retirada pelo cliente"
+            out["etapa"] = "retirada"
+            out["prio"] = "urgente"
+            tar("inhome", f"OS {so}: produto aguardando retirada (mensagem enviada em {ow['msg_enviada_em']}). Cobrar o cliente.", True)
+    elif res == "aprovado":
+        if not ow.get("pecas_pedidas_em"):
+            out["fase"], out["prio"] = "OW aprovada: aguardando pedido de peças", "urgente"
+            out["etapa"] = "aprov_pecas"
+            tar("estoque", f"OS {so}: pedir as peças do orçamento aprovado (manual no GSPN) e registrar a data do pedido.", True)
+        elif not concl:
+            out["fase"], out["prio"] = "OW aprovada: peças pedidas, acompanhando reparo", "normal"
+            out["etapa"] = "acomp"
+        else:
+            out["fase"], out["prio"] = "OW: serviço concluído, aguardando entrega ao cliente", "urgente"
+            out["etapa"] = "acomp"
+    elif inhome and not visita:
+        if dia <= 5:
+            out["fase"], out["prio"] = f"OW In-Home · Dia {dia}: aguardando visita técnica (até o dia 5)", "normal"
+            out["etapa"] = "visita"
+            tar("inhome", f"OS {so}: realizar a visita e registrar resultado e data efetiva.")
+        else:
+            out["fase"], out["prio"] = f"OW In-Home · Dia {dia}: VISITA FORA DO PRAZO (limite dia 5)", "urgente"
+            out["etapa"] = "visita"
+            out["alertas"].append("Visita In-Home fora do prazo")
+            tar("inhome", f"OS {so}: visita ainda não registrada (limite era o dia 5).", True)
+    elif not apres:
+        if dia <= 2 and not visita:
+            out["fase"], out["prio"] = f"OW · Dia {dia}: aguardando análise do orçamento", "normal"
+            out["etapa"] = "analise"
+        else:
+            out["fase"], out["prio"] = "OW: aguardando apresentação do orçamento ao cliente", "urgente" if dia > 2 else "normal"
+            out["etapa"] = "apresentar"
+            tar("inhome", f"OS {so}: apresentar o orçamento ao cliente ({r.get('cliente') or '—'}; valor: {ow.get('valor') or CONFERIR}) e registrar a data de apresentação.", dia > 2)
+            if "custo" in motivo:
+                out["conferir"].append("GSPN indica custo aguardando confirmação, mas a data de apresentação não vem do GSPN: " + CONFERIR)
+        if inhome and visita and dia >= 6:
+            out["prio"] = "urgente"
+            out["alertas"].append("Dia 6–7 sem definição do cliente")
+    else:
+        dd = (hoje - apres).days
+        falta = 7 - dd
+        if falta < 0:
+            out["fase"], out["prio"] = f"OW EMERGÊNCIA: {dd} dias sem aprovação (limite 7)", "emergencia"
+            out["etapa"] = "venc7"
+            out["alertas"].append(out["fase"])
+            if not concl:
+                tar("inhome", f"OS {so}: finalizar como ORÇAMENTO RECUSADO (procedimento autorizado).", True)
+            if not ow.get("msg_enviada_em"):
+                tar("inhome", f"OS {so}: enviar mensagem ao cliente pedindo a retirada (lembrete diário até registrar o envio).", True)
+        elif falta <= 2:
+            out["fase"], out["prio"] = f"OW próxima do vencimento: faltam {falta} dia(s) para os 7 de aprovação", "urgente"
+            out["etapa"] = "proximo"
+            tar("inhome", f"OS {so}: cliente ainda não respondeu; faltam {falta} dia(s). Entrar em contato.", True)
+        else:
+            out["fase"], out["prio"] = f"OW aguardando aprovação: faltam {falta} dia(s)", "normal"
+            out["etapa"] = "aprovacao"
+            tar("inhome", f"OS {so}: acompanhar aprovação ({falta} dia(s) restantes).")
+    if concl and not entregue:
+        out["sugestoes"].append(f"Serviço concluído há {(hoje - concl).days} dia(s) e produto ainda não entregue: avisar o cliente e registrar a entrega.")
+        tar(setor, f"OS {so}: produto ainda não entregue (concluído em {ow.get('concluido_em')}).", True)
+    out["sugestoes"].append("A OW só sai do acompanhamento quando a entrega for registrada.")
+    return out
+
+
 def _pascoa(ano):
     a = ano % 19; b = ano // 100; c = ano % 100
     d = b // 4; e = b % 4; f = (b + 8) // 25; gg = (b - f + 1) // 3
@@ -280,6 +442,10 @@ def registrar(app, get_db, requer_auth, rows_to_list):
 
         db.executemany("INSERT INTO gspn_eventos (execucao_id, tipo, referencia, detalhe) VALUES (?,?,?,?)", ev)
         total_os = db.execute("SELECT COUNT(*) c FROM gspn_os WHERE ativa=1").fetchone()["c"]
+        for r in os_in:   # tipo de garantia (LP/OW) lido do GSPN (wty_type)
+            gar = _garantia(r.get("garantia") or r.get("wty_type"))
+            if gar:
+                db.execute("UPDATE gspn_os SET garantia=? WHERE so_nro=?", (gar, _txt(r.get("so_nro"))))
         for r in os_in:   # agenda lida do GSPN (se a rotina enviou)
             if "agenda_data" in r or "agenda_hora" in r:
                 db.execute("UPDATE gspn_os SET agenda_data=?, agenda_hora=?, agenda_lida=1 WHERE so_nro=?",
@@ -455,7 +621,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         brt = (datetime.now(BRT)).strftime("%Y-%m-%d")
         rows = db.execute(f"""
             SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.status, o.motivo,
-                   o.app_data, o.criado, o.categoria, o.area_motivo, o.dtv_inhome, o.agenda_data, o.agenda_hora, {SETOR_SQL} AS setor,
+                   o.app_data, o.criado, o.garantia, o.categoria, o.area_motivo, o.dtv_inhome, o.agenda_data, o.agenda_hora, {SETOR_SQL} AS setor,
                    COALESCE(t.situacao,'A fazer') AS situacao, t.obs, t.atualizado_em, u.nome AS atualizado_por,
                    t.responsavel_id, ur.nome AS responsavel_nome, ur.usuario AS responsavel_login, t.setor_manual
             FROM gspn_os o
@@ -464,11 +630,15 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             LEFT JOIN usuarios ur ON ur.id = t.responsavel_id
             WHERE o.ativa = 1
             ORDER BY (o.app_data IS NULL), o.app_data, o.so_nro""").fetchall()
+        hoje_d = datetime.now(BRT).date()
+        ow_map = {x["so_nro"]: x for x in rows_to_list(db.execute("SELECT * FROM gspn_ow").fetchall())}
         itens, resumo = [], {k: {"slug": k, "nome": SETORES[k], "total": 0, "atrasadas": 0, "a_fazer": 0} for k in permitidos}
         for r in rows_to_list(rows):
             if r["setor"] not in resumo:
                 continue
             r["atrasada"] = bool(r["app_data"] and r["app_data"] < brt)
+            r["prazo"] = _prazos(r, ow_map.get(r["so_nro"]), hoje_d)
+            r["ow"] = ow_map.get(r["so_nro"])
             m = resumo[r["setor"]]
             m["total"] += 1
             m["atrasadas"] += 1 if r["atrasada"] else 0
@@ -482,6 +652,69 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         return jsonify({"setores": list(resumo.values()), "itens": itens, "situacoes": SITUACOES,
                         "responsaveis": resp, "eu": g.usuario_id,
                         "ultima_consulta": ult["concluida_em"] if ult else None})
+
+    @app.route("/api/gspn/prazos")
+    @requer_auth()
+    def gspn_prazos():
+        """LP x OW: todas as OS com prazo/fase/tarefas; cada login vê as do seu setor e as tarefas destinadas a ele."""
+        db = get_db()
+        hoje_d = datetime.now(BRT).date()
+        ow_map = {x["so_nro"]: x for x in rows_to_list(db.execute("SELECT * FROM gspn_ow").fetchall())}
+        meus = _setores_do_perfil(g.perfil)
+        rows = db.execute(f"""SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.motivo, o.criado, o.garantia, o.categoria,
+                   {SETOR_SQL} AS setor FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro WHERE o.ativa=1""").fetchall()
+        itens = []
+        for r in rows_to_list(rows):
+            r["prazo"] = _prazos(r, ow_map.get(r["so_nro"]), hoje_d)
+            r["ow"] = ow_map.get(r["so_nro"])
+            tars = [t for t in r["prazo"]["tarefas"] if g.perfil == "admin" or t["destino"] == g.perfil or t["destino"] in meus]
+            if g.perfil == "admin" or r["setor"] in meus or tars:
+                r["prazo"]["tarefas"] = tars if g.perfil != "admin" else r["prazo"]["tarefas"]
+                itens.append(r)
+        itens.sort(key=lambda x: (-PRIO_PESO.get(x["prazo"]["prio"], 0), -(x["prazo"]["dia"] or 0)))
+        return jsonify({"itens": itens, "perfil": g.perfil, "hoje": hoje_d.isoformat()})
+
+    @app.route("/api/gspn/ow/<so_nro>", methods=["PATCH"])
+    @requer_auth("admin", "balcao", "inhome", "dtv", "mx", "estoque")
+    def gspn_ow_registrar(so_nro):
+        db = get_db()
+        o = db.execute("SELECT garantia FROM gspn_os WHERE so_nro=?", (so_nro,)).fetchone()
+        if not o:
+            return jsonify({"erro": "OS não encontrada"}), 404
+        b = request.get_json(silent=True) or {}
+        atual = db.execute("SELECT * FROM gspn_ow WHERE so_nro=?", (so_nro,)).fetchone()
+        v = {k: (atual[k] if atual else None) for k in OW_CAMPOS}
+        for k in OW_CAMPOS:
+            if k in b:
+                x = (str(b[k]).strip()[:60] if b[k] not in (None, "") else None)
+                if k == "resultado" and x not in (None, "aprovado", "recusado"):
+                    return jsonify({"erro": "Resultado inválido"}), 400
+                if k.endswith("_em") and x and not _d(x):
+                    return jsonify({"erro": f"Data inválida em {k}"}), 400
+                v[k] = x
+        db.execute("""INSERT INTO gspn_ow (so_nro, analise_em, apresentado_em, valor, resultado, visita_em, pecas_pedidas_em, msg_enviada_em,
+                      concluido_em, entregue_em, atualizado_por, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                      ON CONFLICT(so_nro) DO UPDATE SET analise_em=excluded.analise_em, apresentado_em=excluded.apresentado_em, valor=excluded.valor,
+                      resultado=excluded.resultado, visita_em=excluded.visita_em, pecas_pedidas_em=excluded.pecas_pedidas_em,
+                      msg_enviada_em=excluded.msg_enviada_em, concluido_em=excluded.concluido_em, entregue_em=excluded.entregue_em,
+                      atualizado_por=excluded.atualizado_por, atualizado_em=excluded.atualizado_em""",
+                   (so_nro, v["analise_em"], v["apresentado_em"], v["valor"], v["resultado"], v["visita_em"], v["pecas_pedidas_em"],
+                    v["msg_enviada_em"], v["concluido_em"], v["entregue_em"], g.usuario_id, agora()))
+        db.commit()
+        return jsonify({"ok": True, "ow": v})
+
+    @app.route("/api/gspn/garantia", methods=["POST"])
+    @requer_auth("admin")
+    def gspn_garantia_lote():
+        """Carga única do tipo (LP/OW) por OS: {"lp": [so_nro,...], "padrao": "OW"}. Só rotulagem, nada vai ao GSPN."""
+        db = get_db()
+        b = request.get_json(silent=True) or {}
+        lp = [str(x) for x in (b.get("lp") or [])]
+        db.execute("UPDATE gspn_os SET garantia=? WHERE ativa=1", (b.get("padrao") if b.get("padrao") in ("OW", "LP") else "OW",))
+        for so in lp:
+            db.execute("UPDATE gspn_os SET garantia='LP' WHERE so_nro=?", (so,))
+        db.commit()
+        return jsonify({"lp": len(lp)})
 
     @app.route("/api/gspn/fila/<so_nro>", methods=["PATCH"])
     @requer_auth()
