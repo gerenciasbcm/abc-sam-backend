@@ -1567,14 +1567,16 @@ document.getElementById('dash-mes').addEventListener('change', (e) => {
 });
 
 function buildTrendChart(labels, receita, custo, lucro) {
-  const W = 760, H = 320, padL = 54, padR = 16, padT = 16, padB = 36;
+  const W = 760, H = 320, padL = 60, padR = 16, padT = 16, padB = 36;
   const plotW = W - padL - padR, plotH = H - padT - padB;
   const allVals = [...receita, ...custo, ...lucro, 0];
-  const maxV = Math.max(...allVals);
-  const minV = Math.min(...allVals);
+  const rawMax = Math.max(...allVals), rawMin = Math.min(...allVals);
+  const rawStep = ((rawMax - rawMin) || 1) / 7, mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const stepV = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= rawStep) || 10 * mag;
+  const maxV = Math.ceil(rawMax / stepV) * stepV, minV = Math.floor(rawMin / stepV) * stepV;
   const range = (maxV - minV) || 1;
   const n = labels.length;
-  const x = i => n > 1 ? padL + (i / (n - 1)) * plotW : padL + plotW / 2;
+  const x = i => padL + ((i + 0.5) / n) * plotW;
   const y = v => padT + (maxV - v) / range * plotH;
   const zeroY = y(0);
   const barW = Math.min(plotW / n * 0.4, 34);
@@ -1592,12 +1594,10 @@ function buildTrendChart(labels, receita, custo, lucro) {
   const dots = (vals, color, label) => vals.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3.5" fill="${color}" stroke="var(--surface)" stroke-width="1.5"><title>${labels[i]} — ${label}: ${fmtBRLPlain(v)}</title></circle>`).join('');
 
   let gridLines = '';
-  const steps = 4;
-  for (let s = 0; s <= steps; s++) {
-    const val = minV + (range / steps) * s;
+  for (let val = minV; val <= maxV + stepV / 2; val += stepV) {
     const yy = y(val);
     gridLines += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - padR}" y2="${yy.toFixed(1)}" stroke="var(--border)" stroke-width="1"/>`;
-    gridLines += `<text x="${padL - 8}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--text3)">${(val / 1000).toFixed(0)}k</text>`;
+    gridLines += `<text x="${padL - 8}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--text3)">${(Math.round(val) / 1000).toLocaleString('pt-BR')}k</text>`;
   }
 
   const xLabels = labels.map((l, i) => `<text x="${x(i).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="10" fill="var(--text3)">${l}</text>`).join('');
