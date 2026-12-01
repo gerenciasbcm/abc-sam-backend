@@ -1631,10 +1631,11 @@ async function renderResumo() {
     const L = g.linhas;
     const chartHtml = L.length ? buildTrendChart(L.map(l => (l.rotulo || l.mes).substring(0, 3)), L.map(l => l.receita_total), L.map(l => l.custo_pecas), L.map(l => l.lucro_liquido)) : '';
     let html = '<div class="info-card"><div class="info-card-title">Resumo geral — calculado do banco</div><div style="overflow-x:auto"><table class="data-table" style="min-width:760px"><thead><tr><th>Mês</th><th>Receita</th><th>Custo peças</th><th>Taxas cartão</th><th>Despesas</th><th>Lucro líquido</th><th>Parcelas dívida</th><th>A identificar</th></tr></thead><tbody>';
-    L.forEach(l => { html += `<tr><td>${esc(l.rotulo || l.mes)}</td><td>${fmtBRLPlain(l.receita_total)}</td><td>${fmtBRLPlain(l.custo_pecas)}</td><td>${fmtBRLPlain(l.taxas_cartao)}</td><td>${fmtBRLPlain(l.despesas)}</td><td>${fmtBRL(l.lucro_liquido)}</td><td>${fmtBRLPlain(l.parcelas_divida)}</td><td>${l.itens_a_identificar || ''}</td></tr>`; });
+    L.forEach(l => { html += `<tr><td>${esc(l.rotulo || l.mes)}</td><td>${fmtBRLPlain(l.receita_total)}</td><td>${fmtBRLPlain(l.custo_pecas)}</td><td>${fmtBRLPlain(l.taxas_cartao)}</td><td>${fmtBRLPlain(l.despesas)}</td><td>${fmtBRL(l.lucro_liquido)}</td><td>${fmtBRLPlain(l.parcelas_divida)}</td><td>${l.itens_a_identificar ? `<a href="#" data-ident="${l.mes}" title="Ver e resolver" style="color:var(--accent,#2a62ff);font-weight:700;text-decoration:underline">${l.itens_a_identificar}</a>` : ''}</td></tr>`; });
     const t = g.total;
     html += `<tr style="font-weight:700"><td>TOTAL</td><td>${fmtBRLPlain(t.receita_total)}</td><td>${fmtBRLPlain(t.custo_pecas)}</td><td>${fmtBRLPlain(t.taxas_cartao)}</td><td>${fmtBRLPlain(t.despesas)}</td><td>${fmtBRL(t.lucro_liquido)}</td><td>${fmtBRLPlain(t.parcelas_divida)}</td><td></td></tr></tbody></table></div></div>`;
     document.getElementById('resumo-container').innerHTML = chartHtml + html;
+    document.querySelectorAll('#resumo-container [data-ident]').forEach(a => a.onclick = ev => { ev.preventDefault(); abrirIdentificar(a.dataset.ident); });
   } catch (e) {
     document.getElementById('resumo-container').innerHTML = '<div class="loading-state" style="color:var(--red)">Erro ao carregar: ' + esc(e.message) + '</div>';
   }
@@ -1804,10 +1805,30 @@ async function gerLanc(mes, corpo) {
   });
 }
 
+function abrirIdentificar(mes) {
+  const sel = document.getElementById('ger-mes'); if (sel) sel.value = mes;
+  gerAba = 'itens';
+  const nav = document.querySelector('.nav-item[data-page="gerenciar"]'); if (nav) nav.click();
+  renderGerenciar();
+}
+
 async function gerItens(mes, corpo) {
   invalidarMes(mes);
   const d = await carregarMes(mes);
   let html = '';
+  const pend = d.itens.filter(i => i.valor === null || i.situacao === 'a conferir' || i.bloco === 'pendencia');
+  if (d.resumo && d.resumo.legado) {
+    let arq = '';
+    try {
+      const aba = 'CUSTO OPERACIONAL ' + MESES_ROT[+mes.slice(5)].toUpperCase();
+      const a = await sb('/rest/v1/fech_arquivo?select=valores&aba=eq.' + encodeURIComponent(aba));
+      if (a[0]) arq = '<div style="overflow-x:auto;max-height:420px;margin-top:10px"><table class="data-table"><tbody>' + a[0].valores.map(r => '<tr>' + r.map(c => `<td style="white-space:normal">${esc(c)}</td>`).join('') + '</tr>').join('') + '</tbody></table></div>';
+    } catch (e) {}
+    html += `<div class="info-card" style="margin-bottom:14px"><div class="info-card-title">${d.resumo.itens_a_identificar || 0} itens a identificar — ${esc(DASH_MONTH_LABELS[mes] || mes)} (layout antigo)</div><p style="font-size:13px;color:var(--text2);margin:6px 0 0">Este mês veio da planilha no formato antigo, só com o resumo. Abaixo está a aba original preservada, para você identificar cada item. Para registrar a identificação no banco, use <b>+ Adicionar</b> em "Pendências / para decidir" ou nos blocos abaixo.</p>${arq}</div>`;
+  } else if (pend.length) {
+    html += `<div class="table-wrap" style="margin-bottom:14px;border-left:3px solid var(--amber)"><div class="table-header-bar"><div><span class="table-title">A identificar — ${pend.length}</span></div></div><div style="overflow-x:auto"><table class="data-table"><tbody>` +
+      pend.map(i => `<tr><td style="max-width:420px;white-space:normal">${esc(i.descricao)}${i.observacao ? `<br><small style="color:var(--text3)">${esc(i.observacao)}</small>` : ''}<br><small style="color:var(--text3)">${esc(BLOCOS_NOME[i.bloco] || i.bloco)}</small></td><td>${i.data ? dataBR(i.data) : ''}</td><td>${i.valor === null ? '<span style="color:var(--amber)">' + esc(i.valor_texto || 'A CONFERIR') + '</span>' : fmtBRL(i.valor)}</td><td style="white-space:nowrap"><button data-edi="${i.id}" class="table-search" style="width:auto;cursor:pointer">Identificar / editar</button></td></tr>`).join('') + '</tbody></table></div><p style="font-size:12px;color:var(--text2);padding:8px 12px">Preencha o valor e troque a situação para <b>pago</b> para tirar da lista. A alteração fica no histórico.</p></div>';
+  }
   Object.keys(BLOCOS_NOME).forEach(bl => {
     const its = d.itens.filter(i => i.bloco === bl);
     html += `<div class="table-wrap" style="margin-bottom:14px"><div class="table-header-bar"><div><span class="table-title">${BLOCOS_NOME[bl]}</span></div><button data-novo="${bl}" class="btn-login" style="width:auto;padding:6px 12px">+ Adicionar</button></div><div style="overflow-x:auto"><table class="data-table"><tbody>` +
