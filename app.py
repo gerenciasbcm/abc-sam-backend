@@ -50,6 +50,36 @@ def handle_preflight():
     if request.method == "OPTIONS":
         return jsonify({}), 200
 
+# ─── Backup diário automático (o plano grátis do PythonAnywhere não tem tarefa agendada) ─────────────
+_backup_dia = {"dia": None, "rodando": False}
+
+@app.before_request
+def backup_diario():
+    """No primeiro acesso de cada dia, copia o banco em segundo plano (backup_db.py guarda 30 dias)."""
+    try:
+        hoje = datetime.now(timezone(timedelta(hours=-3))).strftime("%Y%m%d")
+        if _backup_dia["dia"] == hoje or _backup_dia["rodando"] or request.method == "OPTIONS":
+            return
+        destino = os.environ.get("BACKUP_DIR", os.path.join(os.path.expanduser("~"), "backups_abcsam"))
+        if os.path.isdir(destino) and any(n.startswith("operacional-" + hoje) for n in os.listdir(destino)):
+            _backup_dia["dia"] = hoje
+            return
+        _backup_dia["rodando"] = True
+
+        def _rodar():
+            try:
+                import backup_db
+                if backup_db.main() == 0:
+                    _backup_dia["dia"] = hoje
+            except Exception as e:  # nunca derruba o site por causa do backup
+                print("backup diário falhou:", e)
+            finally:
+                _backup_dia["rodando"] = False
+        import threading
+        threading.Thread(target=_rodar, daemon=True).start()
+    except Exception as e:
+        print("backup diário (verificação) falhou:", e)
+
 # ─── Banco de dados ───────────────────────────────────────────────────────────
 def get_db():
     if "db" not in g:
