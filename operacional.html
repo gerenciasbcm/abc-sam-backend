@@ -1443,7 +1443,8 @@ function construirSidebar() {
       { icon:'cal', label:'Outubro 2026', page:'fechamento', sub:'outubro', mes:true },
       { icon:'alert',     label:'Para Decidir',        page:'fechamento', sub:'decidir' },
       { icon:'estoque',   label:'Custos por Semana',   page:'fechamento', sub:'pecas' },
-      { icon:'money',     label:'Cortesias',           page:'fechamento', sub:'cortesias' });
+      { icon:'money',     label:'Cortesias',           page:'fechamento', sub:'cortesias' },
+      { icon:'alert',     label:'Gerenciar fechamento', page:'fechamento', sub:'gerenciar' });
   }
   const item = (it, filho) => `
       <div class="nav-item ${filho ? 'nav-child' : ''}" data-page="${it.page}" data-sub="${it.sub || ''}" title="${it.label}" onclick="navegarPara('${it.page}', '${it.sub || ''}')">
