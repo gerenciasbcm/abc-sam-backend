@@ -463,7 +463,7 @@ body {
 .data-table td {
   padding: 7px 7px; border-bottom: 1px solid rgba(44,44,44,0.5);
   color: var(--text2); vertical-align: middle;
-  white-space: normal; overflow-wrap: anywhere; line-height: 1.3;
+  white-space: normal; overflow-wrap: break-word; line-height: 1.3;
 }
 .data-table td.nw { white-space: nowrap; overflow-wrap: normal; }
 .data-table tr:last-child td { border-bottom: none; }
@@ -683,7 +683,7 @@ html.embed {
 }
 html.embed body { background:var(--bg); font-feature-settings:'cv11','tnum'; }
 html.embed .sidebar, html.embed .topbar, html.embed .sidebar-overlay { display:none !important; }
-html.embed .main { margin-left:0; padding:30px 36px 56px; min-height:0; max-width:1280px; margin-inline:auto; }
+html.embed .main { margin-left:0; padding:30px 36px 56px; min-height:0; max-width:1680px; margin-inline:auto; }
 html.embed .page-header { border-bottom:0; padding-bottom:0; margin-bottom:22px; align-items:flex-end; }
 html.embed .page-title { font-size:24px; font-weight:600; letter-spacing:-.02em; }
 html.embed .page-sub { font-size:14px; color:var(--text2); }
@@ -1394,16 +1394,16 @@ window.changePage = function(key, dir) {
 const osColumns = [
   { idx:0,  nw:true, label:'Data',           strong:true },
   { idx:1,  nw:true, label:'OS / VD',        strong:true },
-  { idx:2,  label:'Tipo' },
+  { idx:2,  nw:true, label:'Tipo' },
   { idx:3,  label:'Cliente',        strong:true },
-  { idx:4,  label:'Situação',       render:r=>statusBadge(r[4]) },
+  { idx:4,  nw:true, label:'Situação',       render:r=>statusBadge(r[4]) },
   { idx:5,  label:'Peças (cód.)' },
   { idx:6,  nw:true, label:'Custo peças',    render:r=>fmtBRL(parseNum(r[6])) },
   { idx:11, nw:true, label:'Total recebido', render:r=>fmtBRL(parseNum(r[11])) },
   { idx:12, nw:true, label:'Lucro OS',       render:r=>fmtBRL(parseNum(r[12])) },
   { idx:13, nw:true, label:'SO GSPN',        render:r => esc(r[13] && r[13] !== '—' ? r[13] : '—') },
-  { idx:14, label:'Status GSPN',    render:r => esc(r[14] && r[14] !== '—' ? r[14] : '—') },
-  { idx:15, label:'Garantia GSPN',  render:r => esc(r[15] && r[15] !== '—' ? r[15] : '—') },
+  { idx:14, nw:true, label:'Status GSPN',    render:r => esc(r[14] && r[14] !== '—' ? r[14] : '—') },
+  { idx:15, nw:true, label:'Garantia GSPN',  render:r => esc(r[15] && r[15] !== '—' ? r[15] : '—') },
   { idx:16, label:'Conferência GSPN', render:r => { const v = r[16] || ''; if (!v || v === '—') return '<span class="money-zero">—</span>'; const ok = /^OK\b/.test(v) && v.length < 4; return `<span style="color:var(--${ok ? 'green' : 'amber'});white-space:normal;display:inline-block;min-width:0;max-width:100%" title="${esc(v)}">${esc(v.length > 90 ? v.slice(0, 90) + '…' : v)}</span>`; } },
   { idx:18, nw:true, label:'Cortesia',       render:r => parseNum(r[18])>0 ? fmtBRL(parseNum(r[18])) : '<span class="money-zero">—</span>' },
 ];
