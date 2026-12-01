@@ -191,6 +191,11 @@ def _prazos(r, ow, hoje):
     tipo = r.get("garantia")
     out = {"tipo": tipo, "dia": None, "prio": None, "fase": None, "alertas": [], "tarefas": [], "sugestoes": [],
            "conferir": [], "contagem": "dias corridos desde a abertura (dia 1 = dia da abertura)"}
+    if (r.get("tipo_servico") or "") == "Return Handling":
+        # Troca de produto (Return Handling): não tem prazo de LP (EXLTP) nem de OW — fica fora da contagem de atraso
+        out["fase"] = "Troca (Return Handling): fora dos prazos de LP/EXLTP e OW"
+        out["etapa"] = "troca"
+        return out
     if tipo not in ("LP", "OW"):
         out["fase"] = "LP/OW: " + CONFERIR
         out["conferir"].append("Tipo de garantia não informado pelo GSPN")
