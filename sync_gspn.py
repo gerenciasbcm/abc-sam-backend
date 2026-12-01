@@ -140,6 +140,21 @@ CREATE TABLE IF NOT EXISTS gspn_trabalho (
 CREATE TABLE IF NOT EXISTS gspn_chaves (
     id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, criada_em TEXT, ativa INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS ssam_os (
+    numero TEXT PRIMARY KEY, chave TEXT NOT NULL, cliente TEXT, modelo TEXT, entrada TEXT, status_ssam TEXT,
+    primeira_leitura TEXT, ultima_leitura TEXT, aberta INTEGER NOT NULL DEFAULT 1,
+    situacao TEXT NOT NULL DEFAULT 'A fazer', so_gspn TEXT, no_gspn_em TEXT, obs TEXT,
+    atualizado_por INTEGER, atualizado_em TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_ssam_chave ON ssam_os (chave);
+CREATE TABLE IF NOT EXISTS ssam_eventos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, numero TEXT NOT NULL, tipo TEXT NOT NULL, detalhe TEXT,
+    usuario_id INTEGER, criado_em TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS ssam_leituras (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT NOT NULL, total INTEGER, novas INTEGER, saidas INTEGER,
+    sem_gspn INTEGER, escopo_completo INTEGER, usuario_id INTEGER
+);
 CREATE TABLE IF NOT EXISTS feriados_extra (
     data TEXT PRIMARY KEY, descricao TEXT NOT NULL, criado_por INTEGER,
     criado_em TEXT NOT NULL DEFAULT (datetime('now'))
@@ -350,6 +365,36 @@ def _txt(v):
     return None if v is None else str(v).strip()
 
 
+SSAM_SITUACOES = ["A fazer", "Em andamento", "Aguardando cliente", "Entrada feita (aguardando o GSPN confirmar)"]
+SSAM_NO_GSPN = "No GSPN"
+
+
+def _chave_job(v):
+    """Chave de comparação do nº da OS do SSAM com o ASC Job do GSPN: só dígitos, sem zeros à esquerda."""
+    d = re.sub(r"\D", "", str(v or ""))
+    return d.lstrip("0")
+
+
+def _ssam_cruzar(db, quando, usuario_id=None):
+    """Marca como 'No GSPN' toda OS do SSAM cujo número aparece como ASC Job no GSPN (ativas ou já finalizadas).
+    Idempotente: pode rodar depois de qualquer leitura (SSAM ou GSPN). Retorna quantas OS foram confirmadas agora."""
+    jobs = {}
+    for r in db.execute("SELECT so_nro, asc_job FROM gspn_os WHERE asc_job IS NOT NULL AND TRIM(asc_job) <> ''").fetchall():
+        k = _chave_job(r["asc_job"])
+        if k:
+            jobs.setdefault(k, r["so_nro"])
+    n = 0
+    for r in db.execute("SELECT numero, chave FROM ssam_os WHERE situacao <> ?", (SSAM_NO_GSPN,)).fetchall():
+        so = jobs.get(r["chave"])
+        if so:
+            db.execute("UPDATE ssam_os SET situacao=?, so_gspn=?, no_gspn_em=?, atualizado_em=? WHERE numero=?",
+                       (SSAM_NO_GSPN, so, quando, quando, r["numero"]))
+            db.execute("INSERT INTO ssam_eventos (numero, tipo, detalhe, usuario_id) VALUES (?,?,?,?)",
+                       (r["numero"], "no_gspn", json.dumps({"so_gspn": so}, ensure_ascii=False), usuario_id))
+            n += 1
+    return n
+
+
 def registrar(app, get_db, requer_auth, rows_to_list):
     def agora():
         return datetime.now(BRT).strftime("%Y-%m-%d %H:%M:%S")
@@ -477,6 +522,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                 db.execute("UPDATE gspn_os SET agenda_data=?, agenda_hora=?, agenda_lida=1 WHERE so_nro=?",
                            (_txt(r.get("agenda_data")) or None, _txt(r.get("agenda_hora")) or None, _txt(r.get("so_nro"))))
         _reclassificar(db)
+        _ssam_cruzar(db, agora(), g.usuario_id)
         db.execute("""UPDATE gspn_execucoes SET concluida_em=?, total_os=?, novas_os=?, os_atualizadas=?, os_saidas_pendentes=?,
                       os_atrasadas=?, novas_pendencias=?, pecas_atualizadas=?, devolucoes_atencao=?, mensagem=? WHERE id=?""",
                    (agora(), len(os_in), novas, atual, saidas, atrasadas, novas_pend, pecas_atual,
@@ -485,6 +531,98 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         return jsonify({"execucao_id": ex, "total_os_consultadas": len(os_in), "novas_os": novas, "os_atualizadas": atual,
                         "os_saidas_pendentes": saidas, "os_atrasadas": atrasadas, "pecas_atualizadas": pecas_atual,
                         "os_ativas_no_abc_sam": total_os}), 201
+
+    def _ssam_ingest(corpo):
+        """Recebe as OS ABERTAS lidas do SSAM (só leitura). Idempotente: o nº da OS é a chave única."""
+        db = get_db()
+        lista = corpo.get("os") or []
+        if not isinstance(lista, list) or not lista:
+            return {"erro": "Envie 'os' com as OS abertas lidas do SSAM (lista vazia não é aceita)."}, 400
+        quando = agora()
+        novas = 0
+        vistos = set()
+        for r in lista:
+            num = _txt(r.get("numero"))
+            chave = _chave_job(num)
+            if not num or not chave:
+                continue
+            vistos.add(num)
+            ent = _txt(r.get("entrada")) or None
+            old = db.execute("SELECT numero FROM ssam_os WHERE numero=?", (num,)).fetchone()
+            if not old:
+                novas += 1
+                db.execute("""INSERT INTO ssam_os (numero, chave, cliente, modelo, entrada, status_ssam, primeira_leitura, ultima_leitura, aberta)
+                              VALUES (?,?,?,?,?,?,?,?,1)""",
+                           (num, chave, _txt(r.get("cliente")), _txt(r.get("modelo")), ent, _txt(r.get("status")), quando, quando))
+                db.execute("INSERT INTO ssam_eventos (numero, tipo, detalhe, usuario_id) VALUES (?,?,?,?)",
+                           (num, "ssam_nova", json.dumps({"cliente": _txt(r.get("cliente"))}, ensure_ascii=False), g.usuario_id))
+            else:
+                db.execute("""UPDATE ssam_os SET cliente=?, modelo=?, entrada=COALESCE(?, entrada), status_ssam=?, ultima_leitura=?, aberta=1
+                              WHERE numero=?""", (_txt(r.get("cliente")), _txt(r.get("modelo")), ent, _txt(r.get("status")), quando, num))
+        saidas = 0
+        if corpo.get("escopo_completo"):
+            for row in db.execute("SELECT numero FROM ssam_os WHERE aberta=1").fetchall():
+                if row["numero"] not in vistos:
+                    saidas += 1
+                    db.execute("UPDATE ssam_os SET aberta=0, ultima_leitura=? WHERE numero=?", (quando, row["numero"]))
+                    db.execute("INSERT INTO ssam_eventos (numero, tipo, detalhe, usuario_id) VALUES (?,?,?,?)",
+                               (row["numero"], "ssam_fechada", None, g.usuario_id))
+        confirmadas = _ssam_cruzar(db, quando, g.usuario_id)
+        sem_gspn = db.execute("SELECT COUNT(*) c FROM ssam_os WHERE aberta=1 AND situacao<>?", (SSAM_NO_GSPN,)).fetchone()["c"]
+        db.execute("INSERT INTO ssam_leituras (em, total, novas, saidas, sem_gspn, escopo_completo, usuario_id) VALUES (?,?,?,?,?,?,?)",
+                   (quando, len(vistos), novas, saidas, sem_gspn, 1 if corpo.get("escopo_completo") else 0, g.usuario_id))
+        db.commit()
+        return {"os_lidas": len(vistos), "novas": novas, "fechadas_no_ssam": saidas, "confirmadas_no_gspn": confirmadas,
+                "aguardando_entrada_no_gspn": sem_gspn}, 201
+
+    @app.route("/api/sync/ingest-ssam", methods=["POST"])
+    @requer_auth("admin")
+    def sync_ingest_ssam():
+        r, cod = _ssam_ingest(request.get_json(silent=True) or {})
+        return jsonify(r), cod
+
+    @app.route("/api/ssam/balcao", methods=["GET"])
+    @requer_auth("admin", "balcao")
+    def ssam_balcao():
+        """OS abertas no SSAM que NÃO existem no GSPN: o Balcão precisa dar a entrada no GSPN."""
+        db = get_db()
+        hoje = datetime.now(BRT).date()
+        itens = []
+        for r in db.execute("""SELECT * FROM ssam_os WHERE aberta=1 AND situacao<>? ORDER BY COALESCE(entrada, primeira_leitura), numero""",
+                            (SSAM_NO_GSPN,)).fetchall():
+            d = dict(r)
+            try:
+                base = (d["entrada"] or d["primeira_leitura"] or "")[:10]
+                d["dias"] = (hoje - date.fromisoformat(base)).days
+            except ValueError:
+                d["dias"] = None
+            itens.append(d)
+        feitas = rows_to_list(db.execute("""SELECT numero, cliente, modelo, so_gspn, no_gspn_em FROM ssam_os
+                                            WHERE situacao=? ORDER BY no_gspn_em DESC LIMIT 20""", (SSAM_NO_GSPN,)).fetchall())
+        ult = db.execute("SELECT * FROM ssam_leituras ORDER BY id DESC LIMIT 1").fetchone()
+        return jsonify({"itens": itens, "confirmadas_recentes": feitas, "situacoes": SSAM_SITUACOES,
+                        "ultima_leitura": dict(ult) if ult else None})
+
+    @app.route("/api/ssam/balcao/<path:numero>", methods=["PATCH"])
+    @requer_auth("admin", "balcao")
+    def ssam_balcao_atualizar(numero):
+        db = get_db()
+        b = request.get_json(silent=True) or {}
+        row = db.execute("SELECT * FROM ssam_os WHERE numero=?", (numero,)).fetchone()
+        if not row:
+            return jsonify({"erro": "OS não encontrada"}), 404
+        sit = b.get("situacao", row["situacao"])
+        if sit not in SSAM_SITUACOES and sit != SSAM_NO_GSPN:
+            return jsonify({"erro": "Situação inválida"}), 400
+        if sit == SSAM_NO_GSPN and row["situacao"] != SSAM_NO_GSPN:
+            return jsonify({"erro": "A confirmação 'No GSPN' é automática: acontece quando a OS aparece na leitura do GSPN."}), 400
+        obs = (b.get("obs", row["obs"]) or "")[:500] or None
+        db.execute("UPDATE ssam_os SET situacao=?, obs=?, atualizado_por=?, atualizado_em=? WHERE numero=?",
+                   (sit, obs, g.usuario_id, agora(), numero))
+        db.execute("INSERT INTO ssam_eventos (numero, tipo, detalhe, usuario_id) VALUES (?,?,?,?)",
+                   (numero, "balcao_atualizou", json.dumps({"situacao": sit, "obs": obs}, ensure_ascii=False), g.usuario_id))
+        db.commit()
+        return jsonify({"ok": True})
 
     # ── Entrada por formulário com chave própria (a rotina da manhã envia o que leu do GSPN sem expor o login do gerente)
     def _chave_ok(db, chave):
@@ -521,6 +659,9 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             r = sync_ingest.__wrapped__()
         elif tipo == "estoque":
             r = app.view_functions["importar_pecas_gspn"].__wrapped__()
+        elif tipo == "ssam":
+            r = _ssam_ingest(corpo)
+            return json.dumps(r[0], ensure_ascii=False), r[1], {"Content-Type": "text/plain; charset=utf-8"}
         else:
             return "tipo invalido", 400
         resp = r[0] if isinstance(r, tuple) else r
