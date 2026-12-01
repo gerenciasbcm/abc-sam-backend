@@ -1731,32 +1731,34 @@ async function gerHist(mes, corpo) {
 
 async function gerImport(corpo) {
   gerMsg('');
-  const lista = (await listaMeses()).meses;
-  const tem = {}; lista.forEach(m => { tem[m.mes] = m.resumo.qtd_os; });
-  corpo.innerHTML = `<div class="info-card"><div class="info-card-title">Importar da planilha antiga (somente leitura)</div><p style="font-size:13px;color:var(--text2);margin:6px 0 12px">Passo 1: <b>Conferir</b> compara o que será lido com a linha TOTAL da própria planilha. Passo 2: <b>Gravar</b> só libera se tudo bater. A planilha nunca é alterada. Ao regravar um mês, os registros anteriores ficam preservados no histórico.</p><div id="imp-lista">` +
-    ABAS_PLANILHA.map(a => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)"><span style="min-width:240px">${esc(a)}</span><button class="table-search" style="width:auto;cursor:pointer" data-conf="${esc(a)}">Conferir</button><button class="table-search" style="width:auto;cursor:pointer" data-grav="${esc(a)}">Gravar no banco</button><span id="imp-${esc(a).replace(/ /g, '_')}" style="font-size:12px;color:var(--text2)"></span></div>`).join('') + '</div></div><div id="imp-det"></div>';
-  const rodar = async (aba, modo) => {
-    const st = document.getElementById('imp-' + aba.replace(/ /g, '_'));
-    st.textContent = 'Lendo planilha…';
-    try {
-      delete cache[aba + '!A1:AZ2000']; // sempre dados novos
-      const values = await fetchSheet(aba + '!A1:AZ2000');
-      const body = { aba, values, modo };
-      let r;
-      try { r = await apiF('/api/fechamento/importar', { method: 'POST', body }); }
-      catch (e) {
-        if (e.status === 409 && modo === 'gravar' && confirm(e.message + '\n\nSubstituir? Os registros atuais ficam preservados no histórico.')) r = await apiF('/api/fechamento/importar', { method: 'POST', body: { ...body, substituir: true } });
-        else if (e.status === 422 && confirm(e.message + '\n\nGravar mesmo assim?')) r = await apiF('/api/fechamento/importar', { method: 'POST', body: { ...body, substituir: true, aceitar_divergencia: true } });
-        else throw e;
-      }
-      const bad = r.conferencia.filter(c => !c.ok);
-      st.innerHTML = `${r.lancamentos_lidos} lançamentos, ${r.itens_lidos} itens — ` + (r.conferencia_ok ? '<b style="color:var(--green)">totais conferem</b>' : `<b style="color:var(--red)">${bad.length} divergência(s)</b>`) + (modo === 'gravar' ? ` — <b>${r.gravados} gravados</b>` : '');
-      document.getElementById('imp-det').innerHTML = `<div class="info-card" style="margin-top:12px"><div class="info-card-title">${esc(aba)} — conferência</div><table class="data-table"><thead><tr><th>Parte</th><th>Campo</th><th>Planilha</th><th>Lido</th><th></th></tr></thead><tbody>` + r.conferencia.map(c => `<tr><td>${esc(c.secao)}</td><td>${esc(c.campo)}</td><td>${c.campo === 'quantidade' ? c.planilha : fmtBRLPlain(c.planilha)}</td><td>${c.campo === 'quantidade' ? c.lido : fmtBRLPlain(c.lido)}</td><td>${c.ok ? '✓' : '<b style="color:var(--red)">✗</b>'}</td></tr>`).join('') + '</tbody></table>' + (r.duplicados_na_planilha.length ? `<p style="color:var(--amber);font-size:12px">Repetidos na planilha (mesma OS e data): ${r.duplicados_na_planilha.map(x => esc(x.numero)).join(', ')}</p>` : '') + (r.pulados && r.pulados.length ? `<p style="color:var(--amber);font-size:12px">Não gravados: ${r.pulados.map(x => esc(x.numero + ' — ' + x.motivo)).join('; ')}</p>` : '') + '</div>';
-      if (modo === 'gravar') { invalidarMes(); await popularMeses(); }
-    } catch (e) { st.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; }
+  const arq = (await apiF('/api/fechamento/arquivo')).abas;
+  corpo.innerHTML = `<div class="info-card"><div class="info-card-title">Importar a planilha antiga (somente leitura)</div>
+    <p style="font-size:13px;color:var(--text2);margin:6px 0 12px">Escolha o arquivo <b>planilha-fechamentos.json</b> (cópia da planilha FECHAMENTOS - ABC SAM). <b>Conferir</b> compara o que será lido com as linhas TOTAL da própria planilha, mês a mês. <b>Gravar</b> só grava os meses que batem e guarda TODAS as abas originais no arquivo histórico. A planilha nunca é alterada.</p>
+    <input type="file" id="imp-arq" accept=".json,application/json" style="margin-bottom:10px;color:var(--text)"><br>
+    <button class="btn-login" id="imp-conf" style="width:auto;padding:8px 14px">Conferir</button>
+    <button class="btn-login" id="imp-grav" style="width:auto;padding:8px 14px;margin-left:8px">Gravar no banco</button>
+    <div id="imp-det" style="margin-top:14px"></div></div>
+    <div class="info-card" style="margin-top:14px"><div class="info-card-title">Arquivo histórico no banco (${arq.length} abas preservadas)</div><div style="font-size:13px;color:var(--text2)">${arq.map(a => esc(a.aba) + ' (' + a.linhas + ' linhas)').join(' · ') || 'Nenhuma aba arquivada ainda.'}</div></div>`;
+  let abas = null;
+  document.getElementById('imp-arq').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { abas = JSON.parse(await f.text()); document.getElementById('imp-det').innerHTML = `<span style="color:var(--text2)">${Object.keys(abas).length} abas lidas do arquivo.</span>`; }
+    catch (err) { abas = null; document.getElementById('imp-det').innerHTML = '<span style="color:var(--red)">Arquivo inválido.</span>'; }
   };
-  corpo.querySelectorAll('[data-conf]').forEach(b => b.onclick = () => rodar(b.dataset.conf, 'validar'));
-  corpo.querySelectorAll('[data-grav]').forEach(b => b.onclick = () => rodar(b.dataset.grav, 'gravar'));
+  const rodar = async (modo) => {
+    if (!abas) { document.getElementById('imp-det').innerHTML = '<span style="color:var(--red)">Escolha o arquivo primeiro.</span>'; return; }
+    document.getElementById('imp-det').innerHTML = '<div class="spinner"></div>';
+    try {
+      const r = await apiF('/api/fechamento/importar-tudo', { method: 'POST', body: { abas, modo } });
+      let h = `<table class="data-table"><thead><tr><th>Mês</th><th>Tipo</th><th>Lançamentos</th><th>Itens</th><th>Conferência</th><th>Gravados</th></tr></thead><tbody>` +
+        r.relatorio.map(x => `<tr><td>${esc(x.mes)}</td><td>${x.tipo === 'legado' ? 'layout antigo (resumo + aba arquivada)' : 'detalhado por OS'}</td><td>${x.lancamentos == null ? '—' : x.lancamentos}</td><td>${x.itens == null ? '—' : x.itens}</td><td>${x.conferencia_ok ? '<b style="color:var(--green)">✓ confere</b> (' + (x.checagens || 'resumo') + ')' : '<b style="color:var(--red)">✗ ' + esc(JSON.stringify(x.divergencias || x.erro || '')) + '</b>'}</td><td>${x.gravados == null ? '—' : x.gravados}</td></tr>`).join('') + '</tbody></table>';
+      h += r.tudo_ok ? `<p style="color:var(--green);margin-top:10px"><b>${modo === 'gravar' ? 'Tudo gravado e conferido.' : 'Tudo confere — pode gravar.'}</b></p>` : '<p style="color:var(--red);margin-top:10px"><b>Há divergências: nada com divergência é gravado.</b></p>';
+      document.getElementById('imp-det').innerHTML = h;
+      if (modo === 'gravar') { invalidarMes(); await popularMeses(); }
+    } catch (e) { document.getElementById('imp-det').innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; }
+  };
+  document.getElementById('imp-conf').onclick = () => rodar('validar');
+  document.getElementById('imp-grav').onclick = () => { if (confirm('Gravar no banco os meses que conferem?')) rodar('gravar'); };
 }
 
 async function gerVirada(corpo) {

@@ -111,6 +111,10 @@ def init_tabelas(db):
     CREATE INDEX IF NOT EXISTS ix_fech_hist ON fech_historico (entidade, registro_id);
     CREATE INDEX IF NOT EXISTS ix_fech_hist_mes ON fech_historico (mes, quando);
     CREATE TABLE IF NOT EXISTS fech_config (chave TEXT PRIMARY KEY, valor TEXT, atualizado_em TEXT, atualizado_por INTEGER);
+    CREATE TABLE IF NOT EXISTS fech_arquivo (
+        aba TEXT PRIMARY KEY, mes TEXT, linhas INTEGER, valores TEXT, importado_em TEXT, importado_por INTEGER);
+    CREATE TABLE IF NOT EXISTS fech_legado (
+        mes TEXT PRIMARY KEY, resumo TEXT, observacao TEXT, importado_em TEXT);
     CREATE TABLE IF NOT EXISTS fech_chaves (hash TEXT PRIMARY KEY, criada_em TEXT, ativa INTEGER DEFAULT 1);
     """)
 
@@ -185,6 +189,14 @@ def parse_aba(nome_aba, values):
                 l[k] = (money(v) if k in NUM_LANC else (v or None))
             l["data"] = d
             l["secao"] = nome
+            if nome == "entra" and not d.startswith(mes):
+                # OS paga em outro mês: a receita já está no mês da data; aqui fica só o custo (como a planilha soma)
+                orig = sum((money(_c(r, j)) or 0) for j in mapa if mapa[j] == "total_recebido")
+                l["obs_pagamento"] = ((l.get("obs_pagamento") or "") + f" [Receita de {brl(orig)} contada em {d[:7]}; neste mês fica só o custo]").strip()
+                for k in ("cartao", "dinheiro", "pix", "pix_maquina", "total_recebido"):
+                    l[k] = 0.0
+                l["lucro_os"] = round(-(l.get("custo_pecas") or 0), 2)
+                l["fora_do_mes"] = True
             for k in NUM_LANC:
                 if l[k] is None and k != "lucro_os" and k != "cortesia":
                     l[k] = 0.0
@@ -269,6 +281,14 @@ def resumo_mes(db, mes):
 
     def soma(bloco):
         return db.execute("SELECT COALESCE(SUM(valor),0) FROM fech_itens WHERE mes=? AND bloco=? AND ativo=1", (mes, bloco)).fetchone()[0]
+    if r["n"] == 0:
+        lg = db.execute("SELECT resumo FROM fech_legado WHERE mes=?", (mes,)).fetchone()
+        if lg:
+            d = json.loads(lg["resumo"])
+            base = {"mes": mes, "qtd_os": 0, "qtd_fora": 0, "total_fora": 0, "pix_maquina": 0, "mo_samsung": 0, "taxas_cartao": 0,
+                    "parcelas_divida": 0, "lucro_bruto": None, "legado": True}
+            base.update(d)
+            return base
     mo = soma("mo_samsung")
     desp, taxas, nao_desp = soma("despesa"), soma("taxa_cartao"), soma("saida_nao_despesa")
     receita = r["total"] + mo
@@ -347,7 +367,7 @@ def inserir_lancamento(db, mes, secao, d, origem="manual"):
         raise ValueError("data inválida (use DD/MM/AAAA)")
     if not str(l.get("numero") or "").strip():
         raise ValueError("informe o nº da OS/venda")
-    if not l["data"].startswith(mes):
+    if not l["data"].startswith(mes) and origem == "manual":
         raise ValueError(f"a data {data_br(l['data'])} não pertence ao mês {mes}")
     dup = db.execute("SELECT id FROM fech_lancamentos WHERE mes=? AND secao=? AND numero=? AND data=? AND ativo=1",
                      (mes, secao, str(l["numero"]), l["data"])).fetchone()
@@ -631,6 +651,86 @@ def registrar(app, get_db, requer_auth, rows_to_list):
              f"aba {d.get('aba')}; substituiu={bool(ja)}")
         db.commit()
         return jsonify({**res, "gravados": gravados, "pulados": pulados, "resumo": resumo_mes(db, mes)}), 201
+
+    def _resumo_legado(resumo_vals, rotulo_ini):
+        hi = next((i for i, r in enumerate(resumo_vals) if r and str(r[0]).strip() == "Mês"), None)
+        if hi is None:
+            return None
+        h = [str(x).strip() for x in resumo_vals[hi]]
+        for r in resumo_vals[hi + 1:]:
+            if r and str(r[0]).lower().startswith(rotulo_ini):
+                g = lambda nome: money(r[h.index(nome)]) if nome in h and h.index(nome) < len(r) else None
+                return {"cartao": g("Cartão") or 0, "dinheiro": g("Dinheiro") or 0, "pix": g("PIX") or 0,
+                        "receita_total": g("Total entradas") or 0, "custo_pecas": g("Custo das peças") or 0,
+                        "despesas": g("Outras saídas (despesas, boletos, estornos)") or 0,
+                        "lucro_liquido": g("Resultado (entradas - saídas)") or 0, "resultado_caixa": g("Resultado (entradas - saídas)") or 0,
+                        "itens_a_identificar": int(money(r[h.index("Itens a identificar")]) or 0) if "Itens a identificar" in h and h.index("Itens a identificar") < len(r) else 0}
+        return None
+
+    @app.route("/api/fechamento/importar-tudo", methods=["POST"])
+    @requer_auth(*PERFIS)
+    def fech_importar_tudo():
+        db, d = get_db(), _body()
+        abas, modo = d.get("abas") or {}, d.get("modo", "validar")
+        relatorio = []
+        # 1) preserva TODAS as abas como arquivo (nada se perde, mesmo o que o leitor não entende)
+        if modo == "gravar":
+            for nome, vals in abas.items():
+                m = mes_da_aba(nome, (vals[0][0] if vals and vals[0] else ""))
+                db.execute("INSERT INTO fech_arquivo (aba, mes, linhas, valores, importado_em, importado_por) VALUES (?,?,?,?,?,?) "
+                           "ON CONFLICT(aba) DO UPDATE SET valores=excluded.valores, linhas=excluded.linhas, importado_em=excluded.importado_em, importado_por=excluded.importado_por",
+                           (nome, m, len(vals), json.dumps(vals, ensure_ascii=False), agora(), g.usuario_id))
+        resumo_vals = abas.get("RESUMO GERAL") or []
+        for nome in sorted([a for a in abas if a.startswith("CUSTO OPERACIONAL")], key=lambda a: mes_da_aba(a, abas[a][0][0] if abas[a] and abas[a][0] else "") or ""):
+            vals = abas[nome]
+            titulo = vals[0][0] if vals and vals[0] else ""
+            mes = mes_da_aba(nome, titulo)
+            rot = nome.replace("CUSTO OPERACIONAL ", "").lower()
+            rel = {"aba": nome, "mes": mes}
+            tem_tabela = any(r and str(r[0]).startswith("1. ORDENS") for r in vals)
+            if not tem_tabela:  # layout antigo (abril/maio): fica no arquivo + resumo oficial da planilha
+                lg = _resumo_legado(resumo_vals, rot)
+                rel.update({"tipo": "legado", "resumo": lg, "conferencia_ok": lg is not None,
+                            "obs": "layout antigo sem tabela por OS: aba preservada integralmente no arquivo e resumo oficial gravado"})
+                if modo == "gravar" and lg is not None:
+                    db.execute("INSERT INTO fech_legado (mes, resumo, observacao, importado_em) VALUES (?,?,?,?) "
+                               "ON CONFLICT(mes) DO UPDATE SET resumo=excluded.resumo, importado_em=excluded.importado_em",
+                               (mes, json.dumps(lg), "layout antigo", agora()))
+                    db.execute("INSERT INTO fech_meses (mes, rotulo, titulo, fonte, importado_em, atualizado_em) VALUES (?,?,?,?,?,?) "
+                               "ON CONFLICT(mes) DO UPDATE SET importado_em=excluded.importado_em",
+                               (mes, f"{MESES_ROTULO[int(mes[5:])]} {mes[:4]}", titulo, "Planilha FECHAMENTOS - ABC SAM (arquivo)", agora(), agora()))
+                    hist(db, "mes", None, mes, "importar", None, {"legado": True}, f"aba {nome}")
+                relatorio.append(rel)
+                continue
+            body = {"aba": nome, "values": vals, "modo": modo, "substituir": True, "aceitar_divergencia": bool(d.get("aceitar_divergencia"))}
+            g._corpo = body
+            resp = fech_importar.__wrapped__()
+            r, code = (resp if isinstance(resp, tuple) else (resp, 200))
+            j = r.get_json()
+            rel.update({"tipo": "detalhado", "lancamentos": j.get("lancamentos_lidos"), "itens": j.get("itens_lidos"),
+                        "conferencia_ok": j.get("conferencia_ok"), "divergencias": [c for c in j.get("conferencia", []) if not c["ok"]],
+                        "checagens": len(j.get("conferencia", [])), "gravados": j.get("gravados"), "erro": j.get("erro"),
+                        "duplicados": j.get("duplicados_na_planilha"), "pulados": j.get("pulados")})
+            relatorio.append(rel)
+        g._corpo = None
+        if modo == "gravar":
+            db.commit()
+        return jsonify({"modo": modo, "relatorio": relatorio, "tudo_ok": all(x.get("conferencia_ok") for x in relatorio)})
+
+    @app.route("/api/fechamento/arquivo", methods=["GET"])
+    @requer_auth(*PERFIS)
+    def fech_arquivo_lista():
+        db = get_db()
+        return jsonify({"abas": rows_to_list(db.execute("SELECT aba, mes, linhas, importado_em FROM fech_arquivo ORDER BY aba").fetchall())})
+
+    @app.route("/api/fechamento/arquivo/<path:aba>", methods=["GET"])
+    @requer_auth(*PERFIS)
+    def fech_arquivo_aba(aba):
+        db = get_db()
+        r = db.execute("SELECT * FROM fech_arquivo WHERE aba=?", (aba,)).fetchone()
+        if not r:
+            return jsonify({"erro": "aba não arquivada"}), 404
+        return jsonify({"aba": r["aba"], "linhas": r["linhas"], "valores": json.loads(r["valores"])})
 
     # ── Entrada pela rotina da manhã (chave própria, igual ao GSPN): novos fechamentos vão direto ao banco
     def _chave_ok(db, chave):
