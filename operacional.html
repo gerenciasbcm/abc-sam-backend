@@ -849,13 +849,13 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div class="page-header">
           <div>
             <div class="page-title">Descarte (+60 dias)</div>
-            <div class="page-sub">Produtos finalizados (orçamento recusado/reprovado ou reparo concluído) sem retirada</div>
+            <div class="page-sub">OS com 60 dias ou mais no sistema, contados desde a abertura</div>
           </div>
           <button class="btn" onclick="carregarDescarte()">Atualizar</button>
         </div>
         <div class="stats-row" id="desc-stats"></div>
         <div class="table-wrap"><div id="desc-wrap"></div></div>
-        <div class="text-sm text-muted mt-16">A data de finalização vem do que foi registrado aqui (Mesa de orçamentos) ou da 1ª vez que o GSPN mostrou "custo do reparo reprovado". O histórico começou em 30/11, então as contagens crescem a partir dessa data. Nada é alterado no GSPN.</div>
+        <div class="text-sm text-muted mt-16">Entram aqui só as OS abertas há 60 dias ou mais no GSPN. Nada é alterado no GSPN.</div>
       </div>
 
       <!-- ── Tarefas ── -->
@@ -1692,18 +1692,17 @@ function renderIndicadores() {
 async function carregarDescarte() {
   try {
     const r = await api('GET', '/api/gspn/descarte'), it = r.itens || [];
-    const pronto = it.filter(x => x.pronto), perto = it.filter(x => !x.pronto && x.faltam <= 15);
+    const max = it.length ? it[0].dias : 0;
     document.getElementById('desc-stats').innerHTML =
-      `<div class="stat-card tone-red"><div class="stat-top"><span class="stat-label">Para descartar</span></div><div class="stat-value">${pronto.length}</div><div class="stat-hint">finalizados há 60 dias ou mais</div></div>` +
-      `<div class="stat-card tone-amber"><div class="stat-top"><span class="stat-label">Chegando nos 60 dias</span></div><div class="stat-value">${perto.length}</div><div class="stat-hint">faltam 15 dias ou menos</div></div>` +
-      `<div class="stat-card tone-blue"><div class="stat-top"><span class="stat-label">Finalizados no total</span></div><div class="stat-value">${it.length}</div><div class="stat-hint">sem retirada registrada</div></div>`;
+      `<div class="stat-card tone-red"><div class="stat-top"><span class="stat-label">No descarte</span></div><div class="stat-value">${it.length}</div><div class="stat-hint">OS com 60 dias ou mais no sistema</div></div>` +
+      `<div class="stat-card tone-amber"><div class="stat-top"><span class="stat-label">Chegando nos 60 dias</span></div><div class="stat-value">${r.chegando || 0}</div><div class="stat-hint">OS com 50 a 59 dias</div></div>` +
+      `<div class="stat-card tone-blue"><div class="stat-top"><span class="stat-label">Mais antiga</span></div><div class="stat-value">${max ? max + ' d' : '—'}</div><div class="stat-hint">dias desde a abertura</div></div>`;
     document.getElementById('desc-wrap').innerHTML = it.length
-      ? `<table><thead><tr><th>OS</th><th>Cliente</th><th>Aparelho</th><th>Finalizado em</th><th>Dias</th><th>Situação</th><th>Origem da data</th></tr></thead><tbody>` +
+      ? `<table><thead><tr><th>OS</th><th>Cliente</th><th>Aparelho</th><th>Aberta em</th><th>Dias</th><th>Tipo</th><th>Motivo no GSPN</th></tr></thead><tbody>` +
         it.map(x => `<tr><td data-label="OS"><b>${esc(x.so_nro)}</b></td><td data-label="Cliente">${esc(x.cliente || '—')}</td><td data-label="Aparelho">${esc(x.modelo || '')}</td>
-          <td data-label="Finalizado em">${esc(fmtData(x.finalizado_em))}</td><td data-label="Dias">${x.dias}</td>
-          <td data-label="Situação"><span class="ind-tag ${x.pronto ? 'ruim' : x.faltam <= 15 ? 'at' : 'n'}">${x.pronto ? 'Descartar' : 'Faltam ' + x.faltam + ' d'}</span></td>
-          <td data-label="Origem da data" class="text-sm text-muted">${esc(x.origem)}</td></tr>`).join('') + '</tbody></table>'
-      : '<div class="text-muted" style="padding:24px">Nenhum produto finalizado aguardando descarte por enquanto.</div>';
+          <td data-label="Aberta em">${esc(fmtData(x.criado))}</td><td data-label="Dias"><span class="ind-tag ruim">${x.dias} d</span></td>
+          <td data-label="Tipo">${esc(x.tipo_servico || '')}</td><td data-label="Motivo" class="text-sm text-muted">${esc(x.motivo || x.status || '')}</td></tr>`).join('') + '</tbody></table>'
+      : '<div class="text-muted" style="padding:24px">Nenhuma OS com 60 dias ou mais no sistema.</div>';
   } catch (e) { toast(e.message || 'Não foi possível carregar o descarte', 'erro'); }
 }
 
