@@ -653,14 +653,14 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     @app.route("/api/gspn/descarte", methods=["GET"])
     @requer_auth("admin")
     def gspn_descarte():
-        """Descarte = OS com 60 dias ou mais no sistema (contados desde a abertura no GSPN)."""
+        """Descarte = OS de qualquer setor com 60 dias ou mais no sistema (desde a abertura no GSPN), exceto trocas (Return Handling)."""
         db = get_db()
         hoje_d = datetime.now(BRT).date()
         itens, chegando = [], 0
         for r in rows_to_list(db.execute(f"""SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.status, o.motivo, o.criado,
                 {SETOR_SQL} AS setor FROM gspn_os o WHERE o.ativa=1""").fetchall()):
             ab = _d(r["criado"])
-            if not ab:
+            if not ab or r["setor"] == "troca" or (r["tipo_servico"] or "") == "Return Handling":   # troca é a única exceção
                 continue
             dias = (hoje_d - ab).days
             if dias >= 60:
