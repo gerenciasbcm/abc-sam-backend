@@ -650,6 +650,41 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         db.commit()
         return jsonify({"ok": True, "distribuidas": len(rows), "entre": len(pessoas)})
 
+    @app.route("/api/gspn/descarte", methods=["GET"])
+    @requer_auth("admin")
+    def gspn_descarte():
+        """Produtos finalizados (orçamento recusado/reprovado, reparo concluído ou Service Handling antigo) e há quantos dias.
+        Data de finalização = a melhor disponível: concluído/recusado registrado aqui > 1ª vez que o GSPN mostrou 'custo reprovado' > abertura (Service Handling)."""
+        db = get_db()
+        hoje_d = datetime.now(BRT).date()
+        ow_map = {x["so_nro"]: x for x in rows_to_list(db.execute("SELECT * FROM gspn_ow").fetchall())}
+        primeira = {r["so_nro"]: r["quando"] for r in db.execute(
+            """SELECT h.so_nro, MIN(e.iniciada_em) AS quando FROM gspn_os_hist h JOIN gspn_execucoes e ON e.id=h.execucao_id
+               WHERE LOWER(h.motivo) LIKE '%custo do reparo reprovado%' GROUP BY h.so_nro""").fetchall()}
+        itens = []
+        for r in rows_to_list(db.execute(f"""SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.status, o.motivo, o.criado, o.ativa,
+                {SETOR_SQL} AS setor FROM gspn_os o WHERE o.ativa=1""").fetchall()):
+            ow = ow_map.get(r["so_nro"]) or {}
+            if ow.get("entregue_em"):
+                continue
+            mot = (r["motivo"] or "").lower()
+            fim, origem = None, None
+            if ow.get("concluido_em"):
+                fim, origem = _d(ow["concluido_em"]), "Reparo concluído (registrado aqui)"
+            elif ow.get("resultado") == "recusado":
+                fim, origem = _d(ow.get("atualizado_em")), "Orçamento recusado (registrado na Mesa de orçamentos)"
+            elif "custo do reparo reprovado" in mot:
+                fim, origem = _d(primeira.get(r["so_nro"])) or hoje_d, "Custo do reparo reprovado (visto no GSPN desde esta data)"
+            elif r["setor"] == "descarte":
+                fim, origem = _d(r["criado"]), "Service Handling (contado desde a abertura)"
+            if not fim:
+                continue
+            dias = (hoje_d - fim).days
+            r.update(finalizado_em=fim.isoformat(), origem=origem, dias=dias, pronto=dias >= 60, faltam=max(0, 60 - dias))
+            itens.append(r)
+        itens.sort(key=lambda x: -x["dias"])
+        return jsonify({"itens": itens, "hoje": hoje_d.isoformat()})
+
     @app.route("/api/gspn/reclassificar", methods=["POST"])
     @requer_auth("admin")
     def gspn_reclassificar():

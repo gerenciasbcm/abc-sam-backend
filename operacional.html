@@ -844,6 +844,20 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div id="ind-conteudo"><div class="text-muted">Carregando…</div></div>
       </div>
 
+      <!-- ── Descarte ── -->
+      <div class="page" id="page-descarte">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Descarte (+60 dias)</div>
+            <div class="page-sub">Produtos finalizados (orçamento recusado/reprovado ou reparo concluído) sem retirada</div>
+          </div>
+          <button class="btn" onclick="carregarDescarte()">Atualizar</button>
+        </div>
+        <div class="stats-row" id="desc-stats"></div>
+        <div class="table-wrap"><div id="desc-wrap"></div></div>
+        <div class="text-sm text-muted mt-16">A data de finalização vem do que foi registrado aqui (Mesa de orçamentos) ou da 1ª vez que o GSPN mostrou "custo do reparo reprovado". O histórico começou em 30/11, então as contagens crescem a partir dessa data. Nada é alterado no GSPN.</div>
+      </div>
+
       <!-- ── Tarefas ── -->
       <div class="page" id="page-tarefas">
         <div class="page-header">
@@ -1508,8 +1522,9 @@ function construirSidebar() {
   if (p === 'mx'  || p === 'admin') operacao.push({ icon:'lab', label:'Laboratório (manual)', page:'ordens', sub:'mx' });
   if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Estoque', page:'estoque' });
   const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', troca:'Trocas', dtv:'DTV', mx:'MX', estoque:'Pedidos de peças', dtv_inhome:'DTV In-Home', pecas_chegada:'Peças a chegar', tradeup:'Trade Up', descarte:'Descarte (+60 dias)', outros:'Outros (revisar)' };
-  if (p === 'admin') ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','tradeup','descarte','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
-  else if (p === 'balcao') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'balcao' }); operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' }); operacao.push({ icon:'tarefas', label:'Trade Up', page:'fila', sub:'tradeup' }); operacao.push({ icon:'tarefas', label:'Descarte (+60 dias)', page:'fila', sub:'descarte' }); }
+  if (p === 'admin') ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','tradeup','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
+  if (p === 'admin') operacao.push({ icon:'alert', label:'Descarte (+60 dias)', page:'descarte' });
+  else if (p === 'balcao') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'balcao' }); operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' }); operacao.push({ icon:'tarefas', label:'Trade Up', page:'fila', sub:'tradeup' }); }
   else if (p === 'inhome') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'inhome' }); operacao.push({ icon:'tarefas', label:'DTV In-Home (acompanhamento)', page:'fila', sub:'dtv_inhome' }); }
   else if (['dtv','mx','estoque'].includes(p)) operacao.push({ icon:'tarefas', label:p === 'estoque' ? 'Pedidos de peças (GSPN)' : 'Minha fila GSPN', page:'fila', sub:p });
   if (p === 'estoque') operacao.push({ icon:'tarefas', label:'Peças aguardando chegada', page:'fila', sub:'pecas_chegada' });
@@ -1593,6 +1608,7 @@ function navegarPara(page, sub = '') {
   if (page === 'prazos')    carregarPrazos();
   if (page === 'orcamentos') carregarOrcamentos();
   if (page === 'indicadores') carregarIndicadores();
+  if (page === 'descarte') carregarDescarte();
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
 
@@ -1665,6 +1681,26 @@ function renderIndicadores() {
   if (sem.length) html += `<div class="text-sm text-muted" style="margin-top:20px">Sem dados no período: ${sem.map(x => esc(x.k.nome)).join(', ')}.</div>`;
   if (D.perfil === 'admin') html += '<div class="text-sm text-muted" style="margin-top:8px">Como admin você vê todos os setores. Cada pessoa vê só os indicadores do próprio setor.</div>';
   document.getElementById('ind-conteudo').innerHTML = html;
+}
+
+
+// ── Descarte (+60 dias) ──────────────────────────────────────────────────────
+async function carregarDescarte() {
+  try {
+    const r = await api('GET', '/api/gspn/descarte'), it = r.itens || [];
+    const pronto = it.filter(x => x.pronto), perto = it.filter(x => !x.pronto && x.faltam <= 15);
+    document.getElementById('desc-stats').innerHTML =
+      `<div class="stat-card tone-red"><div class="stat-top"><span class="stat-label">Para descartar</span></div><div class="stat-value">${pronto.length}</div><div class="stat-hint">finalizados há 60 dias ou mais</div></div>` +
+      `<div class="stat-card tone-amber"><div class="stat-top"><span class="stat-label">Chegando nos 60 dias</span></div><div class="stat-value">${perto.length}</div><div class="stat-hint">faltam 15 dias ou menos</div></div>` +
+      `<div class="stat-card tone-blue"><div class="stat-top"><span class="stat-label">Finalizados no total</span></div><div class="stat-value">${it.length}</div><div class="stat-hint">sem retirada registrada</div></div>`;
+    document.getElementById('desc-wrap').innerHTML = it.length
+      ? `<table><thead><tr><th>OS</th><th>Cliente</th><th>Aparelho</th><th>Finalizado em</th><th>Dias</th><th>Situação</th><th>Origem da data</th></tr></thead><tbody>` +
+        it.map(x => `<tr><td data-label="OS"><b>${esc(x.so_nro)}</b></td><td data-label="Cliente">${esc(x.cliente || '—')}</td><td data-label="Aparelho">${esc(x.modelo || '')}</td>
+          <td data-label="Finalizado em">${esc(fmtData(x.finalizado_em))}</td><td data-label="Dias">${x.dias}</td>
+          <td data-label="Situação"><span class="ind-tag ${x.pronto ? 'ruim' : x.faltam <= 15 ? 'at' : 'n'}">${x.pronto ? 'Descartar' : 'Faltam ' + x.faltam + ' d'}</span></td>
+          <td data-label="Origem da data" class="text-sm text-muted">${esc(x.origem)}</td></tr>`).join('') + '</tbody></table>'
+      : '<div class="text-muted" style="padding:24px">Nenhum produto finalizado aguardando descarte por enquanto.</div>';
+  } catch (e) { toast(e.message || 'Não foi possível carregar o descarte', 'erro'); }
 }
 
 // ── Mesa de orçamentos (In-Home) ─────────────────────────────────────────────
