@@ -1983,6 +1983,7 @@ async function distribuirFila() {
 }
 function renderFila() {
   if (!_fila) return;
+  { const g = document.getElementById('fila-grupo'); if (g) { const so = (_filaSetor === 'dtv_inhome'); g.style.display = so ? '' : 'none'; if (!so) g.value = ''; } }
   const q = document.getElementById('fila-busca').value.toLowerCase();
   const st = document.getElementById('fila-sit').value;
   const so = document.getElementById('fila-atr').checked;
