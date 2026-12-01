@@ -618,6 +618,28 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 
+
+/* ── Mesa de orçamentos ── */
+.orc-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+.orc-chip{border:1px solid var(--border2);background:#fff;border-radius:999px;padding:6px 13px;font-size:13px;cursor:pointer;color:var(--text2);font-family:inherit}
+.orc-chip.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.orc-col{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px}
+.orc-card{background:#fff;border:1px solid var(--border);border-left:5px solid var(--border2);border-radius:var(--radius);padding:14px 16px;display:flex;flex-direction:column;gap:9px;box-shadow:var(--shadow-sm)}
+.orc-card.a-apresentar{border-left-color:var(--amber)}
+.orc-card.a-aguardando{border-left-color:var(--blue)}
+.orc-card.a-resolvido{border-left-color:var(--green);opacity:.8}
+.orc-card.velha{border-left-color:var(--red)}
+.orc-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.orc-os{font-family:var(--mono);font-weight:600;font-size:14px}
+.orc-dias{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--surface3);color:var(--text2);white-space:nowrap}
+.orc-dias.r{background:var(--red-soft);color:var(--red-ink)}.orc-dias.y{background:var(--amber-soft);color:var(--amber-ink)}
+.orc-cli{font-weight:500}.orc-mod{font-size:12.5px;color:var(--text3)}
+.orc-acoes{display:flex;gap:6px;flex-wrap:wrap}
+.orc-acoes .btn{padding:5px 10px;font-size:12.5px}
+.orc-pessoa{font-size:12.5px;color:var(--text2);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.orc-carga{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.orc-carga>div{background:#fff;border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 12px;font-size:13px}
+.orc-carga b{font-size:18px;margin-right:4px}
 </style>
 </head>
 <body>
@@ -770,6 +792,26 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
           <div id="fila-wrap"></div>
         </div>
         <div class="text-sm text-muted mt-16">As OS vêm do GSPN (somente leitura). A situação e a observação são anotações internas do ABC SAM: marcar como feito aqui não altera nada no GSPN, então conclua a OS lá normalmente.</div>
+      </div>
+
+      <!-- ── Mesa de orçamentos ── -->
+      <div class="page" id="page-orcamentos">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Mesa de orçamentos</div>
+            <div class="page-sub">OS aguardando confirmação do custo de reparo — apresentar ao cliente e registrar a resposta</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" id="orc-dividir" style="display:none" onclick="orcDividir()">Dividir as sem dono</button>
+            <button class="btn" onclick="carregarOrcamentos()">Atualizar</button>
+          </div>
+        </div>
+        <div class="stats-row" id="orc-stats"></div>
+        <div class="orc-carga" id="orc-carga"></div>
+        <div class="orc-chips" id="orc-chips"></div>
+        <input type="text" class="table-search" style="margin-bottom:16px;max-width:380px" placeholder="Buscar OS, cliente ou modelo..." id="orc-busca" oninput="renderOrcamentos()">
+        <div class="orc-col" id="orc-lista"></div>
+        <div class="text-sm text-muted mt-16">Tudo aqui é anotação interna do ABC SAM: o GSPN nunca é alterado. Depois que o cliente responder, atualize o orçamento no GSPN normalmente.</div>
       </div>
 
       <!-- ── Tarefas ── -->
@@ -1432,6 +1474,7 @@ function construirSidebar() {
   else if (p === 'inhome') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'inhome' }); operacao.push({ icon:'tarefas', label:'DTV In-Home (acompanhamento)', page:'fila', sub:'dtv_inhome' }); }
   else if (['dtv','mx','estoque'].includes(p)) operacao.push({ icon:'tarefas', label:p === 'estoque' ? 'Pedidos de peças (GSPN)' : 'Minha fila GSPN', page:'fila', sub:p });
   if (p === 'estoque') operacao.push({ icon:'tarefas', label:'Peças aguardando chegada', page:'fila', sub:'pecas_chegada' });
+  if (['admin','inhome'].includes(p)) operacao.unshift({ icon:'money', label:'Mesa de orçamentos', page:'orcamentos' });
   operacao.push({ icon:'clock', label:'Prazos LP × OW', page:'prazos' });
   const admin = [], fechamento = [];
   if (p === 'admin') {
@@ -1509,7 +1552,96 @@ function navegarPara(page, sub = '') {
   if (page === 'sync')      carregarSync();
   if (page === 'fila')      carregarFila(sub);
   if (page === 'prazos')    carregarPrazos();
+  if (page === 'orcamentos') carregarOrcamentos();
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
+}
+
+
+// ── Mesa de orçamentos (In-Home) ─────────────────────────────────────────────
+let _orc = { itens: [], equipe: [], eu: null, filtro: 'apresentar' };
+async function carregarOrcamentos() {
+  try {
+    const r = await api('GET', '/api/gspn/orcamentos');
+    _orc.itens = r.itens || []; _orc.equipe = r.equipe || []; _orc.eu = r.eu;
+    document.getElementById('orc-dividir').style.display = USUARIO.perfil === 'admin' ? '' : 'none';
+    renderOrcamentos();
+  } catch (e) { toast(e.message || 'Não foi possível carregar os orçamentos', 'erro'); }
+}
+function orcFiltro(f) { _orc.filtro = f; renderOrcamentos(); }
+function renderOrcamentos() {
+  const todos = _orc.itens, busca = (document.getElementById('orc-busca').value || '').toLowerCase();
+  const abertos = todos.filter(x => x.etapa !== 'resolvido');
+  const apresentar = abertos.filter(x => x.etapa === 'apresentar');
+  const aguard = abertos.filter(x => x.etapa === 'aguardando');
+  const semDono = abertos.filter(x => !x.responsavel_id);
+  const velha = abertos.reduce((m, x) => Math.max(m, x.dias || 0), 0);
+  const kpi = (rot, val, tom, dica) => `<div class="stat-card tone-${tom}"><div class="stat-top"><span class="stat-label">${rot}</span></div><div class="stat-value">${val}</div><div class="stat-hint">${dica}</div></div>`;
+  document.getElementById('orc-stats').innerHTML =
+    kpi('A apresentar', apresentar.length, 'amber', 'ainda sem contato com o cliente') +
+    kpi('Aguardando resposta', aguard.length, 'blue', 'já apresentados') +
+    kpi('Sem responsável', semDono.length, semDono.length ? 'red' : 'green', 'ninguém pegou ainda') +
+    kpi('Mais antiga', velha ? velha + ' d' : '—', velha > 15 ? 'red' : 'blue', 'dias desde a abertura');
+  document.getElementById('orc-carga').innerHTML = _orc.equipe.map(p => {
+    const n = abertos.filter(x => x.responsavel_id === p.id).length;
+    return `<div><b>${n}</b>${esc(p.nome)}</div>`;
+  }).join('');
+  const F = [['apresentar','A apresentar'],['aguardando','Aguardando resposta'],['minhas','Minhas'],['sem','Sem dono'],['atrasadas','Atrasadas (+10 d)'],['resolvido','Resolvidas'],['todas','Todas']];
+  document.getElementById('orc-chips').innerHTML = F.map(([k, t]) => `<button class="orc-chip ${_orc.filtro === k ? 'on' : ''}" onclick="orcFiltro('${k}')">${t}</button>`).join('');
+  let lista = todos.filter(x => {
+    const f = _orc.filtro;
+    if (f === 'apresentar') return x.etapa === 'apresentar';
+    if (f === 'aguardando') return x.etapa === 'aguardando';
+    if (f === 'minhas') return x.responsavel_id === _orc.eu && x.etapa !== 'resolvido';
+    if (f === 'sem') return !x.responsavel_id && x.etapa !== 'resolvido';
+    if (f === 'atrasadas') return (x.dias || 0) > 10 && x.etapa !== 'resolvido';
+    if (f === 'resolvido') return x.etapa === 'resolvido';
+    return true;
+  }).filter(x => !busca || [x.so_nro, x.cliente, x.modelo].join(' ').toLowerCase().includes(busca));
+  document.getElementById('orc-lista').innerHTML = lista.length ? lista.map(orcCard).join('')
+    : '<div class="text-muted" style="padding:30px 4px">Nada por aqui neste filtro. Escolha outro filtro acima.</div>';
+}
+function orcCard(x) {
+  const d = x.dias || 0, cls = d > 15 ? 'r' : d > 7 ? 'y' : '';
+  const sel = `<select class="form-select" style="width:auto;padding:3px 8px;font-size:12.5px" onchange="orcPatch('${esc(x.so_nro)}',{responsavel_id:this.value?Number(this.value):null})">
+      <option value="">Sem responsável</option>${_orc.equipe.map(p => `<option value="${p.id}" ${p.id === x.responsavel_id ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select>`;
+  const so = esc(x.so_nro);
+  let acoes = '';
+  if (x.etapa === 'apresentar') acoes = `<button class="btn" onclick="orcApresentei('${so}')">Apresentei ao cliente</button>`;
+  else if (x.etapa === 'aguardando') acoes = `<button class="btn" onclick="orcPatch('${so}',{resultado:'aprovado'})">Cliente aprovou</button><button class="btn" onclick="orcPatch('${so}',{resultado:'recusado'})">Cliente recusou</button><button class="btn" onclick="orcPatch('${so}',{apresentado_em:null})">Desfazer</button>`;
+  else acoes = `<button class="btn" onclick="orcPatch('${so}',{resultado:null})">Reabrir</button>`;
+  acoes += `<button class="btn" onclick="orcMsg('${so}')">Copiar mensagem</button>`;
+  const info = x.etapa === 'aguardando' ? `Apresentado há ${x.dias_apres ?? 0} d${x.ow.valor ? ' · R$ ' + esc(x.ow.valor) : ''}`
+    : x.etapa === 'resolvido' ? (x.ow.resultado === 'aprovado' ? 'Cliente aprovou' : 'Cliente recusou') : 'Ainda não apresentado';
+  return `<div class="orc-card a-${x.etapa} ${d > 15 && x.etapa !== 'resolvido' ? 'velha' : ''}">
+    <div class="orc-top"><span class="orc-os">${so}</span><span class="orc-dias ${cls}">${d} d aberta</span></div>
+    <div><div class="orc-cli">${esc(x.cliente || '—')}</div><div class="orc-mod">${esc(x.modelo || '')}${x.cidade ? ' · ' + esc(x.cidade) : ''}</div></div>
+    <div class="text-sm">${info}</div>
+    <div class="orc-pessoa">Responsável: ${sel}</div>
+    <div class="orc-acoes">${acoes}</div></div>`;
+}
+async function orcPatch(so, corpo) {
+  try { await api('PATCH', '/api/gspn/orcamentos/' + encodeURIComponent(so), corpo); await carregarOrcamentos(); toast('Orçamento atualizado'); }
+  catch (e) { toast(e.message || 'Não foi possível salvar', 'erro'); }
+}
+function orcApresentei(so) {
+  const v = prompt('Valor do orçamento apresentado (opcional, ex.: 350,00):', '');
+  if (v === null) return;
+  const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+  orcPatch(so, { apresentado_em: hoje, valor: v.trim() || null });
+}
+function orcMsg(so) {
+  const x = _orc.itens.find(i => i.so_nro === so); if (!x) return;
+  const t = `Olá${x.cliente ? ', ' + x.cliente.split(' ')[0] : ''}! Aqui é da ABC SAM. O orçamento do reparo do seu ${x.modelo || 'aparelho'} (OS ${x.so_nro}) está pronto${x.ow.valor ? ' no valor de R$ ' + x.ow.valor : ''}. Podemos seguir com o reparo?`;
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Mensagem copiada'), () => window.prompt('Copie a mensagem:', t));
+}
+async function orcDividir() {
+  const pessoas = _orc.equipe.map(p => p.id);
+  if (!pessoas.length) return toast('Nenhuma pessoa do In-Home ativa', 'erro');
+  try {
+    const r = await api('POST', '/api/gspn/orcamentos/distribuir', { pessoas });
+    await carregarOrcamentos();
+    toast(r.distribuidas ? `${r.distribuidas} OS divididas: ` + Object.entries(r.por_pessoa).map(([n, q]) => n + ' ' + q).join(', ') : 'Não havia OS sem responsável');
+  } catch (e) { toast(e.message || 'Não foi possível dividir', 'erro'); }
 }
 
 // ── Fechamento financeiro (somente admin; o servidor valida o token) ─────────

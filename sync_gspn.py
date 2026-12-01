@@ -741,6 +741,117 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         db.commit()
         return jsonify({"ok": True, "ow": v})
 
+    # ── Mesa de orçamentos (In-Home): OS "Aguardando confirmação do custo de reparo" ─────────────────────────
+    ORC_LIKE = "%confirma%custo%reparo%"   # não casa "Custo do reparo confirmado/reprovado"
+
+    def _orc_sql():
+        return f"""SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.motivo, o.criado, o.garantia, o.categoria, o.app_data,
+                   {SETOR_SQL} AS setor, COALESCE(t.situacao,'A fazer') AS situacao, t.obs, t.atualizado_em,
+                   t.responsavel_id, ur.nome AS responsavel_nome
+                   FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro LEFT JOIN usuarios ur ON ur.id=t.responsavel_id
+                   WHERE o.ativa=1 AND o.motivo LIKE ?"""
+
+    @app.route("/api/gspn/orcamentos", methods=["GET"])
+    @requer_auth("admin", "inhome")
+    def gspn_orcamentos():
+        db = get_db()
+        hoje_d = datetime.now(BRT).date()
+        ow_map = {x["so_nro"]: x for x in rows_to_list(db.execute("SELECT * FROM gspn_ow").fetchall())}
+        itens = []
+        for r in rows_to_list(db.execute(_orc_sql(), (ORC_LIKE,)).fetchall()):
+            ow = ow_map.get(r["so_nro"]) or {}
+            p = _prazos(r, ow or None, hoje_d)
+            ab = _d(r.get("criado"))
+            apres = _d(ow.get("apresentado_em"))
+            r["dias"] = (hoje_d - ab).days + 1 if ab else None
+            r["dias_apres"] = (hoje_d - apres).days if apres else None
+            r["etapa"] = "resolvido" if ow.get("resultado") else ("aguardando" if apres else "apresentar")
+            r["ow"] = {k: ow.get(k) for k in ("apresentado_em", "valor", "resultado")}
+            r["fase"], r["prio"] = p.get("fase"), p.get("prio")
+            itens.append(r)
+        ordem = {"apresentar": 0, "aguardando": 1, "resolvido": 2}
+        itens.sort(key=lambda x: (ordem[x["etapa"]], -(x["dias"] or 0)))
+        equipe = [e for e in _elegiveis(db, "inhome") if not e["usuario"].endswith("01")]
+        return jsonify({"itens": itens, "equipe": equipe, "eu": g.usuario_id, "hoje": hoje_d.isoformat()})
+
+    @app.route("/api/gspn/orcamentos/<so_nro>", methods=["PATCH"])
+    @requer_auth("admin", "inhome")
+    def gspn_orcamento_atualizar(so_nro):
+        db = get_db()
+        o = db.execute("SELECT so_nro FROM gspn_os WHERE so_nro=?", (so_nro,)).fetchone()
+        if not o:
+            return jsonify({"erro": "OS não encontrada"}), 404
+        b = request.get_json(silent=True) or {}
+        # responsável / observação (guardados no mesmo lugar da fila)
+        t = db.execute("SELECT situacao, obs, responsavel_id, setor_manual FROM gspn_trabalho WHERE so_nro=?", (so_nro,)).fetchone()
+        situacao = t["situacao"] if t else "A fazer"
+        obs = t["obs"] if t else None
+        resp = t["responsavel_id"] if t else None
+        setor_man = t["setor_manual"] if t else None
+        if "obs" in b:
+            obs = (b.get("obs") or "").strip()[:500] or None
+        if "responsavel_id" in b:
+            novo = b.get("responsavel_id") or None
+            if g.perfil != "admin" and novo not in (None, g.usuario_id):
+                return jsonify({"erro": "Você só pode pegar a OS para você ou devolvê-la"}), 403
+            if novo is not None and novo not in [p["id"] for p in _elegiveis(db, "inhome")] and g.perfil != "admin":
+                return jsonify({"erro": "Pessoa fora do setor"}), 400
+            resp = novo
+        if "situacao" in b and b["situacao"] in SITUACOES:
+            situacao = b["situacao"]
+        db.execute("""INSERT INTO gspn_trabalho (so_nro, situacao, obs, responsavel_id, setor_manual, atualizado_por, atualizado_em) VALUES (?,?,?,?,?,?,?)
+                      ON CONFLICT(so_nro) DO UPDATE SET situacao=excluded.situacao, obs=excluded.obs, responsavel_id=excluded.responsavel_id,
+                      setor_manual=excluded.setor_manual, atualizado_por=excluded.atualizado_por, atualizado_em=excluded.atualizado_em""",
+                   (so_nro, situacao, obs, resp, setor_man, g.usuario_id, agora()))
+        # andamento do orçamento (apresentado em / valor / resultado)
+        if any(k in b for k in ("apresentado_em", "valor", "resultado")):
+            atual = db.execute("SELECT * FROM gspn_ow WHERE so_nro=?", (so_nro,)).fetchone()
+            v = {k: (atual[k] if atual else None) for k in OW_CAMPOS}
+            for k in ("apresentado_em", "valor", "resultado"):
+                if k in b:
+                    x = (str(b[k]).strip()[:60] if b[k] not in (None, "") else None)
+                    if k == "resultado" and x not in (None, "aprovado", "recusado"):
+                        return jsonify({"erro": "Resultado inválido"}), 400
+                    if k == "apresentado_em" and x and not _d(x):
+                        return jsonify({"erro": "Data inválida"}), 400
+                    v[k] = x
+            db.execute("""INSERT INTO gspn_ow (so_nro, analise_em, apresentado_em, valor, resultado, visita_em, pecas_pedidas_em, msg_enviada_em,
+                          concluido_em, entregue_em, atualizado_por, atualizado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                          ON CONFLICT(so_nro) DO UPDATE SET analise_em=excluded.analise_em, apresentado_em=excluded.apresentado_em, valor=excluded.valor,
+                          resultado=excluded.resultado, visita_em=excluded.visita_em, pecas_pedidas_em=excluded.pecas_pedidas_em,
+                          msg_enviada_em=excluded.msg_enviada_em, concluido_em=excluded.concluido_em, entregue_em=excluded.entregue_em,
+                          atualizado_por=excluded.atualizado_por, atualizado_em=excluded.atualizado_em""",
+                       (so_nro, v["analise_em"], v["apresentado_em"], v["valor"], v["resultado"], v["visita_em"], v["pecas_pedidas_em"],
+                        v["msg_enviada_em"], v["concluido_em"], v["entregue_em"], g.usuario_id, agora()))
+        db.commit()
+        return jsonify({"ok": True})
+
+    @app.route("/api/gspn/orcamentos/distribuir", methods=["POST"])
+    @requer_auth("admin")
+    def gspn_orcamentos_distribuir():
+        """Reparte as OS sem responsável entre as pessoas escolhidas (mais antigas primeiro, sempre para quem tem menos)."""
+        db = get_db()
+        b = request.get_json(silent=True) or {}
+        equipe = {e["id"]: e for e in _elegiveis(db, "inhome")}
+        pessoas = [int(x) for x in (b.get("pessoas") or []) if int(x) in equipe]
+        if not pessoas:
+            return jsonify({"erro": "Escolha ao menos uma pessoa do In-Home"}), 400
+        rows = rows_to_list(db.execute(_orc_sql(), (ORC_LIKE,)).fetchall())
+        ow_res = {x["so_nro"]: x["resultado"] for x in rows_to_list(db.execute("SELECT so_nro, resultado FROM gspn_ow").fetchall())}
+        rows = [r for r in rows if not ow_res.get(r["so_nro"])]
+        carga = {p: sum(1 for r in rows if r["responsavel_id"] == p) for p in pessoas}
+        livres = sorted([r for r in rows if not r["responsavel_id"]], key=lambda r: (_d(r.get("criado")) or datetime(1970, 1, 1).date()))
+        feitos = {p: 0 for p in pessoas}
+        for r in livres:
+            p = min(pessoas, key=lambda x: (carga[x], x))
+            db.execute("""INSERT INTO gspn_trabalho (so_nro, situacao, responsavel_id, atualizado_por, atualizado_em) VALUES (?,?,?,?,?)
+                          ON CONFLICT(so_nro) DO UPDATE SET responsavel_id=excluded.responsavel_id, atualizado_por=excluded.atualizado_por,
+                          atualizado_em=excluded.atualizado_em""", (r["so_nro"], "A fazer", p, g.usuario_id, agora()))
+            carga[p] += 1
+            feitos[p] += 1
+        db.commit()
+        return jsonify({"ok": True, "distribuidas": len(livres), "por_pessoa": {equipe[p]["nome"]: n for p, n in feitos.items()}})
+
     @app.route("/api/gspn/garantia", methods=["POST"])
     @requer_auth("admin")
     def gspn_garantia_lote():
