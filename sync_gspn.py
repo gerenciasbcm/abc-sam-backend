@@ -17,7 +17,8 @@ BRT = timezone(timedelta(hours=-3))
 SETORES = {"balcao": "Balcão", "inhome": "In-Home", "troca": "Trocas (Return Handling)",
            "dtv": "DTV — TV, Monitor, Soundbar, Projetor", "mx": "MX — Celular, Relógio, Tablet, Notebook",
            "estoque": "Estoque — peças e pedidos", "dtv_inhome": "DTV In-Home — acompanhamento",
-           "pecas_chegada": "Peças aguardando chegada", "outros": "Outros (revisar)"}
+           "pecas_chegada": "Peças aguardando chegada", "tradeup": "Trade Up (manuseio de serviços)",
+           "descarte": "Descarte (+60 dias)", "outros": "Outros (revisar)"}
 # Setor automático: 1) escolha manual do gerente; 2) regra DTV/MX/In-Home/Estoque calculada no ingest (area_auto);
 # 3) tipo de serviço do GSPN (regra antiga).
 SETOR_SQL = ("COALESCE((SELECT x.setor_manual FROM gspn_trabalho x WHERE x.so_nro = o.so_nro AND x.setor_manual IS NOT NULL), "
@@ -44,6 +45,12 @@ def _classificar(r):
     txt = f'{r["status"] or ""} {r["motivo"] or ""}'.lower()
     if "peça disponível no armazém" in txt:   # pedido já feito: ninguém recebe tarefa, só fica visível como "aguardando chegada"
         return cat, "pecas_chegada", "Peça já pedida (GSPN: Peça Disponível no Armazém) — aguardando chegada", None
+    if "service handling" in tipo.lower():   # "manuseio de serviços" = Trade Up; com 60 dias ou mais vai para o Descarte
+        ab = _d(r.get("criado") if hasattr(r, "get") else r["criado"])
+        dias = (datetime.now(BRT).date() - ab).days if ab else 0
+        if dias >= 60:
+            return cat, "descarte", f"Descarte — Service Handling aberta há {dias} dias (60 dias ou mais)", None
+        return cat, "tradeup", "Trade Up (Service Handling)", None
     pede_peca = "peça indisponível (asc)" in txt or "aguardando pedido da peça" in txt
     if tipo == "Return Handling":
         return cat, None, "Troca (Return Handling)" + ("" if cat else f" · categoria: {CONFERIR}"), None
@@ -593,11 +600,12 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     def _setores_do_perfil(perfil):
         if perfil == "admin":
             return list(SETORES)
-        return {"balcao": ["balcao", "troca"], "inhome": ["inhome", "dtv_inhome"], "dtv": ["dtv", "dtv_inhome"], "mx": ["mx"],
+        return {"balcao": ["balcao", "troca", "tradeup", "descarte"], "inhome": ["inhome", "dtv_inhome"], "dtv": ["dtv", "dtv_inhome"], "mx": ["mx"],
                 "estoque": ["estoque", "pecas_chegada"]}.get(perfil, [])
 
     PERFIS_DO_SETOR = {"balcao": ["balcao"], "troca": ["balcao"], "inhome": ["inhome"], "dtv": ["dtv"], "mx": ["mx"],
-                       "estoque": ["estoque"], "pecas_chegada": [], "dtv_inhome": ["inhome", "dtv"], "outros": ["admin"]}
+                       "estoque": ["estoque"], "pecas_chegada": [], "dtv_inhome": ["inhome", "dtv"],
+                       "tradeup": ["balcao"], "descarte": ["balcao"], "outros": ["admin"]}
 
     def _elegiveis(db, setor, subcat=None):
         perfis = PERFIS_DO_SETOR.get(setor, ["admin"])
@@ -641,6 +649,15 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                        (r["so_nro"], quem, g.usuario_id, agora()))
         db.commit()
         return jsonify({"ok": True, "distribuidas": len(rows), "entre": len(pessoas)})
+
+    @app.route("/api/gspn/reclassificar", methods=["POST"])
+    @requer_auth("admin")
+    def gspn_reclassificar():
+        """Reaplica as regras de setor a todas as OS ativas (ex.: depois de criar Trade Up/Descarte)."""
+        db = get_db()
+        n = _reclassificar(db)
+        db.commit()
+        return jsonify({"ok": True, "os": n})
 
     @app.route("/api/gspn/fila", methods=["GET"])
     @requer_auth()
