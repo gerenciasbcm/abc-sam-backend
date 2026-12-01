@@ -1614,7 +1614,7 @@ function celulaSugestao(i) {
 function celulaResp(i) {
   const eu = _fila.eu;
   if (USUARIO.perfil === 'admin') {
-    const pess = _fila.responsaveis[i.setor] || [];
+    const pess = (_fila.responsaveis[i.setor] || []).filter(p => !i.subcat || !p.categorias || p.categorias.split(',').includes(i.subcat));
     return `<select class="form-select" style="min-width:140px" onchange="salvarFila('${esc(i.so_nro)}','responsavel_id',this.value?parseInt(this.value):null,this)"><option value="">— sem responsável —</option>${pess.map(p => `<option value="${p.id}" ${p.id === i.responsavel_id ? 'selected' : ''}>${esc(p.nome)} (login: ${esc(p.usuario)})</option>`).join('')}</select>`;
   }
   if (!i.responsavel_id) return `<button class="btn" style="padding:5px 10px;font-size:12.5px" onclick="salvarFila('${esc(i.so_nro)}','responsavel_id',${eu})">Pegar para mim</button>`;

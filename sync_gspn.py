@@ -63,6 +63,20 @@ def _classificar(r):
     return cat, "inhome", f'Sem agendamento e fora de "Aguardando atendimento" (status: {r["status"] or "—"})', "inhome"
 
 
+def _subcat(modelo):
+    """Subcategoria MX pelo código do modelo: celular, relogio, tablet, notebook. Desconhecido => None."""
+    m = (modelo or "").upper().strip()
+    if re.match(r"^(NP|NT|XE)\d", m):
+        return "notebook"
+    if re.match(r"^SM-R\d", m):
+        return "relogio"
+    if re.match(r"^SM-(T|X|P)\d", m):
+        return "tablet"
+    if m.startswith("SM-"):
+        return "celular"
+    return None
+
+
 def _reclassificar(db):
     n = 0
     for o in db.execute("SELECT * FROM gspn_os WHERE ativa=1").fetchall():
@@ -574,18 +588,22 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     def _setores_do_perfil(perfil):
         if perfil == "admin":
             return list(SETORES)
-        return {"balcao": ["balcao", "troca"], "inhome": ["inhome", "dtv_inhome"], "dtv": ["dtv"], "mx": ["mx"],
+        return {"balcao": ["balcao", "troca"], "inhome": ["inhome", "dtv_inhome"], "dtv": ["dtv", "dtv_inhome"], "mx": ["mx"],
                 "estoque": ["estoque"]}.get(perfil, [])
 
     PERFIS_DO_SETOR = {"balcao": ["balcao"], "troca": ["balcao"], "inhome": ["inhome"], "dtv": ["dtv"], "mx": ["mx"],
-                       "estoque": ["estoque"], "dtv_inhome": ["inhome"], "outros": ["admin"]}
+                       "estoque": ["estoque"], "dtv_inhome": ["inhome", "dtv"], "outros": ["admin"]}
 
-    def _elegiveis(db, setor):
+    def _elegiveis(db, setor, subcat=None):
         perfis = PERFIS_DO_SETOR.get(setor, ["admin"])
         marc = ",".join("?" * len(perfis))
-        return rows_to_list(db.execute(
-            f"SELECT u.id, u.nome, u.usuario FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE u.ativo=1 AND p.slug IN ({marc}) ORDER BY u.nome",
+        lista = rows_to_list(db.execute(
+            f"SELECT u.id, u.nome, u.usuario, u.categorias FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE u.ativo=1 AND p.slug IN ({marc}) ORDER BY u.nome",
             perfis).fetchall())
+        if subcat:   # quem tem categorias definidas só recebe as dela; sem categorias = recebe todas
+            ok = [p for p in lista if not p["categorias"] or subcat in p["categorias"].split(",")]
+            return ok or lista
+        return lista
 
     @app.route("/api/gspn/distribuir", methods=["POST"])
     @requer_auth("admin")
@@ -599,10 +617,16 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         pessoas = _elegiveis(db, setor)
         if not pessoas:
             return jsonify({"erro": "Não há funcionários ativos neste setor"}), 400
-        rows = rows_to_list(db.execute(f"""SELECT o.so_nro FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro
+        rows = rows_to_list(db.execute(f"""SELECT o.so_nro, o.modelo FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro
               WHERE o.ativa=1 AND {SETOR_SQL}=? AND t.responsavel_id IS NULL ORDER BY (o.app_data IS NULL), o.app_data, o.so_nro""", (setor,)).fetchall())
-        for n, r in enumerate(rows):
-            quem = pessoas[n % len(pessoas)]["id"]
+        cont = {}
+        for r in rows:
+            sc = _subcat(r["modelo"]) if setor == "mx" else None
+            grupo = _elegiveis(db, setor, sc)
+            k = tuple(p["id"] for p in grupo)
+            n = cont.get(k, 0)
+            cont[k] = n + 1
+            quem = grupo[n % len(grupo)]["id"]
             db.execute("""INSERT INTO gspn_trabalho (so_nro, responsavel_id, atualizado_por, atualizado_em) VALUES (?,?,?,?)
                           ON CONFLICT(so_nro) DO UPDATE SET responsavel_id=excluded.responsavel_id""",
                        (r["so_nro"], quem, g.usuario_id, agora()))
@@ -632,6 +656,8 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             ORDER BY (o.app_data IS NULL), o.app_data, o.so_nro""").fetchall()
         hoje_d = datetime.now(BRT).date()
         ow_map = {x["so_nro"]: x for x in rows_to_list(db.execute("SELECT * FROM gspn_ow").fetchall())}
+        cu = db.execute("SELECT categorias FROM usuarios WHERE id=?", (g.usuario_id,)).fetchone()
+        minhas_cat = (cu["categorias"] or "").split(",") if (cu and cu["categorias"] and g.perfil != "admin") else []
         itens, resumo = [], {k: {"slug": k, "nome": SETORES[k], "total": 0, "atrasadas": 0, "a_fazer": 0} for k in permitidos}
         for r in rows_to_list(rows):
             if r["setor"] not in resumo:
@@ -639,6 +665,9 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             r["atrasada"] = bool(r["app_data"] and r["app_data"] < brt)
             r["prazo"] = _prazos(r, ow_map.get(r["so_nro"]), hoje_d)
             r["ow"] = ow_map.get(r["so_nro"])
+            r["subcat"] = _subcat(r["modelo"]) if r["setor"] == "mx" else None
+            if minhas_cat and r["subcat"] and r["subcat"] not in minhas_cat:
+                continue   # laboratório MX por categoria: cada pessoa só vê o que é da sua categoria
             m = resumo[r["setor"]]
             m["total"] += 1
             m["atrasadas"] += 1 if r["atrasada"] else 0

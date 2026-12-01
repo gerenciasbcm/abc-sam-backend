@@ -196,6 +196,8 @@ def init_db():
         sync_gspn._reclassificar(db)
     except Exception as _e:
         print("reclassificar:", _e)
+    if "categorias" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)").fetchall()}:
+        db.execute("ALTER TABLE usuarios ADD COLUMN categorias TEXT")
     if "setor_manual" not in {r[1] for r in db.execute("PRAGMA table_info(gspn_trabalho)").fetchall()}:
         db.execute("ALTER TABLE gspn_trabalho ADD COLUMN setor_manual TEXT")
     cols = {r[1] for r in db.execute("PRAGMA table_info(pecas)").fetchall()}
@@ -925,7 +927,7 @@ def listar_usuarios():
     db   = get_db()
     rows = db.execute("""
         SELECT u.id, u.nome, u.usuario, u.perfil_id, u.ativo,
-               u.primeiro_acesso, u.criado_em,
+               u.primeiro_acesso, u.criado_em, u.categorias,
                p.nome as perfil_nome, p.slug as perfil_slug
         FROM usuarios u JOIN perfis p ON p.id = u.perfil_id
         ORDER BY u.perfil_id, u.nome
@@ -952,8 +954,8 @@ def criar_usuario():
 
     try:
         cur = db.execute(
-            "INSERT INTO usuarios (nome, usuario, senha_hash, salt, perfil_id, primeiro_acesso) VALUES (?,?,?,?,?,1)",
-            (nome, usuario, hash_, salt, perfil_id)
+            "INSERT INTO usuarios (nome, usuario, senha_hash, salt, perfil_id, primeiro_acesso, categorias) VALUES (?,?,?,?,?,1,?)",
+            (nome, usuario, hash_, salt, perfil_id, (data.get("categorias") or None))
         )
         db.commit()
         logar(db, "criar_usuario", "usuarios", cur.lastrowid)
@@ -973,6 +975,7 @@ def atualizar_usuario(uid):
     if "nome"      in data: campos["nome"]      = data["nome"]
     if "ativo"     in data: campos["ativo"]     = int(data["ativo"])
     if "perfil_id" in data: campos["perfil_id"] = data["perfil_id"]
+    if "categorias" in data: campos["categorias"] = data["categorias"] or None
 
     if data.get("reset_senha"):
         salt           = secrets.token_hex(16)
