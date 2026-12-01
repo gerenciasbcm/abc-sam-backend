@@ -4,3 +4,4 @@ __pycache__/
 operacional.db
 .env
 *.env
+.jwt_secret

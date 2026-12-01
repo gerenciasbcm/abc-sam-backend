@@ -19,8 +19,38 @@ import fechamento
 import indicadores
 
 # ─── Config ───────────────────────────────────────────────────────────────────
-SECRET_KEY = os.environ.get("JWT_SECRET", "abc-sam-secret-2026-change-in-prod")
 DB_PATH    = os.environ.get("DB_PATH", os.path.join(os.path.dirname(__file__), "operacional.db"))
+
+
+def _carregar_chave_jwt():
+    """Chave de assinatura dos logins: variável de ambiente ou arquivo local gerado uma vez
+    (fora do Git). Nunca usa uma chave fixa no código."""
+    env = os.environ.get("JWT_SECRET")
+    if env:
+        return env
+    caminho = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), ".jwt_secret")
+    try:
+        with open(caminho) as f:
+            chave = f.read().strip()
+            if len(chave) >= 32:
+                return chave
+    except OSError:
+        pass
+    chave = secrets.token_hex(32)
+    try:
+        fd = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(chave)
+    except OSError:
+        print("AVISO: não foi possível gravar a chave de login; ela vale só até reiniciar.")
+    return chave
+
+
+SECRET_KEY = _carregar_chave_jwt()
+# Chave antiga (estava fixa no código). Aceita só até esta data, para ninguém ser deslogado
+# de repente; depois disso, logins feitos com ela deixam de valer.
+_CHAVE_ANTIGA = "abc-sam-secret-2026-change-in-prod"
+_CHAVE_ANTIGA_ATE = datetime(2026, 12, 9, tzinfo=timezone.utc)
 TOKEN_EXP_HOURS = 168  # 7 dias
 
 app = Flask(__name__)
@@ -252,7 +282,15 @@ def _hash_senha(senha: str, salt: str) -> str:
 
 
 def _create_initial_users(db):
-    SENHA_INICIAL = "@Novasenha2029"
+    # Senha provisória dos usuários criados pela primeira vez: vem do ambiente ou é sorteada
+    # (e mostrada uma única vez no log). Todos precisam trocá-la no primeiro acesso.
+    SENHA_INICIAL = os.environ.get("SENHA_INICIAL")
+    if not SENHA_INICIAL:
+        SENHA_INICIAL = secrets.token_urlsafe(9)
+        sorteada = True
+    else:
+        sorteada = False
+    criados = []
     users = [
         ("Administrador",    "admin",    1),
         ("Atendimento Balcão","balcao01",2),
@@ -270,6 +308,9 @@ def _create_initial_users(db):
                 "INSERT INTO usuarios (nome, usuario, senha_hash, salt, perfil_id, primeiro_acesso) VALUES (?,?,?,?,?,1)",
                 (nome, usuario, hash_, salt, perfil_id)
             )
+            criados.append(usuario)
+    if criados and sorteada:
+        print("Usuários criados (%s). Senha provisória sorteada: %s" % (", ".join(criados), SENHA_INICIAL))
     # Usuários antigos do app de fechamento (perfil admin, senha já definida, sem troca obrigatória).
     # Guardados só como hash PBKDF2 — nenhuma senha em texto no código.
     admins_legados = [
@@ -296,6 +337,17 @@ def gerar_token(usuario_id: int, perfil_slug: str) -> str:
     return pyjwt.encode(payload, SECRET_KEY, algorithm="HS256")
 
 
+def _decodificar_token(token):
+    try:
+        return pyjwt.decode(token, SECRET_KEY, algorithms=["HS256"])
+    except pyjwt.ExpiredSignatureError:
+        raise
+    except pyjwt.InvalidTokenError:
+        if datetime.now(tz=timezone.utc) < _CHAVE_ANTIGA_ATE:
+            return pyjwt.decode(token, _CHAVE_ANTIGA, algorithms=["HS256"])
+        raise
+
+
 def requer_auth(*perfis_permitidos):
     """Decorator: requer token JWT válido. Se perfis_permitidos vazio = qualquer perfil."""
     def decorator(f):
@@ -306,7 +358,7 @@ def requer_auth(*perfis_permitidos):
                 return jsonify({"erro": "Token ausente"}), 401
             token = auth[7:]
             try:
-                payload = pyjwt.decode(token, SECRET_KEY, algorithms=["HS256"])
+                payload = _decodificar_token(token)
             except pyjwt.ExpiredSignatureError:
                 return jsonify({"erro": "Sessão expirada"}), 401
             except pyjwt.InvalidTokenError:
@@ -351,6 +403,29 @@ def hoje():
     return datetime.now().strftime("%Y-%m-%d")
 
 # ─── Rotas de autenticação ─────────────────────────────────────────────────────
+LOGIN_MAX_FALHAS = 5
+LOGIN_JANELA_MIN = 15
+
+
+def _ip_cliente():
+    xff = request.headers.get("X-Forwarded-For", "")
+    return (xff.split(",")[0].strip() if xff else request.remote_addr) or "?"
+
+
+def _login_bloqueado(db, chave):
+    db.execute("CREATE TABLE IF NOT EXISTS login_falhas (chave TEXT NOT NULL, em TEXT NOT NULL)")
+    limite = (datetime.now(tz=timezone.utc) - timedelta(minutes=LOGIN_JANELA_MIN)).strftime("%Y-%m-%d %H:%M:%S")
+    db.execute("DELETE FROM login_falhas WHERE em < ?", (limite,))
+    n = db.execute("SELECT COUNT(*) FROM login_falhas WHERE chave = ? AND em >= ?", (chave, limite)).fetchone()[0]
+    return n >= LOGIN_MAX_FALHAS
+
+
+def _login_registrar_falha(db, chave):
+    db.execute("INSERT INTO login_falhas (chave, em) VALUES (?, ?)",
+               (chave, datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")))
+    db.commit()
+
+
 @app.route("/api/auth/login", methods=["POST"])
 def login():
     data     = request.get_json() or {}
@@ -361,6 +436,9 @@ def login():
         return jsonify({"erro": "Usuário e senha obrigatórios"}), 400
 
     db  = get_db()
+    chave_falha = usuario + "|" + _ip_cliente()
+    if _login_bloqueado(db, chave_falha):
+        return jsonify({"erro": "Muitas tentativas. Aguarde %d minutos e tente de novo." % LOGIN_JANELA_MIN}), 429
     row = db.execute(
         "SELECT u.*, p.slug as perfil_slug, p.nome as perfil_nome "
         "FROM usuarios u JOIN perfis p ON p.id = u.perfil_id "
@@ -368,12 +446,15 @@ def login():
     ).fetchone()
 
     if not row:
+        _login_registrar_falha(db, chave_falha)
         return jsonify({"erro": "Usuário ou senha incorretos"}), 401
 
     u = dict(row)
     h = _hash_senha(senha, u["salt"])
-    if h != u["senha_hash"]:
+    if not secrets.compare_digest(h, u["senha_hash"]):
+        _login_registrar_falha(db, chave_falha)
         return jsonify({"erro": "Usuário ou senha incorretos"}), 401
+    db.execute("DELETE FROM login_falhas WHERE chave = ?", (chave_falha,))
 
     token = gerar_token(u["id"], u["perfil_slug"])
     g.usuario_id = u["id"]
