@@ -2351,7 +2351,7 @@ async function carregarUsuarios() {
           <tr>
             <td>${u.nome}</td>
             <td class="os-num">${u.usuario}</td>
-            <td>${u.perfil_nome}</td>
+            <td><select class="form-select" style="min-width:210px;padding:6px 8px" onchange="mudarSetor(${u.id}, this, ${u.perfil_id})" title="Mudar o setor (perfil) desta pessoa">${[...document.getElementById('usr-perfil').options].map(o => `<option value="${o.value}" ${parseInt(o.value) === u.perfil_id ? 'selected' : ''}>${o.textContent}</option>`).join('')}</select></td>
             <td>${u.ativo ? '<span class="badge badge-concluido">Ativo</span>' : '<span class="badge badge-atrasado">Inativo</span>'}</td>
             <td>
               <div class="flex gap-8">
@@ -2373,6 +2373,17 @@ async function toggleUsuario(id, ativo) {
     toast(ativo ? 'Usuário desativado.' : 'Usuário ativado.');
     carregarUsuarios();
   } catch(e) { toast(e.message, 'err'); }
+}
+
+async function mudarSetor(id, sel, atual) {
+  const novo = parseInt(sel.value), nome = sel.options[sel.selectedIndex].textContent;
+  if (novo === atual) return;
+  if (!await confirmar('O setor desta pessoa passará para "' + nome + '". Ela verá o painel conforme o novo setor no próximo acesso.', 'Mudar setor', 'Mudar setor')) { sel.value = atual; return; }
+  try {
+    await api('PATCH', `/api/usuarios/${id}`, { perfil_id: novo });
+    toast('Setor alterado para ' + nome + '.');
+    carregarUsuarios();
+  } catch(e) { toast(e.message, 'err'); sel.value = atual; }
 }
 
 async function resetSenha(id) {

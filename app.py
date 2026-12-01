@@ -976,7 +976,23 @@ def atualizar_usuario(uid):
     campos = {}
     if "nome"      in data: campos["nome"]      = data["nome"]
     if "ativo"     in data: campos["ativo"]     = int(data["ativo"])
-    if "perfil_id" in data: campos["perfil_id"] = data["perfil_id"]
+    if "perfil_id" in data:
+        try:
+            novo_perfil = int(data["perfil_id"])
+        except (TypeError, ValueError):
+            return jsonify({"erro": "Setor inválido"}), 400
+        if not db.execute("SELECT 1 FROM perfis WHERE id=?", (novo_perfil,)).fetchone():
+            return jsonify({"erro": "Setor inválido"}), 400
+        alvo = db.execute("SELECT perfil_id, ativo FROM usuarios WHERE id=?", (uid,)).fetchone()
+        if not alvo:
+            return jsonify({"erro": "Usuário não encontrado"}), 404
+        if novo_perfil != 1 and alvo["perfil_id"] == 1:
+            if str(uid) == str(getattr(g, "usuario_id", "")):
+                return jsonify({"erro": "Você não pode tirar o seu próprio acesso de administrador."}), 400
+            outros = db.execute("SELECT COUNT(*) FROM usuarios WHERE perfil_id=1 AND ativo=1 AND id<>?", (uid,)).fetchone()[0]
+            if outros < 1:
+                return jsonify({"erro": "É preciso manter pelo menos um administrador ativo."}), 400
+        campos["perfil_id"] = novo_perfil
     if "categorias" in data: campos["categorias"] = data["categorias"] or None
 
     if data.get("reset_senha"):
