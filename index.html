@@ -810,8 +810,8 @@ body.somente-leitura .nav-item[data-page="gerenciar"]{display:none}
             <span class="lrp-value"><div class="spinner"></div></span>
           </div>
           <select class="select-styled" id="dash-mes">
-            <option value="NOVEMBRO">Novembro 2026</option>
-            <option value="OUTUBRO">Outubro 2026</option>
+            <option value="2026-11">Novembro 2026</option>
+            <option value="2026-10">Outubro 2026</option>
           </select>
         </div>
       </div>
@@ -887,8 +887,8 @@ body.somente-leitura .nav-item[data-page="gerenciar"]{display:none}
       <div class="page-header">
         <div><div class="page-title">Custos por Semana</div><div class="page-sub">Apenas custo de peças</div></div>
         <select class="select-styled" id="pecas-mes">
-          <option value="NOVEMBRO">Novembro 2026</option>
-          <option value="OUTUBRO">Outubro 2026</option>
+          <option value="2026-11">Novembro 2026</option>
+          <option value="2026-10">Outubro 2026</option>
         </select>
       </div>
       <div class="semanas-grid" id="semanas-grid"></div>
@@ -923,8 +923,8 @@ body.somente-leitura .nav-item[data-page="gerenciar"]{display:none}
       <div class="page-header">
         <div><div class="page-title">Cortesias</div><div class="page-sub">Valores excluídos do custo operacional</div></div>
         <select class="select-styled" id="cort-mes">
-          <option value="NOVEMBRO">Novembro 2026</option>
-          <option value="OUTUBRO">Outubro 2026</option>
+          <option value="2026-11">Novembro 2026</option>
+          <option value="2026-10">Outubro 2026</option>
         </select>
       </div>
       <div id="cort-stats" class="stats-grid" style="grid-template-columns:repeat(3,1fr)"></div>
@@ -1294,7 +1294,9 @@ async function apiF(path, opts) {
 
 const MESES_CACHE = {};
 function invalidarMes(mes) { if (mes) delete MESES_CACHE[mes]; else Object.keys(MESES_CACHE).forEach(k => delete MESES_CACHE[k]); novLoaded = outLoaded = false; delete MESES_CACHE.__lista; delete MESES_CACHE.__geral; }
-async function carregarMes(mes) { if (!MESES_CACHE[mes]) MESES_CACHE[mes] = await apiF('/api/fechamento/mes/' + mes); return MESES_CACHE[mes]; }
+const MES_NOME_ISO = { ABRIL:'2026-04', MAIO:'2026-05', JUNHO:'2026-06', JULHO:'2026-07', AGOSTO:'2026-08', SETEMBRO:'2026-09', OUTUBRO:'2026-10', NOVEMBRO:'2026-11', DEZEMBRO:'2026-12' };
+function mesISO(m) { const k = String(m || '').toUpperCase(); return MES_NOME_ISO[k] || m; }
+async function carregarMes(mes) { mes = mesISO(mes); if (!MESES_CACHE[mes]) MESES_CACHE[mes] = await apiF('/api/fechamento/mes/' + mes); return MESES_CACHE[mes]; }
 async function listaMeses() { if (!MESES_CACHE.__lista) MESES_CACHE.__lista = await apiF('/api/fechamento/meses'); return MESES_CACHE.__lista; }
 function dataBR(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso || ''); }
 function brl(v) { return v === null || v === undefined || v === '' ? '' : fmtBRLPlain(Number(v)); }
@@ -1543,6 +1545,7 @@ function renderLucroReal(resumo) {
 }
 
 async function loadDashboard(month) {
+  month = mesISO(month);
   const subEl = document.getElementById('dash-sub');
   const label = DASH_MONTH_LABELS[month] || month;
   subEl.textContent = 'Carregando dados do banco...';
@@ -1934,6 +1937,7 @@ async function popularMeses() {
 
 async function initApp() {
   await popularMeses();
+  if (!Object.keys(DASH_MONTH_LABELS).length) { delete MESES_CACHE.__lista; await new Promise(r => setTimeout(r, 800)); await popularMeses(); }
   await navigateTo('dashboard');
   // badge for Para Decidir
   const data = await loadNov();
