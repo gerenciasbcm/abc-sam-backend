@@ -1387,11 +1387,12 @@ function construirSidebar() {
   if (p === 'dtv' || p === 'admin') operacao.push({ icon:'tv',  label:'TVs (cadastro manual)', page:'ordens', sub:'dtv' });
   if (p === 'mx'  || p === 'admin') operacao.push({ icon:'lab', label:'Laboratório (cadastro manual)', page:'ordens', sub:'mx' });
   if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Estoque', page:'estoque' });
-  const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', troca:'Trocas', dtv:'DTV', mx:'MX', estoque:'Pedidos de peças (estoque)', dtv_inhome:'DTV In-Home', outros:'Outros (revisar)' };
-  if (p === 'admin') ['balcao','inhome','dtv_inhome','dtv','mx','estoque','troca','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
+  const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', troca:'Trocas', dtv:'DTV', mx:'MX', estoque:'Pedidos de peças (estoque)', dtv_inhome:'DTV In-Home', pecas_chegada:'Peças aguardando chegada', outros:'Outros (revisar)' };
+  if (p === 'admin') ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
   else if (p === 'balcao') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'balcao' }); operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' }); }
   else if (p === 'inhome') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'inhome' }); operacao.push({ icon:'tarefas', label:'DTV In-Home (acompanhamento)', page:'fila', sub:'dtv_inhome' }); }
   else if (['dtv','mx','estoque'].includes(p)) operacao.push({ icon:'tarefas', label:p === 'estoque' ? 'Pedidos de peças (GSPN)' : 'Minha fila GSPN', page:'fila', sub:p });
+  if (p === 'estoque') operacao.push({ icon:'tarefas', label:'Peças aguardando chegada', page:'fila', sub:'pecas_chegada' });
   operacao.push({ icon:'clock', label:'Prazos LP × OW', page:'prazos' });
   const admin = [], fechamento = [];
   if (p === 'admin') {
@@ -1544,7 +1545,7 @@ async function carregarFila(setor) {
       statCard('Em andamento', andamento, '', 'edit');
     document.getElementById('fila-sit').innerHTML = '<option value="">Todas as situações</option>' + _fila.situacoes.map(x => `<option>${esc(x)}</option>`).join('');
     _filaSetor = setor || '';
-    document.getElementById('fila-distribuir').style.display = (USUARIO.perfil === 'admin' && setor) ? '' : 'none';
+    document.getElementById('fila-distribuir').style.display = (USUARIO.perfil === 'admin' && setor && setor !== 'pecas_chegada') ? '' : 'none';
     const tenho = _fila.itens.some(x => x.responsavel_id === _fila.eu);
     document.getElementById('fila-resp').value = (USUARIO.perfil !== 'admin' && tenho) ? 'eu' : '';
     renderFila();
@@ -1557,6 +1558,7 @@ async function carregarFila(setor) {
 function sugestoesOS(i) {
   const sug = [];
   if (i.prazo) { (i.prazo.alertas || []).forEach(a => sug.push(['ALERTA: ' + a, ''])); (i.prazo.sugestoes || []).forEach(x => sug.push([x, ''])); (i.prazo.conferir || []).forEach(x => sug.push([x, ''])); }
+  if (i.setor === 'pecas_chegada') { sug.push(['Peça já pedida (Disponível no Armazém Samsung): aguardar a chegada. Ao chegar, o estoque confere a peça e avisa o técnico responsável pela OS.', '']); return sug; }
   const t = (i.tipo_servico || '').toLowerCase();
   const sit = i.situacao || 'A fazer';
   const dias = i.criado ? Math.floor((Date.now() - new Date(i.criado + 'T12:00:00').getTime()) / 86400000) : null;
@@ -1619,6 +1621,7 @@ function celulaSugestao(i) {
 }
 function celulaResp(i) {
   const eu = _fila.eu;
+  if (i.setor === 'pecas_chegada') return '<span class="text-sm text-muted">Ninguém — peça já pedida, aguardando chegada</span>';
   if (USUARIO.perfil === 'admin') {
     const pess = (_fila.responsaveis[i.setor] || []).filter(p => !i.subcat || !p.categorias || p.categorias.split(',').includes(i.subcat));
     return `<select class="form-select" style="min-width:140px" onchange="salvarFila('${esc(i.so_nro)}','responsavel_id',this.value?parseInt(this.value):null,this)"><option value="">— sem responsável —</option>${pess.map(p => `<option value="${p.id}" ${p.id === i.responsavel_id ? 'selected' : ''}>${esc(p.nome)} (login: ${esc(p.usuario)})</option>`).join('')}</select>`;
@@ -1657,7 +1660,7 @@ function renderFila() {
       <td>${esc(i.cliente || '—')}<div class="text-sm text-muted">${esc(i.cidade || '')}</div></td>
       <td>${esc(i.modelo || '—')}${i.motivo ? `<div class="text-sm text-muted">${esc(i.motivo)}</div>` : ''}</td>
       <td><span class="${i.atrasada ? 'alerta-critico' : ''}">${i.app_data ? fmtData(i.app_data) : '—'}</span></td>
-      ${USUARIO.perfil === 'admin' ? `<td><select class="form-select" style="min-width:130px" title="Dúvida de classificação? Escolha o setor" onchange="salvarFila('${esc(i.so_nro)}','setor',this.value,this)">${_fila.setores.length ? ['balcao','inhome','dtv_inhome','dtv','mx','estoque','troca','outros'].map(k => `<option value="${k}" ${k === i.setor ? 'selected' : ''}>${{balcao:'Balcão',inhome:'In-Home',dtv_inhome:'DTV In-Home',dtv:'DTV',mx:'MX',estoque:'Estoque (pedido de peça)',troca:'Trocas',outros:'Outros (revisar)'}[k]}</option>`).join('') : ''}</select>${i.setor_manual ? '<div class="text-sm text-muted">escolhido por você</div>' : ''}</td>` : ''}
+      ${USUARIO.perfil === 'admin' ? `<td><select class="form-select" style="min-width:130px" title="Dúvida de classificação? Escolha o setor" onchange="salvarFila('${esc(i.so_nro)}','setor',this.value,this)">${_fila.setores.length ? ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','outros'].map(k => `<option value="${k}" ${k === i.setor ? 'selected' : ''}>${{balcao:'Balcão',inhome:'In-Home',dtv_inhome:'DTV In-Home',dtv:'DTV',mx:'MX',estoque:'Estoque (pedido de peça)',pecas_chegada:'Peças aguardando chegada',troca:'Trocas',outros:'Outros (revisar)'}[k]}</option>`).join('') : ''}</select>${i.setor_manual ? '<div class="text-sm text-muted">escolhido por você</div>' : ''}</td>` : ''}
       <td>${celulaResp(i)}</td>
       <td><select class="form-select" style="min-width:140px" onchange="salvarFila('${esc(i.so_nro)}','situacao',this.value,this)">${_fila.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
         ${i.atualizado_por ? `<div class="text-sm text-muted">${esc(i.atualizado_por)} · ${fmtDH(i.atualizado_em)}</div>` : ''}</td>
@@ -1734,7 +1737,7 @@ async function carregarDashboard() {
             <button class="btn" onclick="navegarPara('sync')">Ver sincronização</button></div>
             <div class="panel-body">${barras(g.por_status.map((r, i) => ({ ...r, cor: tipoCor[i % 5] })), g.ativas)}</div></div>
           <div class="panel"><div class="panel-head"><div><div class="panel-title">Tarefas por setor</div><div class="panel-sub">Clique para abrir a fila do setor</div></div></div>
-            <div class="panel-body">${g.por_setor.map(r => `<div class="bar-row" style="cursor:pointer" onclick="navegarPara('fila','${r.setor}')"><div>${esc({balcao:'Balcão',inhome:'In-Home',troca:'Trocas',dtv:'DTV',mx:'MX',estoque:'Estoque (pedidos de peça)',dtv_inhome:'DTV In-Home',outros:'Outros (revisar)'}[r.setor] || r.setor)}</div>
+            <div class="panel-body">${g.por_setor.map(r => `<div class="bar-row" style="cursor:pointer" onclick="navegarPara('fila','${r.setor}')"><div>${esc({balcao:'Balcão',inhome:'In-Home',troca:'Trocas',dtv:'DTV',mx:'MX',estoque:'Estoque (pedidos de peça)',dtv_inhome:'DTV In-Home',pecas_chegada:'Peças aguardando chegada',outros:'Outros (revisar)'}[r.setor] || r.setor)}</div>
               <div class="bar-track"><div class="bar-fill ${r.atrasadas ? 'red' : 'blue'}" data-w="${g.ativas ? Math.round(r.qtd / g.ativas * 100) : 0}"></div></div><div class="bar-num">${r.qtd}${r.atrasadas ? ` <span class="text-sm" style="color:var(--red)">(${r.atrasadas} atras.)</span>` : ''}</div></div>`).join('')}</div></div>
         </div>` + (g.mais_atrasadas.length ? `<div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">OS do GSPN mais atrasadas</div><div class="panel-sub">Data de atendimento já passou e a OS segue pendente</div></div></div>
           <div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Status</th><th>Atendimento</th></tr></thead><tbody>${g.mais_atrasadas.map(o => `<tr><td>${esc(o.so_nro)}</td><td>${esc(o.cliente || '—')}</td><td>${esc(o.modelo || '—')}</td><td>${esc(o.status || '—')}</td><td>${esc(o.app_data || '—')}</td></tr>`).join('')}</tbody></table></div></div>` : '');

@@ -17,7 +17,7 @@ BRT = timezone(timedelta(hours=-3))
 SETORES = {"balcao": "Balcão", "inhome": "In-Home", "troca": "Trocas (Return Handling)",
            "dtv": "DTV — TV, Monitor, Soundbar, Projetor", "mx": "MX — Celular, Relógio, Tablet, Notebook",
            "estoque": "Estoque — peças e pedidos", "dtv_inhome": "DTV In-Home — acompanhamento",
-           "outros": "Outros (revisar)"}
+           "pecas_chegada": "Peças aguardando chegada", "outros": "Outros (revisar)"}
 # Setor automático: 1) escolha manual do gerente; 2) regra DTV/MX/In-Home/Estoque calculada no ingest (area_auto);
 # 3) tipo de serviço do GSPN (regra antiga).
 SETOR_SQL = ("COALESCE((SELECT x.setor_manual FROM gspn_trabalho x WHERE x.so_nro = o.so_nro AND x.setor_manual IS NOT NULL), "
@@ -42,6 +42,8 @@ def _classificar(r):
     cat = _categoria(r["modelo"])
     tipo = (r["tipo_servico"] or "")
     txt = f'{r["status"] or ""} {r["motivo"] or ""}'.lower()
+    if "peça disponível no armazém" in txt:   # pedido já feito: ninguém recebe tarefa, só fica visível como "aguardando chegada"
+        return cat, "pecas_chegada", "Peça já pedida (GSPN: Peça Disponível no Armazém) — aguardando chegada", None
     pede_peca = "peça indisponível (asc)" in txt or "aguardando pedido da peça" in txt
     if tipo == "Return Handling":
         return cat, None, "Troca (Return Handling)" + ("" if cat else f" · categoria: {CONFERIR}"), None
@@ -86,6 +88,9 @@ def _reclassificar(db):
         db.execute("UPDATE gspn_os SET categoria=?, area_auto=?, area_motivo=?, dtv_inhome=? WHERE so_nro=?",
                    (cat, area, mot or None, grp, d["so_nro"]))
         n += 1
+    # peça já pedida: ninguém é responsável (só informação de "aguardando chegada")
+    db.execute("""UPDATE gspn_trabalho SET responsavel_id=NULL WHERE setor_manual IS NULL AND responsavel_id IS NOT NULL AND so_nro IN
+                  (SELECT so_nro FROM gspn_os WHERE area_auto='pecas_chegada')""")
     return n
 
 SITUACOES = ["A fazer", "Em andamento", "Aguardando peça", "Aguardando cliente", "Feito (conferir no GSPN)"]
@@ -589,13 +594,15 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         if perfil == "admin":
             return list(SETORES)
         return {"balcao": ["balcao", "troca"], "inhome": ["inhome", "dtv_inhome"], "dtv": ["dtv", "dtv_inhome"], "mx": ["mx"],
-                "estoque": ["estoque"]}.get(perfil, [])
+                "estoque": ["estoque", "pecas_chegada"]}.get(perfil, [])
 
     PERFIS_DO_SETOR = {"balcao": ["balcao"], "troca": ["balcao"], "inhome": ["inhome"], "dtv": ["dtv"], "mx": ["mx"],
-                       "estoque": ["estoque"], "dtv_inhome": ["inhome", "dtv"], "outros": ["admin"]}
+                       "estoque": ["estoque"], "pecas_chegada": [], "dtv_inhome": ["inhome", "dtv"], "outros": ["admin"]}
 
     def _elegiveis(db, setor, subcat=None):
         perfis = PERFIS_DO_SETOR.get(setor, ["admin"])
+        if not perfis:
+            return []
         marc = ",".join("?" * len(perfis))
         lista = rows_to_list(db.execute(
             f"SELECT u.id, u.nome, u.usuario, u.categorias FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE u.ativo=1 AND p.slug IN ({marc}) ORDER BY u.nome",
@@ -613,6 +620,8 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         setor = b.get("setor")
         if setor not in SETORES:
             return jsonify({"erro": "Setor inválido"}), 400
+        if setor == "pecas_chegada":
+            return jsonify({"erro": "Peças aguardando chegada não são atribuídas a ninguém"}), 400
         db = get_db()
         pessoas = _elegiveis(db, setor)
         if not pessoas:
