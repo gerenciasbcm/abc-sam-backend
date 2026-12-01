@@ -1852,32 +1852,46 @@ window.addEventListener('message', (ev) => {
 let _fila = null;
 let _filaSetor = '';
 // ── Balcão: OS do SSAM que ainda não existem no GSPN ───────────────────────────
-let _ssamb = null;
+let _ssamb = null, _ssambFaixa = '30', _ssambBusca = '';
+const _FAIXAS = [['30', 'Até 30 dias'], ['90', '31 a 90 dias'], ['91', 'Mais de 90 dias'], ['todas', 'Todas']];
+function _ssambDaFaixa(i, f) { const d = i.dias || 0; return f === 'todas' || (f === '30' && d <= 30) || (f === '90' && d > 30 && d <= 90) || (f === '91' && d > 90); }
+function ssambFaixa(f) { _ssambFaixa = f; renderSsamBalcao(); }
+function ssambBusca(v) { _ssambBusca = (v || '').toLowerCase(); renderSsamBalcao(true); }
 async function carregarSsamBalcao() {
   const box = document.getElementById('ssamb-box');
   box.innerHTML = skeleton(4);
-  try {
-    _ssamb = await api('GET', '/api/ssam/balcao');
-    const L = _ssamb.itens, u = _ssamb.ultima_leitura;
-    document.getElementById('ssamb-sub').textContent = u ? ('Última leitura do SSAM: ' + fmtDH(u.em)) : 'O SSAM ainda não foi lido pela rotina da manhã.';
-    const velhas = L.filter(i => (i.dias || 0) >= 3).length;
-    document.getElementById('ssamb-stats').innerHTML =
-      statCard('Aguardando entrada no GSPN', L.length, L.length ? 'amber' : 'green', 'os') +
-      statCard('Há 3 dias ou mais', velhas, velhas ? 'amber' : 'green', 'clock') +
-      statCard('Confirmadas no GSPN (recentes)', _ssamb.confirmadas_recentes.length, 'green', 'check');
-    if (!u) { box.innerHTML = vazio('clock', 'Ainda não há leitura do SSAM', 'Assim que a rotina enviar as OS abertas do SSAM, as que faltam no GSPN aparecem aqui.'); return; }
-    if (!L.length) { box.innerHTML = vazio('check', 'Nenhuma OS do SSAM está faltando no GSPN', 'Todas as OS abertas no SSAM já têm entrada no GSPN.', true); return; }
-    box.innerHTML = `<div style="overflow-x:auto;max-width:100%"><table class="fila-tab"><thead><tr><th>OS (SSAM)</th><th>Cliente</th><th>Modelo</th><th>Entrada</th><th>Situação</th><th>Observação</th></tr></thead><tbody>` +
-      L.map(i => `<tr class="os-row ${i.dias >= 3 ? 'atrasada' : ''}">
-        <td class="os-num c-os">${esc(i.numero)}<div class="text-sm text-muted">ASC Job para procurar no GSPN</div></td>
-        <td data-label="Cliente">${esc(i.cliente || '—')}</td>
-        <td data-label="Modelo">${esc(i.modelo || '—')}</td>
-        <td data-label="Entrada">${i.entrada ? fmtData(i.entrada) : '—'}${i.dias != null ? `<div class="text-sm ${i.dias >= 3 ? 'alerta-critico' : 'text-muted'}">${i.dias} dia(s) sem entrada</div>` : ''}</td>
-        <td data-label="Situação"><select class="form-select" onchange="salvarSsamB('${esc(i.numero)}','situacao',this.value,this)">${_ssamb.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
-          ${i.atualizado_em ? `<div class="text-sm text-muted">${fmtDH(i.atualizado_em)}</div>` : ''}</td>
-        <td data-label="Observação"><input type="text" class="form-input" maxlength="500" value="${esc(i.obs || '')}" placeholder="Anotação interna" onchange="salvarSsamB('${esc(i.numero)}','obs',this.value,this)"></td></tr>`).join('') +
-      '</tbody></table></div>';
-  } catch (e) { box.innerHTML = '<div class="text-muted">Não foi possível carregar: ' + esc(e.message) + '</div>'; }
+  try { _ssamb = await api('GET', '/api/ssam/balcao'); renderSsamBalcao(); }
+  catch (e) { box.innerHTML = '<div class="text-muted">Não foi possível carregar: ' + esc(e.message) + '</div>'; }
+}
+function renderSsamBalcao(soTabela) {
+  const box = document.getElementById('ssamb-box'), L = _ssamb.itens, u = _ssamb.ultima_leitura;
+  document.getElementById('ssamb-sub').textContent = u ? ('Última leitura do SSAM: ' + fmtDH(u.em)) : 'O SSAM ainda não foi lido pela rotina da manhã.';
+  const velhas = L.filter(i => (i.dias || 0) >= 3).length;
+  document.getElementById('ssamb-stats').innerHTML =
+    statCard('Aguardando entrada no GSPN', L.length, L.length ? 'amber' : 'green', 'os') +
+    statCard('Há 3 dias ou mais', velhas, velhas ? 'amber' : 'green', 'clock') +
+    statCard('Confirmadas no GSPN (recentes)', _ssamb.confirmadas_recentes.length, 'green', 'check');
+  if (!u) { box.innerHTML = vazio('clock', 'Ainda não há leitura do SSAM', 'Assim que a rotina enviar as OS abertas do SSAM, as que faltam no GSPN aparecem aqui.'); return; }
+  if (!L.length) { box.innerHTML = vazio('check', 'Nenhuma OS do SSAM está faltando no GSPN', 'Todas as OS abertas no SSAM já têm entrada no GSPN.', true); return; }
+  const q = _ssambBusca, LIM = 150;
+  const filtrada = L.filter(i => _ssambDaFaixa(i, _ssambFaixa) && (!q || [i.numero, i.cliente, i.modelo].some(x => (x || '').toLowerCase().includes(q))))
+    .sort((a, b) => (a.dias || 0) - (b.dias || 0));
+  const mostra = filtrada.slice(0, LIM);
+  const chips = _FAIXAS.map(([k, t]) => `<button class="orc-chip ${_ssambFaixa === k ? 'on' : ''}" onclick="ssambFaixa('${k}')">${t} (${L.filter(i => _ssambDaFaixa(i, k)).length})</button>`).join('');
+  const tabela = mostra.length ? `<div style="overflow-x:auto;max-width:100%"><table class="fila-tab"><thead><tr><th>OS (SSAM)</th><th>Cliente</th><th>Modelo</th><th>Entrada</th><th>Situação</th><th>Observação</th></tr></thead><tbody>` +
+    mostra.map(i => `<tr class="os-row ${i.dias >= 3 ? 'atrasada' : ''}">
+      <td class="os-num c-os">${esc(i.numero)}<div class="text-sm text-muted">ASC Job para procurar no GSPN</div></td>
+      <td data-label="Cliente">${esc(i.cliente || '—')}</td>
+      <td data-label="Modelo">${esc(i.modelo || '—')}</td>
+      <td data-label="Entrada">${i.entrada ? fmtData(i.entrada) : '—'}${i.dias != null ? `<div class="text-sm ${i.dias >= 3 ? 'alerta-critico' : 'text-muted'}">${i.dias} dia(s) sem entrada</div>` : ''}</td>
+      <td data-label="Situação"><select class="form-select" onchange="salvarSsamB('${esc(i.numero)}','situacao',this.value,this)">${_ssamb.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+        ${i.atualizado_em ? `<div class="text-sm text-muted">${fmtDH(i.atualizado_em)}</div>` : ''}</td>
+      <td data-label="Observação"><input type="text" class="form-input" maxlength="500" value="${esc(i.obs || '')}" placeholder="Anotação interna" onchange="salvarSsamB('${esc(i.numero)}','obs',this.value,this)"></td></tr>`).join('') +
+    '</tbody></table></div>' : '<div class="text-muted" style="padding:16px">Nenhuma OS nesta faixa.</div>';
+  const aviso = filtrada.length > LIM ? `<div class="text-sm text-muted" style="margin:10px 0">Mostrando as ${LIM} mais recentes de ${filtrada.length}. Use a busca para achar uma OS específica.</div>` : '';
+  if (soTabela) { document.getElementById('ssamb-lista').innerHTML = aviso + tabela; return; }
+  box.innerHTML = `<div class="orc-chips">${chips}</div><input type="text" class="table-search" style="margin-bottom:12px;max-width:380px" placeholder="Buscar OS, cliente ou modelo..." value="${esc(_ssambBusca)}" oninput="ssambBusca(this.value)"><div id="ssamb-lista">${aviso}${tabela}</div>` +
+    `<div class="text-sm text-muted" style="margin-top:10px">As OS com mais de 30 dias que o GSPN não mostra podem ser antigas, já resolvidas ou fora do período lido pelo GSPN. Confira antes de abrir entrada.</div>`;
 }
 async function salvarSsamB(numero, campo, valor, el) {
   try { await api('PATCH', '/api/ssam/balcao/' + encodeURIComponent(numero), { [campo]: valor }); toast('Salvo'); }
