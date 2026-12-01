@@ -1853,8 +1853,8 @@ window.addEventListener('message', (ev) => {
 let _fila = null;
 let _filaSetor = '';
 // ── Balcão: OS do SSAM que ainda não existem no GSPN ───────────────────────────
-let _ssamb = null, _ssambFaixa = '30', _ssambBusca = '', _ssambAlvo = 'ssamb-box';
-const _FAIXAS = [['30', 'Até 30 dias'], ['90', '31 a 90 dias'], ['91', 'Mais de 90 dias'], ['todas', 'Todas']];
+let _ssamb = null, _ssambFaixa = 'todas', _ssambBusca = '', _ssambAlvo = 'ssamb-box';
+const _FAIXAS = [['todas', 'Até 30 dias']];
 function _ssambDaFaixa(i, f) { const d = i.dias || 0; return f === 'todas' || (f === '30' && d <= 30) || (f === '90' && d > 30 && d <= 90) || (f === '91' && d > 90); }
 function ssambFaixa(f) { _ssambFaixa = f; renderSsamBalcao(false, _ssambAlvo); }
 function ssambBusca(v) { _ssambBusca = (v || '').toLowerCase(); renderSsamBalcao(true, _ssambAlvo); }
@@ -1882,7 +1882,7 @@ function renderSsamBalcao(soTabela, alvo) {
   const chips = _FAIXAS.map(([k, t]) => `<button class="orc-chip ${_ssambFaixa === k ? 'on' : ''}" onclick="ssambFaixa('${k}')">${t} (${L.filter(i => _ssambDaFaixa(i, k)).length})</button>`).join('');
   const tabela = mostra.length ? `<div style="overflow-x:auto;max-width:100%"><table class="fila-tab"><thead><tr><th>OS (SSAM)</th><th>Cliente</th><th>Modelo</th><th>Entrada</th><th>Situação</th><th>Observação</th></tr></thead><tbody>` +
     mostra.map(i => `<tr class="os-row ${i.dias >= 3 ? 'atrasada' : ''}">
-      <td class="os-num c-os">${esc(i.numero)}<div class="text-sm text-muted">ASC Job para procurar no GSPN</div></td>
+      <td class="os-num c-os">${esc(i.numero)}<div class="text-sm text-muted">ASC Job para procurar no GSPN</div>${i.possivel_so ? `<div class="text-sm alerta-critico">Possível OS já no GSPN: SO ${esc(i.possivel_so)} (mesmo cliente e modelo) — confira antes</div>` : ''}</td>
       <td data-label="Cliente">${esc(i.cliente || '—')}</td>
       <td data-label="Modelo">${esc(i.modelo || '—')}</td>
       <td data-label="Entrada">${i.entrada ? fmtData(i.entrada) : '—'}${i.dias != null ? `<div class="text-sm ${i.dias >= 3 ? 'alerta-critico' : 'text-muted'}">${i.dias} dia(s) sem entrada</div>` : ''}</td>
@@ -1892,9 +1892,9 @@ function renderSsamBalcao(soTabela, alvo) {
     '</tbody></table></div>' : '<div class="text-muted" style="padding:16px">Nenhuma OS nesta faixa.</div>';
   const aviso = filtrada.length > LIM ? `<div class="text-sm text-muted" style="margin:10px 0">Mostrando as ${LIM} mais recentes de ${filtrada.length}. Use a busca para achar uma OS específica.</div>` : '';
   if (soTabela) { document.getElementById(_ssambAlvo + '-lista').innerHTML = aviso + tabela; return; }
-  const cab = principal ? '' : `<div style="font-weight:600;margin-bottom:4px">OS abertas no SSAM que ainda não estão no GSPN — dar a entrada</div><div class="text-sm text-muted" style="margin-bottom:10px">${L.filter(i => _ssambDaFaixa(i, '30')).length} com até 30 dias · ${L.length} no total · lido do SSAM em ${u ? fmtDH(u.em) : '—'}</div>`;
+  const cab = principal ? '' : `<div style="font-weight:600;margin-bottom:4px">OS abertas no SSAM que ainda não estão no GSPN — dar a entrada</div><div class="text-sm text-muted" style="margin-bottom:10px">${L.length} OS com até 30 dias para dar entrada · lido do SSAM em ${u ? fmtDH(u.em) : '—'}</div>`;
   box.innerHTML = cab + `<div class="orc-chips">${chips}</div><input type="text" class="table-search" style="margin-bottom:12px;max-width:380px" placeholder="Buscar OS, cliente ou modelo..." value="${esc(_ssambBusca)}" oninput="ssambBusca(this.value)"><div id="${_ssambAlvo}-lista">${aviso}${tabela}</div>` +
-    `<div class="text-sm text-muted" style="margin-top:10px">As OS com mais de 30 dias que o GSPN não mostra podem ser antigas, já resolvidas ou fora do período lido pelo GSPN. Confira antes de abrir entrada.</div>`;
+    `<div class="text-sm text-muted" style="margin-top:10px">Só aparecem as OS com até 30 dias; as mais antigas foram ocultadas por serem provavelmente resolvidas.</div>`;
 }
 async function salvarSsamB(numero, campo, valor, el) {
   try { await api('PATCH', '/api/ssam/balcao/' + encodeURIComponent(numero), { [campo]: valor }); toast('Salvo'); }

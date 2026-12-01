@@ -597,11 +597,30 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             except ValueError:
                 d["dias"] = None
             itens.append(d)
+        total_aberto = len(itens)
+        # Só as OS com até 30 dias: as mais antigas provavelmente já foram resolvidas e não precisam de entrada
+        itens = [d for d in itens if d["dias"] is not None and d["dias"] <= 30]
+        # Dica: mesmo cliente + mesmo modelo no GSPN (pode ser a mesma OS com outro/nenhum ASC Job)
+        def _nm(v):
+            return re.sub(r"\s+", " ", re.sub(r"[^A-Z0-9 ]", " ", str(v or "").upper())).strip()
+        def _md(v):
+            return re.sub(r"[^A-Z0-9]", "", str(v or "").upper())[:8]
+        idx = {}
+        for r in db.execute("SELECT so_nro, cliente, modelo FROM gspn_os WHERE ativa=1").fetchall():
+            idx.setdefault(_nm(r["cliente"]), []).append((r["so_nro"], _md(r["modelo"])))
+        for d in itens:
+            d["possivel_so"] = None
+            c = _nm(d.get("cliente"))
+            if c and c in idx:
+                for so, m in idx[c]:
+                    if m and m == _md(d.get("modelo")):
+                        d["possivel_so"] = so
+                        break
         feitas = rows_to_list(db.execute("""SELECT numero, cliente, modelo, so_gspn, no_gspn_em FROM ssam_os
                                             WHERE situacao=? ORDER BY no_gspn_em DESC LIMIT 20""", (SSAM_NO_GSPN,)).fetchall())
         ult = db.execute("SELECT * FROM ssam_leituras ORDER BY id DESC LIMIT 1").fetchone()
         return jsonify({"itens": itens, "confirmadas_recentes": feitas, "situacoes": SSAM_SITUACOES,
-                        "ultima_leitura": dict(ult) if ult else None})
+                        "ultima_leitura": dict(ult) if ult else None, "total_aberto": total_aberto})
 
     @app.route("/api/ssam/balcao/<path:numero>", methods=["PATCH"])
     @requer_auth("admin", "balcao")
