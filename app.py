@@ -15,6 +15,7 @@ from flask import Flask, request, jsonify, g, send_from_directory
 
 import jwt as pyjwt
 import sync_gspn
+import fechamento
 
 # ─── Config ───────────────────────────────────────────────────────────────────
 SECRET_KEY = os.environ.get("JWT_SECRET", "abc-sam-secret-2026-change-in-prod")
@@ -196,6 +197,7 @@ def init_db():
         sync_gspn._reclassificar(db)
     except Exception as _e:
         print("reclassificar:", _e)
+    fechamento.init_tabelas(db)
     if "categorias" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)").fetchall()}:
         db.execute("ALTER TABLE usuarios ADD COLUMN categorias TEXT")
     if "setor_manual" not in {r[1] for r in db.execute("PRAGMA table_info(gspn_trabalho)").fetchall()}:
@@ -1049,6 +1051,7 @@ def dashboard():
     })
 
 sync_gspn.registrar(app, get_db, requer_auth, rows_to_list)
+fechamento.registrar(app, get_db, requer_auth, rows_to_list)
 
 # ─── Health check ─────────────────────────────────────────────────────────────
 @app.route("/api/health", methods=["GET"])

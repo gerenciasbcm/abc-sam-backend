@@ -773,6 +773,7 @@ html.embed .stat-value.blue { color:#2954E5; }
         <span class="nav-icon">◆</span>Para Decidir
         <span id="decidir-badge" style="margin-left:auto;background:rgba(255,170,0,0.15);color:var(--amber);font-size:10px;font-weight:700;padding:1px 6px;border-radius:2px;"></span>
       </div>
+      <div class="nav-item" data-page="gerenciar"><span class="nav-icon">✎</span>Gerenciar (banco)</div>
       <div class="nav-section" style="margin-top:6px">Custos</div>
       <div class="nav-item" data-page="pecas"><span class="nav-icon">◇</span>Custos por Semana</div>
       <div class="nav-item" data-page="cortesias"><span class="nav-icon">○</span>Cortesias</div>
@@ -897,6 +898,23 @@ html.embed .stat-value.blue { color:#2954E5; }
     </div>
 
     <!-- CORTESIAS -->
+
+    <div class="page" id="page-gerenciar">
+      <div class="page-header">
+        <div><div class="page-title">Gerenciar fechamento</div><div class="page-sub">O banco do ABC SAM é a fonte oficial. Tudo que mudar aqui fica no histórico (quem, quando e o que).</div></div>
+        <select class="select-styled" id="ger-mes"></select>
+      </div>
+      <div id="ger-aviso"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px" id="ger-abas">
+        <button class="btn-login" style="width:auto;padding:8px 14px" data-aba="lanc">Lançamentos</button>
+        <button class="btn-login" style="width:auto;padding:8px 14px;background:var(--surface2);color:var(--text)" data-aba="itens">Despesas e outros</button>
+        <button class="btn-login" style="width:auto;padding:8px 14px;background:var(--surface2);color:var(--text)" data-aba="hist">Histórico</button>
+        <button class="btn-login" style="width:auto;padding:8px 14px;background:var(--surface2);color:var(--text)" data-aba="import">Importar planilha antiga</button>
+        <button class="btn-login" style="width:auto;padding:8px 14px;background:var(--surface2);color:var(--text)" data-aba="virada">Virada oficial</button>
+      </div>
+      <div id="ger-corpo"><div class="loading-state"><div class="spinner"></div>Carregando...</div></div>
+    </div>
+
     <div class="page" id="page-cortesias">
       <div class="page-header">
         <div><div class="page-title">Cortesias</div><div class="page-sub">Valores excluídos do custo operacional</div></div>
@@ -1029,6 +1047,7 @@ document.addEventListener('keydown', e => {
 const BACKEND = 'https://abcsam.pythonanywhere.com';
 const EMBED = new URLSearchParams(location.search).get('embed') === '1' && window.parent !== window;
 let currentUser = null;
+let API_TOKEN = null;
 
 if (!EMBED) { location.replace('operacional.html'); }
 
@@ -1052,6 +1071,7 @@ if (EMBED) {
       const r = await fetch(BACKEND + '/api/auth/me', { headers: { Authorization: 'Bearer ' + ev.data.token } });
       const me = await r.json();
       if (!r.ok || (me.perfil_slug || me.perfil) !== 'admin') throw new Error('sem acesso');
+      API_TOKEN = ev.data.token;
       enterApp({ name: me.nome || 'Admin' });
     } catch (e) {
       document.body.innerHTML = '<p style="padding:24px;font-family:sans-serif;color:#aaa">Sem permissão para ver o fechamento.</p>';
@@ -1067,6 +1087,7 @@ if (EMBED) {
 
 // ===================== NAV =====================
 const PAGE_TITLES = {
+  gerenciar: 'Gerenciar fechamento',
   dashboard: 'Dashboard', resumo: 'Resumo Geral',
   novembro: 'Novembro 2026', outubro: 'Outubro 2026',
   decidir: 'Para Decidir', pecas: 'Custos por Semana', cortesias: 'Cortesias',
@@ -1146,21 +1167,42 @@ function getWeek(dateStr) {
 let novData = [], outData = [];
 let novLoaded = false, outLoaded = false;
 
-async function loadNov() {
-  if (novLoaded) return novData;
-  const rows = await fetchSheet('CUSTO OPERACIONAL NOVEMBRO!A7:U271');
-  novData = rows.slice(1).filter(r => r[0] && r[0].match(/\d{2}\/\d{2}\/\d{4}/));
-  novLoaded = true;
-  return novData;
+// Fonte oficial: banco do ABC SAM (planilha antiga só é lida na importação, somente leitura).
+async function apiF(path, opts) {
+  opts = opts || {};
+  const res = await fetch(BACKEND + path, {
+    method: opts.method || 'GET',
+    headers: { 'Authorization': 'Bearer ' + API_TOKEN, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(j.erro || ('HTTP ' + res.status)); e.status = res.status; e.data = j; throw e; }
+  return j;
 }
 
-async function loadOut() {
-  if (outLoaded) return outData;
-  const rows = await fetchSheet('CUSTO OPERACIONAL OUTUBRO!A8:U345');
-  outData = rows.slice(1).filter(r => r[0] && r[0].match(/\d{2}\/\d{2}\/\d{4}/));
-  outLoaded = true;
-  return outData;
+const MESES_CACHE = {};
+function invalidarMes(mes) { if (mes) delete MESES_CACHE[mes]; else Object.keys(MESES_CACHE).forEach(k => delete MESES_CACHE[k]); novLoaded = outLoaded = false; delete MESES_CACHE.__lista; delete MESES_CACHE.__geral; }
+async function carregarMes(mes) { if (!MESES_CACHE[mes]) MESES_CACHE[mes] = await apiF('/api/fechamento/mes/' + mes); return MESES_CACHE[mes]; }
+async function listaMeses() { if (!MESES_CACHE.__lista) MESES_CACHE.__lista = await apiF('/api/fechamento/meses'); return MESES_CACHE.__lista; }
+function dataBR(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : (iso || ''); }
+function brl(v) { return v === null || v === undefined || v === '' ? '' : fmtBRLPlain(Number(v)); }
+function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+// Converte lançamento do banco para o formato de colunas A–U que as telas já usam.
+function lancParaLinha(l) {
+  const m = v => (v === null || v === undefined || (v === 0 && false)) ? '' : fmtBRLPlain(Number(v));
+  const z = v => (v ? fmtBRLPlain(Number(v)) : '');
+  return [dataBR(l.data), l.numero || '', l.tipo || '', l.cliente || '', l.situacao || '', l.pecas || '',
+    fmtBRLPlain(Number(l.custo_pecas || 0)), z(l.cartao), z(l.dinheiro), z(l.pix), z(l.pix_maquina),
+    fmtBRLPlain(Number(l.total_recebido || 0)), m(l.lucro_os), l.so_gspn || '', l.status_gspn || '', l.garantia_gspn || '',
+    l.conferencia_gspn || '', l.fonte_custo || '—', z(l.cortesia), l.motivo_cortesia || '', l.obs_pagamento || ''];
 }
+async function loadMesLinhas(mes) {
+  const d = await carregarMes(mes);
+  return d.lancamentos.filter(l => l.secao === 'entra').map(lancParaLinha);
+}
+async function loadNov() { if (novLoaded) return novData; novData = await loadMesLinhas('2026-11'); novLoaded = true; return novData; }
+async function loadOut() { if (outLoaded) return outData; outData = await loadMesLinhas('2026-10'); outLoaded = true; return outData; }
 
 // ===================== TABLE ENGINE =====================
 const PAGE_SIZE = 50;
@@ -1276,13 +1318,11 @@ async function navigateTo(page) {
     if (page === 'resumo')    await renderResumo();
     if (page === 'decidir')   await renderDecidir();
     if (page === 'pecas')     await renderPecas();
-    if (page === 'cortesias') await renderCortesias('NOVEMBRO');
+    if (page === 'cortesias') await renderCortesias(document.getElementById('cort-mes').value);
+    if (page === 'gerenciar') await renderGerenciar();
   } catch(err) {
     loaded[page] = false; // permite tentar novamente
-    const isPrivate = err.message && (err.message.includes('403') || err.message.includes('401'));
-    const msg = isPrivate
-      ? `A planilha não está compartilhada publicamente.<br><small style="font-size:11px;color:var(--text3)">Acesse a planilha → Compartilhar → "Qualquer pessoa com o link" → Leitor. Depois recarregue a página.</small>`
-      : `Erro ao carregar dados.<br><small style="font-size:11px;color:var(--text3)">${err.message}</small>`;
+    const msg = `Erro ao carregar dados.<br><small style="font-size:11px;color:var(--text3)">${err.message}</small>`;
     const container = document.getElementById(`${page}-table-container`)
                    || document.getElementById(`${page}-container`);
     if (container) container.innerHTML = `<div class="loading-state" style="color:var(--red)">${msg}</div>`;
@@ -1352,47 +1392,22 @@ document.getElementById('stats-grid').addEventListener('click', (e) => {
 
 // Busca, na aba do mês (seção "4. DESPESAS DA LOJA"), a lista de categorias de
 // despesa e seus valores, para o detalhe expansível do card Despesas na dash.
-async function fetchDespesasDetalhe(monthKey) {
-  const sheetName = monthKey === 'OUTUBRO' ? 'CUSTO OPERACIONAL OUTUBRO' : 'CUSTO OPERACIONAL NOVEMBRO';
-  const rows = await fetchSheet(`${sheetName}!A1:G500`);
-  const startIdx = rows.findIndex(r => r[0] && r[0].toString().trim().startsWith('4. DESPESAS DA LOJA'));
-  if (startIdx < 0) return null;
-  const itens = [];
-  let total = null;
-  for (let i = startIdx + 2; i < rows.length; i++) { // +2 pula o cabeçalho "Categoria"/"Valor"
-    const r = rows[i];
-    if (!r || !r[0]) break;
-    const label = r[0].toString().trim();
-    const valorTxt = (r[6] || '—').toString();
-    if (/^total/i.test(label)) { total = valorTxt; break; }
-    itens.push({ categoria: label, valorTxt });
-  }
-  return { itens, total };
+async function fetchDespesasDetalhe(mes) {
+  const d = await carregarMes(mes);
+  const itens = d.itens.filter(i => i.bloco === 'despesa').map(i => ({ categoria: i.descricao, valorTxt: i.valor === null ? (i.valor_texto || 'A CONFERIR') : fmtBRLPlain(i.valor) }));
+  if (!itens.length) return null;
+  return { itens, total: fmtBRLPlain(d.resumo.despesas) };
 }
 
-const DASH_MONTH_LABELS = { NOVEMBRO: 'Novembro 2026', OUTUBRO: 'Outubro 2026' };
+let DASH_MONTH_LABELS = {};
 
 // Busca, na aba RESUMO GERAL, a linha do mês pedido e devolve as despesas reais
 // e o "Resultado (entradas - saídas)" = lucro líquido real do mês (já descontando
 // custo de peças e despesas da loja) — é a fórmula oficial, não uma estimativa.
-async function fetchResumoMesInfo(monthKey) {
-  const wanted = monthKey === 'OUTUBRO' ? 'outubro' : 'novembro';
-  const rows = await fetchSheet('RESUMO GERAL!A1:Q20');
-  const headerIdx = rows.findIndex(r => r[0] === 'Mês');
-  if (headerIdx < 0) return null;
-  const header = rows[headerIdx];
-  const colDespesas  = header.indexOf('Outras saídas (despesas, boletos, estornos)');
-  const colResultado = header.indexOf('Resultado (entradas - saídas)');
-  if (colDespesas < 0 || colResultado < 0) return null;
-  for (let i = headerIdx + 1; i < rows.length; i++) {
-    const r = rows[i];
-    if (!r[0]) continue;
-    if (/^total$/i.test(r[0].trim())) break;
-    if (r[0].toLowerCase().startsWith(wanted)) {
-      return { despesas: parseNum(r[colDespesas]), resultado: parseNum(r[colResultado]), rotulo: r[0] };
-    }
-  }
-  return null;
+async function fetchResumoMesInfo(mes) {
+  const d = await carregarMes(mes);
+  const r = d.resumo;
+  return { despesas: r.despesas + r.taxas_cartao, resultado: r.lucro_liquido, rotulo: (d.info && d.info.rotulo) || mes };
 }
 
 function renderLucroReal(resumo) {
@@ -1413,14 +1428,14 @@ function renderLucroReal(resumo) {
 
 async function loadDashboard(month) {
   const subEl = document.getElementById('dash-sub');
-  const label = DASH_MONTH_LABELS[month] || DASH_MONTH_LABELS.NOVEMBRO;
-  subEl.textContent = 'Carregando dados da planilha...';
+  const label = DASH_MONTH_LABELS[month] || month;
+  subEl.textContent = 'Carregando dados do banco...';
   document.getElementById('stats-grid').querySelectorAll('.stat-value').forEach(el => el.innerHTML = '<div class="spinner"></div>');
   const lrpVal = document.querySelector('#dash-lucro-real .lrp-value');
   if (lrpVal) lrpVal.innerHTML = '<div class="spinner"></div>';
   try {
     const [data, resumo, despesasDetalhe] = await Promise.all([
-      month === 'OUTUBRO' ? loadOut() : loadNov(),
+      loadMesLinhas(month),
       fetchResumoMesInfo(month).catch(() => null),
       fetchDespesasDetalhe(month).catch(() => null),
     ]);
@@ -1429,10 +1444,7 @@ async function loadDashboard(month) {
     storeAndBuildTable(data,'dash-table-container',null,'dash-search','dash-count',osColumns);
     subEl.textContent = `${label} · ${data.length} registros`;
   } catch(err) {
-    const isPrivate = err.message && (err.message.includes('403') || err.message.includes('401'));
-    const msg = isPrivate
-      ? `A planilha não está compartilhada publicamente.<br><small style="font-size:11px;color:var(--text3)">Acesse a planilha → Compartilhar → "Qualquer pessoa com o link" → Leitor. Depois recarregue a página.</small>`
-      : `Erro ao carregar dados.<br><small style="font-size:11px;color:var(--text3)">${err.message}</small>`;
+    const msg = `Erro ao carregar dados.<br><small style="font-size:11px;color:var(--text3)">${err.message}</small>`;
     document.getElementById('dash-table-container').innerHTML = `<div class="loading-state" style="color:var(--red)">${msg}</div>`;
     document.getElementById('stats-grid').querySelectorAll('.stat-value').forEach(el => { if (el.querySelector('.spinner')) el.innerHTML = '<span style="color:var(--text3)">—</span>'; });
     if (lrpVal && lrpVal.querySelector('.spinner')) lrpVal.innerHTML = '<span style="color:var(--text3)">—</span>';
@@ -1505,39 +1517,16 @@ function buildTrendChart(labels, receita, custo, lucro) {
 
 async function renderResumo() {
   try {
-    const rows = await fetchSheet('RESUMO GERAL!A1:Z50');
-    let html = '<div class="info-card"><div class="info-card-title">Dados — Resumo Geral</div>';
-    rows.forEach(row => {
-      if (row.length >= 2 && row[0] && row[1]) {
-        html += `<div class="info-row"><span class="info-row-label">${row[0]}</span><span class="info-row-value">${row[1]}</span></div>`;
-      }
-    });
-    html += '</div>';
-
-    let chartHtml = '';
-    const headerIdx = rows.findIndex(r => r[0] === 'Mês');
-    if (headerIdx >= 0) {
-      const header = rows[headerIdx];
-      const colReceita = header.indexOf('Total entradas');
-      const colCusto = header.indexOf('Custo das peças');
-      const colLucro = header.indexOf('Resultado (entradas - saídas)');
-      if (colReceita >= 0 && colCusto >= 0 && colLucro >= 0) {
-        const labels = [], receita = [], custo = [], lucro = [];
-        for (let i = headerIdx + 1; i < rows.length; i++) {
-          const r = rows[i];
-          if (!r[0] || /^total$/i.test(r[0].trim())) break;
-          labels.push(r[0].replace(/\s*\(parcial.*\)/i, '').substring(0, 3));
-          receita.push(parseNum(r[colReceita]));
-          custo.push(parseNum(r[colCusto]));
-          lucro.push(parseNum(r[colLucro]));
-        }
-        if (labels.length) chartHtml = buildTrendChart(labels, receita, custo, lucro);
-      }
-    }
-
+    const g = await apiF('/api/fechamento/resumo-geral');
+    const L = g.linhas;
+    const chartHtml = L.length ? buildTrendChart(L.map(l => (l.rotulo || l.mes).substring(0, 3)), L.map(l => l.receita_total), L.map(l => l.custo_pecas), L.map(l => l.lucro_liquido)) : '';
+    let html = '<div class="info-card"><div class="info-card-title">Resumo geral — calculado do banco</div><div style="overflow-x:auto"><table class="data-table" style="min-width:760px"><thead><tr><th>Mês</th><th>Receita</th><th>Custo peças</th><th>Taxas cartão</th><th>Despesas</th><th>Lucro líquido</th><th>Parcelas dívida</th><th>A identificar</th></tr></thead><tbody>';
+    L.forEach(l => { html += `<tr><td>${esc(l.rotulo || l.mes)}</td><td>${fmtBRLPlain(l.receita_total)}</td><td>${fmtBRLPlain(l.custo_pecas)}</td><td>${fmtBRLPlain(l.taxas_cartao)}</td><td>${fmtBRLPlain(l.despesas)}</td><td>${fmtBRL(l.lucro_liquido)}</td><td>${fmtBRLPlain(l.parcelas_divida)}</td><td>${l.itens_a_identificar || ''}</td></tr>`; });
+    const t = g.total;
+    html += `<tr style="font-weight:700"><td>TOTAL</td><td>${fmtBRLPlain(t.receita_total)}</td><td>${fmtBRLPlain(t.custo_pecas)}</td><td>${fmtBRLPlain(t.taxas_cartao)}</td><td>${fmtBRLPlain(t.despesas)}</td><td>${fmtBRL(t.lucro_liquido)}</td><td>${fmtBRLPlain(t.parcelas_divida)}</td><td></td></tr></tbody></table></div></div>`;
     document.getElementById('resumo-container').innerHTML = chartHtml + html;
-  } catch(e) {
-    document.getElementById('resumo-container').innerHTML = '<div class="loading-state" style="color:var(--red)">Erro ao carregar.</div>';
+  } catch (e) {
+    document.getElementById('resumo-container').innerHTML = '<div class="loading-state" style="color:var(--red)">Erro ao carregar: ' + esc(e.message) + '</div>';
   }
 }
 
@@ -1563,8 +1552,8 @@ async function renderDecidir() {
 
 async function renderPecas() {
   const mes = document.getElementById('pecas-mes').value;
-  const abbr = mes === 'OUTUBRO' ? 'Out' : 'Nov';
-  const data = mes === 'OUTUBRO' ? await loadOut() : await loadNov();
+  const abbr = (DASH_MONTH_LABELS[mes] || mes).substring(0, 3);
+  const data = await loadMesLinhas(mes);
   const semanas = {1:[],2:[],3:[],4:[],5:[]};
   data.forEach(r => { const w=getWeek(r[0]); if(semanas[w]) semanas[w].push(r); });
 
@@ -1610,7 +1599,7 @@ async function renderPecas() {
 }
 
 async function renderCortesias(mes) {
-  const data  = mes==='NOVEMBRO' ? await loadNov() : await loadOut();
+  const data  = await loadMesLinhas(mes);
   const items = data.filter(r => parseNum(r[18])>0 || (r[19]&&r[19]!=='—'));
   const total = items.reduce((s,r)=>s+parseNum(r[18]),0);
 
@@ -1641,8 +1630,163 @@ document.getElementById('pecas-mes').onchange = async function() {
   await renderPecas();
 };
 
+// ===================== GERENCIAR (banco) =====================
+const ABAS_PLANILHA = ['ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO'].map(m => 'CUSTO OPERACIONAL ' + m);
+const BLOCOS_NOME = { despesa: 'Despesas da loja', taxa_cartao: 'Taxas de cartão', saida_nao_despesa: 'Saídas que não são despesa', mo_samsung: 'Mão de obra Samsung', samsung_sem_destino: 'Pagamentos à Samsung sem destino', pendencia: 'Pendências / para decidir' };
+let gerAba = 'lanc';
+
+function gerMsg(t, erro) { const el = document.getElementById('ger-aviso'); el.innerHTML = t ? `<div class="info-card" style="margin-bottom:12px;border-color:${erro ? 'var(--red)' : 'var(--green)'}">${t}</div>` : ''; }
+
+function abrirModal(titulo, camposHtml, onSalvar) {
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:999;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:20px';
+  ov.innerHTML = `<div class="info-card" style="max-width:640px;width:100%;margin:auto"><div class="info-card-title">${esc(titulo)}</div><div id="md-campos" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">${camposHtml}</div><div id="md-erro" style="color:var(--red);font-size:12px;margin-top:8px"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn-login" id="md-cancel" style="width:auto;padding:8px 14px;background:var(--surface2);color:var(--text)">Cancelar</button><button class="btn-login" id="md-ok" style="width:auto;padding:8px 18px">Salvar</button></div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('#md-cancel').onclick = () => ov.remove();
+  ov.querySelector('#md-ok').onclick = async () => {
+    const v = {}; ov.querySelectorAll('[data-k]').forEach(i => { v[i.dataset.k] = i.value; });
+    try { await onSalvar(v); ov.remove(); } catch (e) { ov.querySelector('#md-erro').textContent = e.message; }
+  };
+}
+function campo(k, label, val, tipo) { return `<label style="font-size:11px;color:var(--text2);display:flex;flex-direction:column;gap:4px">${label}<input data-k="${k}" value="${esc(val == null ? '' : val)}" ${tipo === 'wide' ? '' : ''} style="background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:8px;border-radius:4px;font-size:13px"></label>`; }
+
+async function renderGerenciar() {
+  const mes = document.getElementById('ger-mes').value;
+  document.getElementById('ger-mes').onchange = () => renderGerenciar();
+  document.querySelectorAll('#ger-abas button').forEach(b => {
+    b.onclick = () => { gerAba = b.dataset.aba; renderGerenciar(); };
+    const ativo = b.dataset.aba === gerAba;
+    b.style.background = ativo ? '' : 'var(--surface2)'; b.style.color = ativo ? '' : 'var(--text)';
+  });
+  const corpo = document.getElementById('ger-corpo');
+  try {
+    if (gerAba === 'lanc') await gerLanc(mes, corpo);
+    else if (gerAba === 'itens') await gerItens(mes, corpo);
+    else if (gerAba === 'hist') await gerHist(mes, corpo);
+    else if (gerAba === 'import') await gerImport(corpo);
+    else if (gerAba === 'virada') await gerVirada(corpo);
+  } catch (e) { corpo.innerHTML = '<div class="loading-state" style="color:var(--red)">Erro: ' + esc(e.message) + '</div>'; }
+}
+
+async function gerLanc(mes, corpo) {
+  invalidarMes(mes);
+  const d = await carregarMes(mes);
+  const inc = d.inconsistencias || [];
+  gerMsg(inc.length ? `<b>${inc.length} inconsistência(s)</b> para conferir:<br>` + inc.slice(0, 8).map(i => `• ${esc(i.tipo.replace(/_/g, ' '))} — OS ${esc(i.numero)}: ${esc(i.detalhe)}`).join('<br>') : '', true);
+  const linhas = d.lancamentos.map(l => `<tr><td>${dataBR(l.data)}</td><td>${esc(l.numero)}</td><td>${esc(l.tipo)}</td><td>${esc(l.cliente)}</td><td>${l.secao === 'fora' ? '<small>fora do fechamento</small> ' : ''}${esc(l.situacao)}</td><td>${fmtBRLPlain(l.custo_pecas || 0)}</td><td>${fmtBRLPlain(l.total_recebido || 0)}</td><td style="white-space:nowrap"><button data-ed="${l.id}" class="table-search" style="width:auto;cursor:pointer">Editar</button> <button data-del="${l.id}" class="table-search" style="width:auto;cursor:pointer">Excluir</button></td></tr>`).join('');
+  corpo.innerHTML = `<div class="table-wrap"><div class="table-header-bar"><div><span class="table-title">Lançamentos de ${esc(DASH_MONTH_LABELS[mes] || mes)}</span><span class="table-count"> — ${d.lancamentos.length}</span></div><button id="ger-novo" class="btn-login" style="width:auto;padding:8px 14px">+ Novo lançamento</button></div><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Data</th><th>OS/VD</th><th>Tipo</th><th>Cliente</th><th>Situação</th><th>Custo</th><th>Recebido</th><th></th></tr></thead><tbody>${linhas || '<tr><td colspan="8">Nenhum lançamento neste mês.</td></tr>'}</tbody></table></div></div>`;
+  const form = (l) => campo('data', 'Data (DD/MM/AAAA)', l ? dataBR(l.data) : '') + campo('numero', 'Nº OS / VD', l && l.numero) + campo('tipo', 'Tipo (Orçamento, Venda balcão…)', l && l.tipo) + campo('cliente', 'Cliente', l && l.cliente) + campo('situacao', 'Situação', l && l.situacao) + campo('pecas', 'Peças (códigos)', l && l.pecas) + campo('custo_pecas', 'Custo das peças', l && l.custo_pecas != null ? l.custo_pecas : '') + campo('cartao', 'Cartão', l && l.cartao || '') + campo('dinheiro', 'Dinheiro', l && l.dinheiro || '') + campo('pix', 'PIX', l && l.pix || '') + campo('pix_maquina', 'PIX máquina', l && l.pix_maquina || '') + campo('so_gspn', 'SO no GSPN', l && l.so_gspn) + campo('obs_pagamento', 'Observação', l && l.obs_pagamento) + campo('motivo', 'Motivo da alteração (vai p/ histórico)', '');
+  document.getElementById('ger-novo').onclick = () => abrirModal('Novo lançamento', form(null), async v => {
+    const body = { mes, secao: 'entra', ...v }; delete body.motivo;
+    await apiF('/api/fechamento/lancamentos', { method: 'POST', body }); invalidarMes(); renderGerenciar();
+  });
+  corpo.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => {
+    const l = d.lancamentos.find(x => x.id == b.dataset.ed);
+    abrirModal('Editar lançamento ' + l.numero, form(l), async v => {
+      await apiF('/api/fechamento/lancamentos/' + l.id, { method: 'PATCH', body: v }); invalidarMes(); renderGerenciar();
+    });
+  });
+  corpo.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    const l = d.lancamentos.find(x => x.id == b.dataset.del);
+    const motivo = prompt(`Excluir o lançamento ${l.numero} (${l.cliente})?\nEle sai do fechamento mas fica no histórico. Informe o motivo:`);
+    if (motivo === null) return;
+    try { await apiF('/api/fechamento/lancamentos/' + l.id, { method: 'DELETE', body: { motivo } }); invalidarMes(); renderGerenciar(); } catch (e) { gerMsg(esc(e.message), true); }
+  });
+}
+
+async function gerItens(mes, corpo) {
+  invalidarMes(mes);
+  const d = await carregarMes(mes);
+  let html = '';
+  Object.keys(BLOCOS_NOME).forEach(bl => {
+    const its = d.itens.filter(i => i.bloco === bl);
+    html += `<div class="table-wrap" style="margin-bottom:14px"><div class="table-header-bar"><div><span class="table-title">${BLOCOS_NOME[bl]}</span></div><button data-novo="${bl}" class="btn-login" style="width:auto;padding:6px 12px">+ Adicionar</button></div><div style="overflow-x:auto"><table class="data-table"><tbody>` +
+      (its.map(i => `<tr><td style="max-width:420px;white-space:normal">${esc(i.descricao)}${i.observacao ? `<br><small style="color:var(--text3)">${esc(i.observacao)}</small>` : ''}</td><td>${i.data ? dataBR(i.data) : ''}</td><td>${i.valor === null ? '<span style="color:var(--amber)">' + esc(i.valor_texto || 'A CONFERIR') + '</span>' : fmtBRL(i.valor)}</td><td>${esc(i.situacao || '')}</td><td style="white-space:nowrap"><button data-edi="${i.id}" class="table-search" style="width:auto;cursor:pointer">Editar</button> <button data-deli="${i.id}" class="table-search" style="width:auto;cursor:pointer">Excluir</button></td></tr>`).join('') || '<tr><td>—</td></tr>') + '</tbody></table></div></div>';
+  });
+  corpo.innerHTML = html;
+  gerMsg('');
+  const formI = i => campo('descricao', 'Descrição', i && i.descricao) + campo('data', 'Data (opcional)', i && i.data ? dataBR(i.data) : '') + campo('valor', 'Valor (vazio = a conferir)', i && i.valor != null ? i.valor : '') + campo('situacao', 'Situação (pago, estimado, a conferir)', i && i.situacao) + campo('observacao', 'Observação', i && i.observacao) + campo('motivo', 'Motivo (histórico)', '');
+  corpo.querySelectorAll('[data-novo]').forEach(b => b.onclick = () => abrirModal('Adicionar em ' + BLOCOS_NOME[b.dataset.novo], formI(null), async v => {
+    const body = { mes, bloco: b.dataset.novo, ...v, valor: v.valor === '' ? null : v.valor }; delete body.motivo;
+    await apiF('/api/fechamento/itens', { method: 'POST', body }); invalidarMes(); renderGerenciar();
+  }));
+  corpo.querySelectorAll('[data-edi]').forEach(b => b.onclick = () => {
+    const i = d.itens.find(x => x.id == b.dataset.edi);
+    abrirModal('Editar item', formI(i), async v => { await apiF('/api/fechamento/itens/' + i.id, { method: 'PATCH', body: { ...v, valor: v.valor === '' ? null : v.valor } }); invalidarMes(); renderGerenciar(); });
+  });
+  corpo.querySelectorAll('[data-deli]').forEach(b => b.onclick = async () => {
+    const motivo = prompt('Excluir este item? Ele fica no histórico. Informe o motivo:');
+    if (motivo === null) return;
+    await apiF('/api/fechamento/itens/' + b.dataset.deli, { method: 'DELETE', body: { motivo } }); invalidarMes(); renderGerenciar();
+  });
+}
+
+async function gerHist(mes, corpo) {
+  gerMsg('');
+  const h = (await apiF('/api/fechamento/historico?mes=' + mes + '&limite=300')).historico;
+  const resumoCampos = x => { try { const o = JSON.parse(x); return Object.entries(o).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join('; ').substring(0, 160); } catch (e) { return ''; } };
+  corpo.innerHTML = `<div class="table-wrap"><div class="table-header-bar"><span class="table-title">Histórico de alterações — ${esc(DASH_MONTH_LABELS[mes] || mes)}</span></div><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Quando</th><th>Quem</th><th>O quê</th><th>Antes</th><th>Depois</th><th>Motivo</th></tr></thead><tbody>` +
+    (h.map(r => `<tr><td>${esc(r.quando)}</td><td>${esc(r.usuario_nome)}</td><td>${esc(r.acao)} ${esc(r.entidade)} ${r.registro_id || ''}</td><td style="white-space:normal">${resumoCampos(r.antes)}</td><td style="white-space:normal">${resumoCampos(r.depois)}</td><td>${esc(r.detalhe || '')}</td></tr>`).join('') || '<tr><td colspan="6">Sem alterações registradas.</td></tr>') + '</tbody></table></div></div>';
+}
+
+async function gerImport(corpo) {
+  gerMsg('');
+  const lista = (await listaMeses()).meses;
+  const tem = {}; lista.forEach(m => { tem[m.mes] = m.resumo.qtd_os; });
+  corpo.innerHTML = `<div class="info-card"><div class="info-card-title">Importar da planilha antiga (somente leitura)</div><p style="font-size:13px;color:var(--text2);margin:6px 0 12px">Passo 1: <b>Conferir</b> compara o que será lido com a linha TOTAL da própria planilha. Passo 2: <b>Gravar</b> só libera se tudo bater. A planilha nunca é alterada. Ao regravar um mês, os registros anteriores ficam preservados no histórico.</p><div id="imp-lista">` +
+    ABAS_PLANILHA.map(a => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--border)"><span style="min-width:240px">${esc(a)}</span><button class="table-search" style="width:auto;cursor:pointer" data-conf="${esc(a)}">Conferir</button><button class="table-search" style="width:auto;cursor:pointer" data-grav="${esc(a)}">Gravar no banco</button><span id="imp-${esc(a).replace(/ /g, '_')}" style="font-size:12px;color:var(--text2)"></span></div>`).join('') + '</div></div><div id="imp-det"></div>';
+  const rodar = async (aba, modo) => {
+    const st = document.getElementById('imp-' + aba.replace(/ /g, '_'));
+    st.textContent = 'Lendo planilha…';
+    try {
+      delete cache[aba + '!A1:AZ2000']; // sempre dados novos
+      const values = await fetchSheet(aba + '!A1:AZ2000');
+      const body = { aba, values, modo };
+      let r;
+      try { r = await apiF('/api/fechamento/importar', { method: 'POST', body }); }
+      catch (e) {
+        if (e.status === 409 && modo === 'gravar' && confirm(e.message + '\n\nSubstituir? Os registros atuais ficam preservados no histórico.')) r = await apiF('/api/fechamento/importar', { method: 'POST', body: { ...body, substituir: true } });
+        else if (e.status === 422 && confirm(e.message + '\n\nGravar mesmo assim?')) r = await apiF('/api/fechamento/importar', { method: 'POST', body: { ...body, substituir: true, aceitar_divergencia: true } });
+        else throw e;
+      }
+      const bad = r.conferencia.filter(c => !c.ok);
+      st.innerHTML = `${r.lancamentos_lidos} lançamentos, ${r.itens_lidos} itens — ` + (r.conferencia_ok ? '<b style="color:var(--green)">totais conferem</b>' : `<b style="color:var(--red)">${bad.length} divergência(s)</b>`) + (modo === 'gravar' ? ` — <b>${r.gravados} gravados</b>` : '');
+      document.getElementById('imp-det').innerHTML = `<div class="info-card" style="margin-top:12px"><div class="info-card-title">${esc(aba)} — conferência</div><table class="data-table"><thead><tr><th>Parte</th><th>Campo</th><th>Planilha</th><th>Lido</th><th></th></tr></thead><tbody>` + r.conferencia.map(c => `<tr><td>${esc(c.secao)}</td><td>${esc(c.campo)}</td><td>${c.campo === 'quantidade' ? c.planilha : fmtBRLPlain(c.planilha)}</td><td>${c.campo === 'quantidade' ? c.lido : fmtBRLPlain(c.lido)}</td><td>${c.ok ? '✓' : '<b style="color:var(--red)">✗</b>'}</td></tr>`).join('') + '</tbody></table>' + (r.duplicados_na_planilha.length ? `<p style="color:var(--amber);font-size:12px">Repetidos na planilha (mesma OS e data): ${r.duplicados_na_planilha.map(x => esc(x.numero)).join(', ')}</p>` : '') + (r.pulados && r.pulados.length ? `<p style="color:var(--amber);font-size:12px">Não gravados: ${r.pulados.map(x => esc(x.numero + ' — ' + x.motivo)).join('; ')}</p>` : '') + '</div>';
+      if (modo === 'gravar') { invalidarMes(); await popularMeses(); }
+    } catch (e) { st.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; }
+  };
+  corpo.querySelectorAll('[data-conf]').forEach(b => b.onclick = () => rodar(b.dataset.conf, 'validar'));
+  corpo.querySelectorAll('[data-grav]').forEach(b => b.onclick = () => rodar(b.dataset.grav, 'gravar'));
+}
+
+async function gerVirada(corpo) {
+  gerMsg('');
+  const c = await apiF('/api/fechamento/config');
+  corpo.innerHTML = `<div class="info-card"><div class="info-card-title">Virada oficial para o banco</div><p style="font-size:13px;color:var(--text2);margin:6px 0 12px">A partir da data de corte, todo fechamento novo é registrado só no banco (pela rotina da manhã ou por “Gerenciar”). A planilha antiga fica como arquivo histórico, somente leitura.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">${campo('data_corte', 'Data oficial de corte (DD/MM/AAAA)', c.data_corte ? dataBR(c.data_corte) : '')}${campo('observacao_virada', 'Observação', c.observacao_virada || '')}</div><div style="margin-top:12px"><button id="vr-salvar" class="btn-login" style="width:auto;padding:8px 16px">Salvar</button> <span id="vr-ok" style="font-size:12px;color:var(--green)"></span></div></div>`;
+  document.getElementById('vr-salvar').onclick = async () => {
+    const v = {}; corpo.querySelectorAll('[data-k]').forEach(i => { v[i.dataset.k] = i.value; });
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v.data_corte); if (m) v.data_corte = `${m[3]}-${m[2]}-${m[1]}`;
+    v.planilha_somente_leitura = '1';
+    await apiF('/api/fechamento/config', { method: 'PUT', body: v });
+    document.getElementById('vr-ok').textContent = 'Salvo.';
+  };
+}
+
 // ===================== INIT =====================
+async function popularMeses() {
+  try {
+    const L = (await listaMeses()).meses.filter(m => m.resumo.qtd_os > 0 || m.resumo.despesas > 0);
+    DASH_MONTH_LABELS = {};
+    L.forEach(m => { DASH_MONTH_LABELS[m.mes] = m.rotulo || m.mes; });
+    ['dash-mes', 'pecas-mes', 'cort-mes', 'ger-mes'].forEach(id => {
+      const el = document.getElementById(id); if (!el) return;
+      el.innerHTML = L.map(m => `<option value="${m.mes}">${esc(m.rotulo || m.mes)}</option>`).join('');
+    });
+  } catch (e) { console.warn('meses', e); }
+}
+
 async function initApp() {
+  await popularMeses();
   await navigateTo('dashboard');
   // badge for Para Decidir
   const data = await loadNov();
