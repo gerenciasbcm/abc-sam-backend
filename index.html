@@ -1860,9 +1860,10 @@ async function gerImport(corpo) {
     try { const j = await sbRpc('fech_backup'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(j)], { type: 'application/json' })); a.download = 'backup-fechamento-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); st.textContent = 'pronto.'; } catch (e) { st.textContent = e.message; }
   };
   document.getElementById('imp-grav').onclick = async () => {
-    if (!dados) { document.getElementById('imp-det').innerHTML = '<span style="color:var(--red)">Escolha o arquivo primeiro.</span>'; return; }
-    if (!confirm('Importar os dados da planilha para o banco? (cada mês é conferido e substitui apenas ele mesmo)')) return;
-    const det = document.getElementById('imp-det'); det.innerHTML = '<div class="spinner"></div>';
+    const f0 = document.getElementById('imp-arq').files[0];
+    if (!dados && f0) { try { dados = JSON.parse(await f0.text()); } catch (err) { dados = null; } }
+    if (!dados) { document.getElementById('imp-det').innerHTML = '<b style="color:var(--red)">Primeiro clique em “Escolher arquivo” e selecione fechamento-importacao-supabase.json.</b>'; return; }
+    const det = document.getElementById('imp-det'); det.innerHTML = '<div class="spinner"></div><span style="color:var(--text2)"> Importando e conferindo mês a mês… não feche esta tela.</span>';
     const linhas = []; let tudo = true;
     try {
       for (const mes of dados.meses) {
