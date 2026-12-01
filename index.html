@@ -704,6 +704,8 @@ html.embed .badge-amber { background:#FFF4DC; color:#9A5B00; }
 html.embed .badge-blue  { background:#EAF0FF; color:#2243C9; }
 html.embed .stat-value.blue { color:#2954E5; }
 @media (max-width:900px) { html.embed .main { padding:20px 14px 40px; } }
+
+body.somente-leitura .nav-item[data-page="gerenciar"]{display:none}
 </style>
 </head>
 <body>
@@ -721,8 +723,8 @@ html.embed .stat-value.blue { color:#2954E5; }
     <div class="login-title">Acesso ao sistema</div>
     <div class="login-sub">Digite suas credenciais para continuar.</div>
     <div class="form-group">
-      <label class="form-label">Usuário</label>
-      <input type="text" id="input-user" class="form-input" placeholder="seu usuário"
+      <label class="form-label">E-mail</label>
+      <input type="email" id="input-user" class="form-input" placeholder="seu e-mail"
              autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
     </div>
     <div class="form-group">
@@ -731,7 +733,7 @@ html.embed .stat-value.blue { color:#2954E5; }
              autocomplete="current-password">
     </div>
     <button class="btn-login" id="btn-login">Entrar</button>
-    <div class="login-error" id="login-error">Usuário ou senha incorretos. Tente novamente.</div>
+    <div class="login-error" id="login-error">E-mail ou senha incorretos. Tente novamente.</div>
   </div>
 </div>
 
@@ -909,7 +911,7 @@ html.embed .stat-value.blue { color:#2954E5; }
         <button class="btn-login" style="width:auto;padding:8px 14px" data-aba="lanc">Lançamentos</button>
         <button class="btn-login" style="width:auto;padding:8px 14px;background:var(--surface2);color:var(--text)" data-aba="itens">Despesas e outros</button>
         <button class="btn-login" style="width:auto;padding:8px 14px;background:var(--surface2);color:var(--text)" data-aba="hist">Histórico</button>
-        <button class="btn-login" style="width:auto;padding:8px 14px;background:var(--surface2);color:var(--text)" data-aba="import">Importar planilha antiga</button>
+        <button class="btn-login" style="width:auto;padding:8px 14px;background:var(--surface2);color:var(--text)" data-aba="import">Importar / Backup</button>
         <button class="btn-login" style="width:auto;padding:8px 14px;background:var(--surface2);color:var(--text)" data-aba="virada">Virada oficial</button>
       </div>
       <div id="ger-corpo"><div class="loading-state"><div class="spinner"></div>Carregando...</div></div>
@@ -947,8 +949,6 @@ html.embed .stat-value.blue { color:#2954E5; }
 
 <script>
 // ===================== CONFIG =====================
-const API_KEY  = 'AIzaSyATiQe9d-tY24uovjJayTTUVbzvtXE4gtc';
-const SHEET_ID = '1oitgY0ktqJs32Uk0YIZDRFUxC1PWe1OHnfKLsry3Scg';
 
 
 // ===================== PWA MANIFEST =====================
@@ -1042,48 +1042,93 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeSidebar();
 });
 
-// ===================== LOGIN (único, feito no painel ABC SAM) =====================
-// Esta página só abre dentro do painel (iframe) e só para admin, validado no servidor.
-const BACKEND = 'https://abcsam.pythonanywhere.com';
+// ===================== BANCO OFICIAL: SUPABASE + LOGIN INDIVIDUAL =====================
+// Só chave pública (publishable). A segurança está no banco (RLS por perfil); a chave service_role nunca vai para o navegador.
+const SB_URL = 'https://davnzhbpotqsxlrvkwgh.supabase.co';
+const SB_KEY = 'sb_publishable_14bBtrhvpFBJdow_QYWT1Q_ILh6Dorl';
+const SESS_KEY = 'abcsam_fech_sb';
 const EMBED = new URLSearchParams(location.search).get('embed') === '1' && window.parent !== window;
 let currentUser = null;
-let API_TOKEN = null;
+let SB = null;     // sessão {access_token, refresh_token, expires_at, user}
+let PERFIL = null; // 'admin' | 'leitura'
 
-if (!EMBED) { location.replace('operacional.html'); }
+function sbSave(s) { SB = s; try { s ? localStorage.setItem(SESS_KEY, JSON.stringify(s)) : localStorage.removeItem(SESS_KEY); } catch (e) {} }
+function sbLoad() { try { SB = JSON.parse(localStorage.getItem(SESS_KEY) || 'null'); } catch (e) { SB = null; } }
+async function sbAuth(grant, body) {
+  const r = await fetch(SB_URL + '/auth/v1/token?grant_type=' + grant, { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(j.error_description || j.msg || 'Falha no login'); e.status = r.status; throw e; }
+  return { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.now() + (j.expires_in - 60) * 1000, user: j.user };
+}
+async function sbToken() {
+  if (!SB) throw new Error('Sessão expirada. Entre novamente.');
+  if (Date.now() >= SB.expires_at) {
+    try { sbSave(await sbAuth('refresh_token', { refresh_token: SB.refresh_token })); }
+    catch (e) { sbSave(null); mostrarLogin('Sessão expirada. Entre novamente.'); throw new Error('Sessão expirada. Entre novamente.'); }
+  }
+  return SB.access_token;
+}
+function traduzErro(m) {
+  m = String(m || '');
+  if (/duplicate key|ux_fech_lanc/i.test(m)) return 'já existe outro lançamento com esse nº e data';
+  if (/row-level security|permission denied/i.test(m)) return 'sem permissão para esta operação';
+  if (/apenas administrador/i.test(m)) return 'apenas o administrador pode fazer isto';
+  return m;
+}
+async function sb(path, o) {
+  o = o || {};
+  const t = await sbToken();
+  const r = await fetch(SB_URL + path, { method: o.method || 'GET', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json', ...(o.headers || {}) }, body: o.body !== undefined ? JSON.stringify(o.body) : undefined });
+  const txt = await r.text(); let j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) {}
+  if (!r.ok) { const e = new Error(traduzErro((j && (j.message || j.hint)) || txt || ('HTTP ' + r.status))); e.status = r.status; throw e; }
+  return j;
+}
+const sbRpc = (fn, args) => sb('/rest/v1/rpc/' + fn, { method: 'POST', body: args || {} });
 
+function mostrarLogin(msg) {
+  currentUser = null; PERFIL = null;
+  document.getElementById('app-screen').style.display = 'none';
+  document.getElementById('login-screen').style.display = '';
+  const er = document.getElementById('login-error');
+  if (msg) { er.textContent = msg; er.style.display = 'block'; } else er.style.display = 'none';
+}
+async function entrarComSessao() {
+  const p = await sb('/rest/v1/fech_perfis?select=nome,perfil,ativo&user_id=eq.' + SB.user.id);
+  if (!p || !p[0] || !p[0].ativo) { sbSave(null); throw new Error('Seu usuário não tem acesso ao fechamento. Peça liberação ao administrador.'); }
+  PERFIL = p[0].perfil;
+  enterApp({ name: p[0].nome || SB.user.email });
+}
 function enterApp(found) {
   currentUser = found;
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app-screen').style.display   = 'block';
   document.getElementById('user-display').textContent   = found.name;
   document.getElementById('user-avatar').textContent    = found.name[0].toUpperCase();
+  document.body.classList.toggle('somente-leitura', PERFIL !== 'admin');
   initApp();
   if (EMBED) window.parent.postMessage({ type: 'abc-entered' }, location.origin);
 }
-
+async function fazerLogin() {
+  const email = document.getElementById('input-user').value.trim(), senha = document.getElementById('input-pass').value;
+  const btn = document.getElementById('btn-login'); btn.disabled = true;
+  try { sbSave(await sbAuth('password', { email, password: senha })); document.getElementById('input-pass').value = ''; await entrarComSessao(); }
+  catch (e) { mostrarLogin(e.status === 400 ? 'E-mail ou senha incorretos. Tente novamente.' : e.message); }
+  finally { btn.disabled = false; }
+}
+function sair() { sbSave(null); for (const k of Object.keys(MESES_CACHE)) delete MESES_CACHE[k]; mostrarLogin(''); }
+document.getElementById('btn-login').addEventListener('click', fazerLogin);
+document.getElementById('input-pass').addEventListener('keydown', ev => { if (ev.key === 'Enter') fazerLogin(); });
+document.getElementById('btn-logout').addEventListener('click', sair);
 if (EMBED) {
-  document.getElementById('login-screen').style.display = 'none';
-  const bottom = document.querySelector('.sidebar-bottom');
-  if (bottom) bottom.style.display = 'none';
-  window.addEventListener('message', async (ev) => {
-    if (ev.origin !== location.origin || !ev.data || ev.data.type !== 'abc-token' || currentUser) return;
-    try {
-      const r = await fetch(BACKEND + '/api/auth/me', { headers: { Authorization: 'Bearer ' + ev.data.token } });
-      const me = await r.json();
-      if (!r.ok || (me.perfil_slug || me.perfil) !== 'admin') throw new Error('sem acesso');
-      API_TOKEN = ev.data.token;
-      enterApp({ name: me.nome || 'Admin' });
-    } catch (e) {
-      document.body.innerHTML = '<p style="padding:24px;font-family:sans-serif;color:#aaa">Sem permissão para ver o fechamento.</p>';
-    }
-  });
   window.addEventListener('message', (ev) => {
     if (ev.origin !== location.origin || !ev.data || ev.data.type !== 'abc-nav' || !currentUser) return;
     const alvo = document.querySelector('.nav-item[data-page="' + String(ev.data.page).replace(/[^a-z]/g, '') + '"]');
     if (alvo) alvo.click();
   });
-  window.parent.postMessage({ type: 'abc-ready' }, location.origin);
 }
+sbLoad();
+if (SB) entrarComSessao().catch(e => mostrarLogin(e.message)); else mostrarLogin('');
+if (EMBED) window.parent.postMessage({ type: 'abc-ready' }, location.origin);
 
 // ===================== NAV =====================
 const PAGE_TITLES = {
@@ -1108,18 +1153,7 @@ document.querySelectorAll('.nav-item').forEach(item => {
   });
 });
 
-// ===================== SHEETS API =====================
 let cache = {};
-
-async function fetchSheet(range) {
-  if (cache[range]) return cache[range];
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(range)}?key=${API_KEY}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
-  cache[range] = data.values || [];
-  return cache[range];
-}
 
 // ===================== HELPERS =====================
 function parseNum(s) {
@@ -1167,17 +1201,93 @@ function getWeek(dateStr) {
 let novData = [], outData = [];
 let novLoaded = false, outLoaded = false;
 
-// Fonte oficial: banco do ABC SAM (planilha antiga só é lida na importação, somente leitura).
+// Fonte oficial ÚNICA: Supabase (Postgres com RLS). Esta camada traduz as chamadas das telas para o banco.
+const MESES_ROT = ['', 'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const NUM_L = ['custo_pecas', 'cartao', 'dinheiro', 'pix', 'pix_maquina', 'total_recebido', 'lucro_os', 'cortesia'];
+const TXT_L = ['numero', 'tipo', 'cliente', 'situacao', 'pecas', 'so_gspn', 'status_gspn', 'garantia_gspn', 'conferencia_gspn', 'fonte_custo', 'motivo_cortesia', 'obs_pagamento'];
+function nBR(v) { if (v === null || v === undefined || v === '') return null; if (typeof v === 'number') return v; let t = String(v).replace(/[R$\s]/g, ''); if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); const n = Number(t); if (isNaN(n)) throw new Error('valor inválido: ' + v); return n; }
+function dISO(v) { if (!v) return null; const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(v).trim()); if (m) return `${m[3]}-${m[2]}-${m[1]}`; if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v; throw new Error('data inválida (use DD/MM/AAAA)'); }
+function montaLanc(d, novo) {
+  const o = {};
+  if ('data' in d) o.data = dISO(d.data);
+  TXT_L.forEach(k => { if (k in d) o[k] = (d[k] === '' || d[k] == null) ? null : String(d[k]); });
+  NUM_L.forEach(k => { if (k in d) o[k] = nBR(d[k]); });
+  ['custo_pecas', 'cartao', 'dinheiro', 'pix', 'pix_maquina'].forEach(k => { if (k in o && o[k] === null) o[k] = 0; });
+  if (novo) ['custo_pecas', 'cartao', 'dinheiro', 'pix', 'pix_maquina'].forEach(k => { if (!(k in o)) o[k] = 0; });
+  if (['custo_pecas', 'cartao', 'dinheiro', 'pix', 'pix_maquina'].some(k => k in d) && !('total_recebido' in d && d.total_recebido !== '' && d.total_recebido != null)) { o.total_recebido = null; if (!('lucro_os' in d && d.lucro_os !== '' && d.lucro_os != null)) o.lucro_os = null; }
+  if (d.motivo) o.motivo = d.motivo;
+  return o;
+}
+async function resumoDoMes(mes) { return sbRpc('fech_resumo', { p_mes: mes }); }
 async function apiF(path, opts) {
   opts = opts || {};
-  const res = await fetch(BACKEND + path, {
-    method: opts.method || 'GET',
-    headers: { 'Authorization': 'Bearer ' + API_TOKEN, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
-    body: opts.body ? JSON.stringify(opts.body) : undefined
-  });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(j.erro || ('HTTP ' + res.status)); e.status = res.status; e.data = j; throw e; }
-  return j;
+  const m = (opts.method || 'GET').toUpperCase(), b = opts.body || {};
+  const u = new URL(path, 'http://x'), p = u.pathname.replace('/api/fechamento', ''), q = u.searchParams;
+  let r;
+  if (m === 'GET' && p === '/meses') {
+    const [info, res, cfg] = await Promise.all([sb('/rest/v1/fech_meses?select=*&order=mes.desc'), sbRpc('fech_resumos'), sb('/rest/v1/fech_config?select=chave,valor')]);
+    const mp = {}; (res || []).forEach(x => { mp[x.mes] = x; });
+    return { meses: info.map(i => ({ ...i, resumo: mp[i.mes] || {} })), config: Object.fromEntries(cfg.map(c => [c.chave, c.valor])) };
+  }
+  if (m === 'GET' && (r = p.match(/^\/mes\/(\d{4}-\d{2})$/))) {
+    const mes = r[1];
+    const [lanc, itens, info, resumo, inc] = await Promise.all([
+      sb(`/rest/v1/fech_lancamentos?select=*&mes=eq.${mes}&ativo=eq.true&order=data.asc,id.asc&limit=5000`),
+      sb(`/rest/v1/fech_itens?select=*&mes=eq.${mes}&ativo=eq.true&order=bloco.asc,ordem.asc,id.asc&limit=5000`),
+      sb(`/rest/v1/fech_meses?select=*&mes=eq.${mes}`), resumoDoMes(mes), sbRpc('fech_inconsistencias', { p_mes: mes })]);
+    return { mes, info: info[0] || null, lancamentos: lanc, itens, resumo, inconsistencias: inc || [] };
+  }
+  if (m === 'GET' && p === '/resumo-geral') {
+    const linhas = await sbRpc('fech_resumos');
+    const ks = ['cartao', 'dinheiro', 'pix', 'pix_maquina', 'mo_samsung', 'receita_total', 'custo_pecas', 'taxas_cartao', 'despesas', 'lucro_liquido', 'parcelas_divida', 'resultado_caixa', 'qtd_os'];
+    const total = {}; ks.forEach(k => { total[k] = Math.round(linhas.reduce((a, l) => a + (Number(l[k]) || 0), 0) * 100) / 100; });
+    return { linhas, total };
+  }
+  if (m === 'POST' && p === '/lancamentos') {
+    const mes = b.mes; if (!/^\d{4}-\d{2}$/.test(mes || '')) throw new Error('mês inválido (AAAA-MM)');
+    const o = montaLanc(b, true); if (!o.data) throw new Error('data inválida (use DD/MM/AAAA)'); if (!o.numero) throw new Error('informe o nº da OS/venda');
+    await sb('/rest/v1/fech_meses?on_conflict=mes', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: { mes, rotulo: MESES_ROT[+mes.slice(5)] + ' ' + mes.slice(0, 4) } });
+    const rows = await sb('/rest/v1/fech_lancamentos', { method: 'POST', headers: { Prefer: 'return=representation' }, body: { ...o, mes, secao: b.secao || 'entra', origem: 'manual' } });
+    return { id: rows[0].id, resumo: await resumoDoMes(mes) };
+  }
+  if ((r = p.match(/^\/lancamentos\/(\d+)$/))) {
+    const id = r[1];
+    if (m === 'DELETE') { const rows = await sb(`/rest/v1/fech_lancamentos?id=eq.${id}&ativo=eq.true`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { ativo: false, motivo: b.motivo || null } }); if (!rows.length) throw new Error('lançamento não encontrado'); return { ok: true, resumo: await resumoDoMes(rows[0].mes) }; }
+    if (m === 'PATCH') { const rows = await sb(`/rest/v1/fech_lancamentos?id=eq.${id}&ativo=eq.true`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: montaLanc(b, false) }); if (!rows.length) throw new Error('lançamento não encontrado'); return { ok: true, resumo: await resumoDoMes(rows[0].mes) }; }
+  }
+  if (m === 'POST' && p === '/itens') {
+    const { mes, bloco } = b; if (!/^\d{4}-\d{2}$/.test(mes || '') || !bloco) throw new Error('mês ou bloco inválido');
+    if (!(b.descricao || '').trim()) throw new Error('informe a descrição');
+    const valor = nBR(b.valor);
+    const mx = await sb(`/rest/v1/fech_itens?select=ordem&mes=eq.${mes}&bloco=eq.${bloco}&order=ordem.desc&limit=1`);
+    const rows = await sb('/rest/v1/fech_itens', { method: 'POST', headers: { Prefer: 'return=representation' }, body: { mes, bloco, ordem: (mx[0] ? mx[0].ordem : 0) + 1, descricao: b.descricao, data: dISO(b.data), valor, valor_texto: b.valor_texto || null, situacao: b.situacao || (valor === null ? 'a conferir' : 'pago'), observacao: b.observacao || null, origem: 'manual' } });
+    return { id: rows[0].id, resumo: await resumoDoMes(mes) };
+  }
+  if ((r = p.match(/^\/itens\/(\d+)$/))) {
+    const id = r[1];
+    if (m === 'DELETE') { const rows = await sb(`/rest/v1/fech_itens?id=eq.${id}&ativo=eq.true`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { ativo: false, motivo: b.motivo || null } }); if (!rows.length) throw new Error('item não encontrado'); return { ok: true, resumo: await resumoDoMes(rows[0].mes) }; }
+    if (m === 'PATCH') {
+      const o = {}; ['descricao', 'valor_texto', 'situacao', 'observacao'].forEach(k => { if (k in b) o[k] = b[k] === '' ? null : b[k]; });
+      if ('data' in b) o.data = dISO(b.data); if ('valor' in b) o.valor = nBR(b.valor); if (b.motivo) o.motivo = b.motivo;
+      const rows = await sb(`/rest/v1/fech_itens?id=eq.${id}&ativo=eq.true`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: o });
+      if (!rows.length) throw new Error('item não encontrado'); return { ok: true, resumo: await resumoDoMes(rows[0].mes) };
+    }
+  }
+  if (m === 'GET' && p === '/historico') {
+    let qs = '?select=*&order=id.desc&limit=' + Math.min(+q.get('limite') || 200, 1000);
+    if (q.get('mes')) qs += '&mes=eq.' + q.get('mes');
+    const h = await sb('/rest/v1/fech_historico' + qs);
+    return { historico: h.map(x => ({ ...x, quando: new Date(x.quando).toLocaleString('pt-BR') })) };
+  }
+  if (p === '/config') {
+    if (m === 'PUT') {
+      const rows = ['data_corte', 'planilha_somente_leitura', 'observacao_virada'].filter(k => k in b).map(k => ({ chave: k, valor: b[k] == null ? '' : String(b[k]), atualizado_em: new Date().toISOString(), atualizado_por: SB.user.id }));
+      if (rows.length) await sb('/rest/v1/fech_config?on_conflict=chave', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: rows });
+    }
+    return Object.fromEntries((await sb('/rest/v1/fech_config?select=chave,valor')).map(c => [c.chave, c.valor]));
+  }
+  if (m === 'GET' && p === '/arquivo') return { abas: await sb('/rest/v1/fech_arquivo?select=aba,mes,linhas,importado_em&order=aba.asc') };
+  throw new Error('operação não suportada: ' + m + ' ' + p);
 }
 
 const MESES_CACHE = {};
@@ -1724,41 +1834,48 @@ async function gerItens(mes, corpo) {
 async function gerHist(mes, corpo) {
   gerMsg('');
   const h = (await apiF('/api/fechamento/historico?mes=' + mes + '&limite=300')).historico;
-  const resumoCampos = x => { try { const o = JSON.parse(x); return Object.entries(o).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join('; ').substring(0, 160); } catch (e) { return ''; } };
+  const resumoCampos = x => { try { const o = typeof x === 'string' ? JSON.parse(x) : x; if (!o) return ''; return Object.entries(o).map(([k, v]) => `${esc(k)}: ${esc(v)}`).join('; ').substring(0, 160); } catch (e) { return ''; } };
   corpo.innerHTML = `<div class="table-wrap"><div class="table-header-bar"><span class="table-title">Histórico de alterações — ${esc(DASH_MONTH_LABELS[mes] || mes)}</span></div><div style="overflow-x:auto"><table class="data-table"><thead><tr><th>Quando</th><th>Quem</th><th>O quê</th><th>Antes</th><th>Depois</th><th>Motivo</th></tr></thead><tbody>` +
     (h.map(r => `<tr><td>${esc(r.quando)}</td><td>${esc(r.usuario_nome)}</td><td>${esc(r.acao)} ${esc(r.entidade)} ${r.registro_id || ''}</td><td style="white-space:normal">${resumoCampos(r.antes)}</td><td style="white-space:normal">${resumoCampos(r.depois)}</td><td>${esc(r.detalhe || '')}</td></tr>`).join('') || '<tr><td colspan="6">Sem alterações registradas.</td></tr>') + '</tbody></table></div></div>';
 }
 
 async function gerImport(corpo) {
   gerMsg('');
-  const arq = (await apiF('/api/fechamento/arquivo')).abas;
+  const arq = await apiF('/api/fechamento/arquivo').then(r => r.abas);
   corpo.innerHTML = `<div class="info-card"><div class="info-card-title">Importar a planilha antiga (somente leitura)</div>
-    <p style="font-size:13px;color:var(--text2);margin:6px 0 12px">Escolha o arquivo <b>planilha-fechamentos.json</b> (cópia da planilha FECHAMENTOS - ABC SAM). <b>Conferir</b> compara o que será lido com as linhas TOTAL da própria planilha, mês a mês. <b>Gravar</b> só grava os meses que batem e guarda TODAS as abas originais no arquivo histórico. A planilha nunca é alterada.</p>
+    <p style="font-size:13px;color:var(--text2);margin:6px 0 12px">Escolha o arquivo <b>fechamento-importacao-supabase.json</b>. Cada mês é gravado de forma atômica e conferido contra as linhas TOTAL da própria planilha: se algo não bater, <b>nada daquele mês é gravado</b>. Pode repetir sem duplicar (o mês é substituído e o histórico guarda a importação). A planilha nunca é alterada.</p>
     <input type="file" id="imp-arq" accept=".json,application/json" style="margin-bottom:10px;color:var(--text)"><br>
-    <button class="btn-login" id="imp-conf" style="width:auto;padding:8px 14px">Conferir</button>
-    <button class="btn-login" id="imp-grav" style="width:auto;padding:8px 14px;margin-left:8px">Gravar no banco</button>
+    <button class="btn-login" id="imp-grav" style="width:auto;padding:8px 14px">Importar e conferir</button>
     <div id="imp-det" style="margin-top:14px"></div></div>
+    <div class="info-card" style="margin-top:14px"><div class="info-card-title">Backup completo</div><p style="font-size:13px;color:var(--text2);margin:6px 0 12px">Baixa todos os dados do banco (lançamentos, itens, histórico, abas arquivadas) em um arquivo JSON para guardar.</p><button class="btn-login" id="bkp" style="width:auto;padding:8px 14px">Baixar backup</button> <span id="bkp-st" style="font-size:12px;color:var(--text2)"></span></div>
     <div class="info-card" style="margin-top:14px"><div class="info-card-title">Arquivo histórico no banco (${arq.length} abas preservadas)</div><div style="font-size:13px;color:var(--text2)">${arq.map(a => esc(a.aba) + ' (' + a.linhas + ' linhas)').join(' · ') || 'Nenhuma aba arquivada ainda.'}</div></div>`;
-  let abas = null;
+  let dados = null;
   document.getElementById('imp-arq').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
-    try { abas = JSON.parse(await f.text()); document.getElementById('imp-det').innerHTML = `<span style="color:var(--text2)">${Object.keys(abas).length} abas lidas do arquivo.</span>`; }
-    catch (err) { abas = null; document.getElementById('imp-det').innerHTML = '<span style="color:var(--red)">Arquivo inválido.</span>'; }
+    try { dados = JSON.parse(await f.text()); if (!dados.meses) throw 0; document.getElementById('imp-det').innerHTML = `<span style="color:var(--text2)">${dados.meses.length} meses detalhados, ${dados.legado.length} no layout antigo e ${Object.keys(dados.arquivo).length} abas para arquivar.</span>`; }
+    catch (err) { dados = null; document.getElementById('imp-det').innerHTML = '<span style="color:var(--red)">Arquivo inválido.</span>'; }
   };
-  const rodar = async (modo) => {
-    if (!abas) { document.getElementById('imp-det').innerHTML = '<span style="color:var(--red)">Escolha o arquivo primeiro.</span>'; return; }
-    document.getElementById('imp-det').innerHTML = '<div class="spinner"></div>';
+  document.getElementById('bkp').onclick = async () => {
+    const st = document.getElementById('bkp-st'); st.textContent = 'gerando…';
+    try { const j = await sbRpc('fech_backup'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(j)], { type: 'application/json' })); a.download = 'backup-fechamento-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); st.textContent = 'pronto.'; } catch (e) { st.textContent = e.message; }
+  };
+  document.getElementById('imp-grav').onclick = async () => {
+    if (!dados) { document.getElementById('imp-det').innerHTML = '<span style="color:var(--red)">Escolha o arquivo primeiro.</span>'; return; }
+    if (!confirm('Importar os dados da planilha para o banco? (cada mês é conferido e substitui apenas ele mesmo)')) return;
+    const det = document.getElementById('imp-det'); det.innerHTML = '<div class="spinner"></div>';
+    const linhas = []; let tudo = true;
     try {
-      const r = await apiF('/api/fechamento/importar-tudo', { method: 'POST', body: { abas, modo } });
-      let h = `<table class="data-table"><thead><tr><th>Mês</th><th>Tipo</th><th>Lançamentos</th><th>Itens</th><th>Conferência</th><th>Gravados</th></tr></thead><tbody>` +
-        r.relatorio.map(x => `<tr><td>${esc(x.mes)}</td><td>${x.tipo === 'legado' ? 'layout antigo (resumo + aba arquivada)' : 'detalhado por OS'}</td><td>${x.lancamentos == null ? '—' : x.lancamentos}</td><td>${x.itens == null ? '—' : x.itens}</td><td>${x.conferencia_ok ? '<b style="color:var(--green)">✓ confere</b> (' + (x.checagens || 'resumo') + ')' : '<b style="color:var(--red)">✗ ' + esc(JSON.stringify(x.divergencias || x.erro || '')) + '</b>'}</td><td>${x.gravados == null ? '—' : x.gravados}</td></tr>`).join('') + '</tbody></table>';
-      h += r.tudo_ok ? `<p style="color:var(--green);margin-top:10px"><b>${modo === 'gravar' ? 'Tudo gravado e conferido.' : 'Tudo confere — pode gravar.'}</b></p>` : '<p style="color:var(--red);margin-top:10px"><b>Há divergências: nada com divergência é gravado.</b></p>';
-      document.getElementById('imp-det').innerHTML = h;
-      if (modo === 'gravar') { invalidarMes(); await popularMeses(); }
-    } catch (e) { document.getElementById('imp-det').innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; }
+      for (const mes of dados.meses) {
+        const r = await sbRpc('fech_importar', { p: { meses: [mes] } }); const x = r.relatorio[0];
+        linhas.push(`<tr><td>${esc(mes.rotulo)}</td><td>${mes.lancamentos.length}</td><td>${mes.itens.length}</td><td><b style="color:var(--green)">✓ confere</b> (${x.checagens.length} checagens)</td><td>${fmtBRL(x.resumo.lucro_liquido)}</td></tr>`);
+        det.innerHTML = '<div class="spinner"></div><table class="data-table"><tbody>' + linhas.join('') + '</tbody></table>';
+      }
+      const r2 = await sbRpc('fech_importar', { p: { legado: dados.legado, arquivo: dados.arquivo } });
+      r2.relatorio.forEach(x => linhas.push(`<tr><td>${esc(x.mes)} (layout antigo)</td><td>—</td><td>—</td><td><b style="color:var(--green)">✓ resumo oficial gravado</b></td><td>${fmtBRL(x.resumo.lucro_liquido)}</td></tr>`));
+    } catch (e) { tudo = false; linhas.push(`<tr><td colspan="5"><b style="color:var(--red)">✗ ${esc(e.message)}</b></td></tr>`); }
+    det.innerHTML = '<table class="data-table"><thead><tr><th>Mês</th><th>Lançamentos</th><th>Itens</th><th>Conferência</th><th>Resultado</th></tr></thead><tbody>' + linhas.join('') + '</tbody></table>' + (tudo ? '<p style="color:var(--green);margin-top:10px"><b>Importação concluída e conferida.</b></p>' : '<p style="color:var(--red);margin-top:10px"><b>Parou no primeiro mês que não conferiu; nada dele foi gravado.</b></p>');
+    invalidarMes(); await popularMeses();
   };
-  document.getElementById('imp-conf').onclick = () => rodar('validar');
-  document.getElementById('imp-grav').onclick = () => { if (confirm('Gravar no banco os meses que conferem?')) rodar('gravar'); };
 }
 
 async function gerVirada(corpo) {

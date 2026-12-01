@@ -382,6 +382,12 @@ def inserir_lancamento(db, mes, secao, d, origem="manual"):
 
 
 def registrar(app, get_db, requer_auth, rows_to_list):
+    # O banco oficial do fechamento agora é o Supabase. Estes endpoints antigos (SQLite) ficam desligados
+    # para não existir uma segunda fonte de dados em paralelo.
+    @app.before_request
+    def _fech_desligado():
+        if request.path.startswith("/api/fechamento"):
+            return jsonify({"erro": "O fechamento agora usa o banco Supabase. Esta rota foi desativada."}), 410
 
     with app.app_context():
         pass
