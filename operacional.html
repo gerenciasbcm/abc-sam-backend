@@ -338,7 +338,7 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .btn-icon:active { transform: scale(.92); }
 
 /* ═══ Cards de indicadores ═══ */
-.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 20px; }
+.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 14px; margin-bottom: 20px; }
 .stat-card {
   background: #fff; border: 1px solid var(--border); border-radius: var(--radius);
   padding: 16px 18px 18px; box-shadow: var(--shadow-sm);
@@ -383,12 +383,12 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .alert-strip.ok .i { background: #D5F3E4; color: var(--green-ink); }
 .alert-strip b { font-weight: 600; }
 
-.bar-row { display: grid; grid-template-columns: minmax(130px, 170px) 1fr 38px; align-items: center; gap: 12px; padding: 7px 0; }
+.bar-row { display: grid; grid-template-columns: minmax(110px, 170px) minmax(60px, 1fr) minmax(38px, auto); align-items: center; gap: 12px; padding: 7px 0; }
 .bar-track { height: 8px; background: var(--surface3); border-radius: 99px; overflow: hidden; }
 .bar-fill { height: 100%; border-radius: 99px; background: var(--blue-lt); width: 0; transition: width .7s var(--ease); }
 .bar-fill.green { background: #25B987; } .bar-fill.amber { background: #E8A21A; } .bar-fill.red { background: #E5586B; }
 .bar-fill.purple { background: #8B6BEA; } .bar-fill.gray { background: #A5AFC0; }
-.bar-num { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar-num { white-space: nowrap; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .big-progress { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
 .big-progress b { font-size: 34px; letter-spacing: -.03em; font-weight: 600; }
 .big-progress span { color: var(--text2); }
@@ -534,12 +534,48 @@ tr.atrasada td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-family: var(--mono); font-size: 12.5px; }
 
 /* ═══ Responsivo ═══ */
+/* Indicadores compactos (painéis LP/OW): mesma altura, rótulo à esquerda, número à direita */
+.mini-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 10px; padding: 0 20px 20px; }
+.panel-head + .mini-stats, .panel-head + .table-wrap { margin-top: 14px; }
+.mini-stat { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 10px 14px; background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.mini-stat .ml { font-size: 13px; color: var(--text2); line-height: 1.3; min-width: 0; }
+.mini-stat .ml small { display: block; font-size: 11.5px; color: var(--text3); margin-top: 2px; }
+.mini-stat .mv { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.mini-stat.tone-red { background: var(--red-soft); border-color: #f6c9d0; } .mini-stat.tone-red .mv { color: var(--red-ink); }
+.mini-stat.tone-amber { background: var(--amber-soft); border-color: #f3dca6; } .mini-stat.tone-amber .mv { color: var(--amber-ink); }
+.mini-stat.tone-blue .mv { color: var(--blue-dk); }
+/* Menu: rótulos longos terminam em reticências (o texto completo está no title) */
+.nav-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Filtros da fila: mesma largura, quebra organizada */
+.table-toolbar .form-select { flex: 0 1 190px; min-width: 150px; width: auto; }
+.table-toolbar .btn { margin-left: auto; }
+/* Fila de OS: colunas legíveis, nome do cliente sem quebrar palavra a palavra */
+.fila-tab { min-width: 0; }
+.fila-tab td { vertical-align: top; }
+.fila-tab td.c-cli { min-width: 120px; }
+.fila-tab td.c-os { min-width: 130px; }
+.fila-tab .form-select { width: 100%; min-width: 108px; }
+.fila-tab tr.sug-row td { padding-top: 0; border-top: 0; }
+.fila-obs { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+.fila-obs input { flex: 1 1 auto; min-width: 0; max-width: 520px; }
+.badges-os { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 @media (max-width: 1100px) {
   .main-content { padding: 24px 22px 48px; }
   .fech-box { margin: -24px -22px -48px; }
 }
 @media (max-width: 900px) {
-  #login-screen { grid-template-columns: 1fr; }
+  .fila-tab thead { display: none; }
+  .fila-tab, .fila-tab tbody, .fila-tab tr, .fila-tab td { display: block; width: 100%; }
+  .fila-tab tr.os-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; padding: 14px 16px 8px; border-top: 1px solid var(--border); }
+  .fila-tab tr.os-row td { padding: 0; border: 0; min-width: 0 !important; }
+  .fila-tab tr.os-row td[data-label]::before { content: attr(data-label); display: block; font-size: 11.5px; color: var(--text3); margin-bottom: 3px; }
+  .fila-tab tr.os-row td.c-os { grid-column: 1 / -1; padding-left: 8px; }
+  .fila-tab tr.sug-row td { padding: 0 16px 16px; }
+  .fila-obs { flex-direction: column; align-items: stretch; gap: 4px; }
+  .fila-obs input { max-width: none; }
+  #login-screen { grid-template-columns: minmax(0, 1fr); }
+  .auth-form { padding: 20px 14px; }
+  .login-box { width: 100%; }
   .auth-brand { display: none; }
   .app-layout, .app-layout.collapsed { grid-template-columns: minmax(0, 1fr); }
   .mobile-bar { display: flex; }
@@ -568,11 +604,13 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
   .stat-card { padding: 14px; gap: 10px; }
   .stat-value { font-size: 26px; }
   .dash-grid { grid-template-columns: minmax(0, 1fr); }
-  .bar-row { grid-template-columns: 1fr 38px; }
+  .bar-row { grid-template-columns: minmax(0, 1fr) auto; }
   .bar-row .bar-track { grid-column: 1 / -1; grid-row: 2; }
   .task-row { flex-wrap: wrap; padding: 12px 14px; }
   .task-side { width: 100%; }
-  .table-search { max-width: none; }
+  .table-search { max-width: none; flex-basis: 100%; }
+  .table-toolbar .form-select { flex: 1 1 100%; min-width: 0; }
+  .table-toolbar .btn { margin-left: 0; flex: 1 1 100%; }
   #toast-container { left: 14px; right: 14px; bottom: 14px; }
   .toast { max-width: none; }
 }
@@ -1384,10 +1422,10 @@ function construirSidebar() {
   ];
   const operacao = [];
   if (['admin','balcao','inhome'].includes(p)) operacao.push({ icon:'os',  label:'OS cadastradas aqui', page:'ordens', sub:'todas' });
-  if (p === 'dtv' || p === 'admin') operacao.push({ icon:'tv',  label:'TVs (cadastro manual)', page:'ordens', sub:'dtv' });
-  if (p === 'mx'  || p === 'admin') operacao.push({ icon:'lab', label:'Laboratório (cadastro manual)', page:'ordens', sub:'mx' });
+  if (p === 'dtv' || p === 'admin') operacao.push({ icon:'tv',  label:'TVs (manual)', page:'ordens', sub:'dtv' });
+  if (p === 'mx'  || p === 'admin') operacao.push({ icon:'lab', label:'Laboratório (manual)', page:'ordens', sub:'mx' });
   if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Estoque', page:'estoque' });
-  const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', troca:'Trocas', dtv:'DTV', mx:'MX', estoque:'Pedidos de peças (estoque)', dtv_inhome:'DTV In-Home', pecas_chegada:'Peças aguardando chegada', outros:'Outros (revisar)' };
+  const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', troca:'Trocas', dtv:'DTV', mx:'MX', estoque:'Pedidos de peças', dtv_inhome:'DTV In-Home', pecas_chegada:'Peças a chegar', outros:'Outros (revisar)' };
   if (p === 'admin') ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
   else if (p === 'balcao') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'balcao' }); operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' }); }
   else if (p === 'inhome') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'inhome' }); operacao.push({ icon:'tarefas', label:'DTV In-Home (acompanhamento)', page:'fila', sub:'dtv_inhome' }); }
@@ -1506,18 +1544,18 @@ async function carregarPrazos() {
     const lpN = L.filter(i => !ih(i)), lpI = L.filter(ih);
     const et = k => O.filter(i => i.prazo.etapa === k).length;
     const aberta = O.filter(i => i.prazo.etapa !== 'entregue');
-    const card = (t, n, tom, hint) => statCard(t, n, n ? tom : '', 'clock', hint || '');
+    const card = (t, n, tom, hint) => `<div class="mini-stat ${n ? 'tone-' + tom : ''}"><div class="ml">${t}${hint ? `<small>${hint}</small>` : ''}</div><div class="mv">${n}</div></div>`;
     const tarefas = [];
     d.itens.forEach(i => (i.prazo.tarefas || []).forEach(t => tarefas.push({ i, t })));
     const lista = d.itens.filter(i => i.prazo.prio && i.prazo.prio !== 'normal' && i.prazo.etapa !== 'entregue').slice(0, 40);
     document.getElementById('prazos-sub').textContent = `Hoje: ${fmtData(d.hoje)} · contagem em dias corridos desde a abertura da OS (dia 1 = dia da abertura) · só leitura`;
     box.innerHTML =
-      `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Painel LP — Garantia</div><div class="panel-sub">${L.length} OS · limite de 3 dias (In-Home: 7)</div></div></div><div class="stats-row" style="padding:0 16px 16px">` +
+      `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Painel LP — Garantia</div><div class="panel-sub">${L.length} OS · limite de 3 dias (In-Home: 7)</div></div></div><div class="mini-stats">` +
       card('LP dentro do prazo', lpN.filter(i => pr(i) === 'normal').length, 'blue') + card('LP urgentes (dia 2)', lpN.filter(i => pr(i) === 'urgente').length, 'amber') +
       card('LP no limite (dia 3)', lpN.filter(i => pr(i) === 'maxima').length, 'red') + card('LP EXLTP (estourado)', lpN.filter(i => pr(i) === 'exltp').length, 'red') +
       card('LP In-Home no prazo', lpI.filter(i => pr(i) !== 'exltp').length, 'blue') + card('LP In-Home estourado', lpI.filter(i => pr(i) === 'exltp').length, 'red') +
       card('LP aguardando pedido de peças', L.filter(i => /indispon/i.test(i.motivo || '') && /asc/i.test(i.motivo || '')).length, 'amber') + `</div></div>` +
-      `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Painel OW — Orçamentos</div><div class="panel-sub">${O.length} OS · 7 dias para aprovação · fica no acompanhamento até o produto ser ENTREGUE</div></div></div><div class="stats-row" style="padding:0 16px 16px">` +
+      `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Painel OW — Orçamentos</div><div class="panel-sub">${O.length} OS · 7 dias para aprovação · fica no acompanhamento até o produto ser ENTREGUE</div></div></div><div class="mini-stats">` +
       card('OW aguardando análise', et('analise'), 'blue') + card('Aguardando apresentação do orçamento', et('apresentar'), 'amber', 'sem data de apresentação registrada') +
       card('Aguardando aprovação do cliente', et('aprovacao') + et('proximo'), 'blue') + card('Próximas do vencimento', et('proximo'), 'amber') +
       card('Prazo de 7 dias vencido', et('venc7'), 'red') + card('Aguardando visita In-Home', et('visita'), 'amber') +
@@ -1651,22 +1689,22 @@ function renderFila() {
     (!st || i.situacao === st) && (!so || i.atrasada) &&
     (!rs || (rs === 'eu' ? i.responsavel_id === _fila.eu : !i.responsavel_id)) && (!gp || i.dtv_inhome === gp)).sort((a, b) => PRIO_PESO[(b.prazo || {}).prio || ''] - PRIO_PESO[(a.prazo || {}).prio || ''] || 0);
   if (!lista.length) { document.getElementById('fila-wrap').innerHTML = vazio('check', 'Nenhuma OS nesta fila', 'Ajuste os filtros ou aguarde a próxima consulta ao GSPN.', true); return; }
-  document.getElementById('fila-wrap').innerHTML = `<div style="overflow-x:auto;max-width:100%"><table style="min-width:0;table-layout:auto"><thead><tr>
-      <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th>${USUARIO.perfil === 'admin' ? '<th>Setor</th>' : ''}<th>Responsável</th><th>Situação</th><th>Observação</th></tr></thead><tbody>` +
-    lista.map(i => `<tr class="${i.atrasada ? 'atrasada' : ''}">
-      <td class="os-num">${esc(i.so_nro)}<br><span class="text-sm text-muted">${esc(i.tipo_servico || '')}</span>
-        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">${i.categoria ? `<span class="badge" style="background:${i.categoria === 'DTV' ? '#dbeafe' : '#ede9fe'};color:#1e293b;padding:1px 7px;border-radius:10px;font-size:11px">${i.categoria}${i.tipo_servico === 'Em Domicílio' && i.categoria === 'DTV' ? ' In-Home' : ''}</span>` : '<span class="badge" style="background:#fef3c7;color:#92400e;padding:1px 7px;border-radius:10px;font-size:11px">categoria a conferir</span>'}</div>
+  document.getElementById('fila-wrap').innerHTML = `<div style="overflow-x:auto;max-width:100%"><table class="fila-tab"><thead><tr>
+      <th>OS</th><th>Cliente</th><th>Modelo</th><th>Atendimento</th>${USUARIO.perfil === 'admin' ? '<th>Setor</th>' : ''}<th>Responsável</th><th>Situação</th></tr></thead><tbody>` +
+    lista.map(i => `<tr class="os-row ${i.atrasada ? 'atrasada' : ''}">
+      <td class="os-num c-os">${esc(i.so_nro)}<br><span class="text-sm text-muted">${esc(i.tipo_servico || '')}</span>
+        <div class="badges-os">${i.categoria ? `<span class="badge" style="background:${i.categoria === 'DTV' ? '#dbeafe' : '#ede9fe'};color:#1e293b;padding:1px 7px;border-radius:10px;font-size:11px">${i.categoria}${i.tipo_servico === 'Em Domicílio' && i.categoria === 'DTV' ? ' In-Home' : ''}</span>` : '<span class="badge" style="background:#fef3c7;color:#92400e;padding:1px 7px;border-radius:10px;font-size:11px">categoria a conferir</span>'}</div>
         ${prazoBadge(i)}</div></td>
-      <td>${esc(i.cliente || '—')}<div class="text-sm text-muted">${esc(i.cidade || '')}</div></td>
-      <td>${esc(i.modelo || '—')}${i.motivo ? `<div class="text-sm text-muted">${esc(i.motivo)}</div>` : ''}</td>
-      <td><span class="${i.atrasada ? 'alerta-critico' : ''}">${i.app_data ? fmtData(i.app_data) : '—'}</span></td>
-      ${USUARIO.perfil === 'admin' ? `<td><select class="form-select" style="min-width:130px" title="Dúvida de classificação? Escolha o setor" onchange="salvarFila('${esc(i.so_nro)}','setor',this.value,this)">${_fila.setores.length ? ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','outros'].map(k => `<option value="${k}" ${k === i.setor ? 'selected' : ''}>${{balcao:'Balcão',inhome:'In-Home',dtv_inhome:'DTV In-Home',dtv:'DTV',mx:'MX',estoque:'Estoque (pedido de peça)',pecas_chegada:'Peças aguardando chegada',troca:'Trocas',outros:'Outros (revisar)'}[k]}</option>`).join('') : ''}</select>${i.setor_manual ? '<div class="text-sm text-muted">escolhido por você</div>' : ''}</td>` : ''}
-      <td>${celulaResp(i)}</td>
-      <td><select class="form-select" style="min-width:140px" onchange="salvarFila('${esc(i.so_nro)}','situacao',this.value,this)">${_fila.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+      <td class="c-cli" data-label="Cliente">${esc(i.cliente || '—')}<div class="text-sm text-muted">${esc(i.cidade || '')}</div></td>
+      <td data-label="Modelo">${esc(i.modelo || '—')}${i.motivo ? `<div class="text-sm text-muted">${esc(i.motivo)}</div>` : ''}</td>
+      <td data-label="Atendimento"><span class="${i.atrasada ? 'alerta-critico' : ''}">${i.app_data ? fmtData(i.app_data) : '—'}</span></td>
+      ${USUARIO.perfil === 'admin' ? `<td data-label="Setor"><select class="form-select" title="Dúvida de classificação? Escolha o setor" onchange="salvarFila('${esc(i.so_nro)}','setor',this.value,this)">${_fila.setores.length ? ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','outros'].map(k => `<option value="${k}" ${k === i.setor ? 'selected' : ''}>${{balcao:'Balcão',inhome:'In-Home',dtv_inhome:'DTV In-Home',dtv:'DTV',mx:'MX',estoque:'Estoque (pedido de peça)',pecas_chegada:'Peças aguardando chegada',troca:'Trocas',outros:'Outros (revisar)'}[k]}</option>`).join('') : ''}</select>${i.setor_manual ? '<div class="text-sm text-muted">escolhido por você</div>' : ''}</td>` : ''}
+      <td data-label="Responsável">${celulaResp(i)}</td>
+      <td data-label="Situação"><select class="form-select" onchange="salvarFila('${esc(i.so_nro)}','situacao',this.value,this)">${_fila.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
         ${i.atualizado_por ? `<div class="text-sm text-muted">${esc(i.atualizado_por)} · ${fmtDH(i.atualizado_em)}</div>` : ''}</td>
-      <td><input type="text" class="form-input" maxlength="500" style="min-width:130px" value="${esc(i.obs || '')}" placeholder="Anotação" onchange="salvarFila('${esc(i.so_nro)}','obs',this.value,this)"></td>
     </tr>
-    <tr class="${i.atrasada ? 'atrasada' : ''}"><td colspan="${USUARIO.perfil === 'admin' ? 8 : 7}" style="padding-top:0;border-top:0">${celulaSugestao(i)}</td></tr>`).join('') + '</tbody></table></div>';
+    <tr class="sug-row ${i.atrasada ? 'atrasada' : ''}"><td colspan="${USUARIO.perfil === 'admin' ? 7 : 6}">${celulaSugestao(i)}
+        <label class="fila-obs text-sm"><b>Observação</b><input type="text" class="form-input" maxlength="500" value="${esc(i.obs || '')}" placeholder="Anotação interna (não altera o GSPN)" onchange="salvarFila('${esc(i.so_nro)}','obs',this.value,this)"></label></td></tr>`).join('') + '</tbody></table></div>';
 }
 async function salvarFila(so, campo, valor, el) {
   try {
@@ -1740,7 +1778,7 @@ async function carregarDashboard() {
             <div class="panel-body">${g.por_setor.map(r => `<div class="bar-row" style="cursor:pointer" onclick="navegarPara('fila','${r.setor}')"><div>${esc({balcao:'Balcão',inhome:'In-Home',troca:'Trocas',dtv:'DTV',mx:'MX',estoque:'Estoque (pedidos de peça)',dtv_inhome:'DTV In-Home',pecas_chegada:'Peças aguardando chegada',outros:'Outros (revisar)'}[r.setor] || r.setor)}</div>
               <div class="bar-track"><div class="bar-fill ${r.atrasadas ? 'red' : 'blue'}" data-w="${g.ativas ? Math.round(r.qtd / g.ativas * 100) : 0}"></div></div><div class="bar-num">${r.qtd}${r.atrasadas ? ` <span class="text-sm" style="color:var(--red)">(${r.atrasadas} atras.)</span>` : ''}</div></div>`).join('')}</div></div>
         </div>` + (g.mais_atrasadas.length ? `<div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">OS do GSPN mais atrasadas</div><div class="panel-sub">Data de atendimento já passou e a OS segue pendente</div></div></div>
-          <div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Status</th><th>Atendimento</th></tr></thead><tbody>${g.mais_atrasadas.map(o => `<tr><td>${esc(o.so_nro)}</td><td>${esc(o.cliente || '—')}</td><td>${esc(o.modelo || '—')}</td><td>${esc(o.status || '—')}</td><td>${esc(o.app_data || '—')}</td></tr>`).join('')}</tbody></table></div></div>` : '');
+          <div class="table-wrap"><table><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Status</th><th>Atendimento</th></tr></thead><tbody>${g.mais_atrasadas.map(o => `<tr><td>${esc(o.so_nro)}</td><td>${esc(o.cliente || '—')}</td><td>${esc(o.modelo || '—')}</td><td>${esc(o.status || '—')}</td><td>${o.app_data ? fmtData(o.app_data) : '—'}</td></tr>`).join('')}</tbody></table></div></div>` : '');
         animarBarras();
       }
       animarBarras();
