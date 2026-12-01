@@ -1401,11 +1401,12 @@ function logout() {
   document.getElementById('login-erro').textContent = '';
 }
 
-function alternarMeses() {
-  const aberto = document.getElementById('nav-meses').classList.toggle('open');
-  document.getElementById('nav-meses-lista').classList.toggle('open', aberto);
-  try { localStorage.setItem('abcsam_meses', aberto ? '1' : '0'); } catch (e) {}
+function alternarGrupo(id, chave) {
+  const aberto = document.getElementById(id).classList.toggle('open');
+  document.getElementById(id + '-lista').classList.toggle('open', aberto);
+  try { localStorage.setItem(chave, aberto ? '1' : '0'); } catch (e) {}
 }
+function alternarMeses() { alternarGrupo('nav-meses', 'abcsam_meses'); }
 function alternarMenu() {
   const c = document.querySelector('.app-layout').classList.toggle('collapsed');
   try { localStorage.setItem('abcsam_menu', c ? '1' : '0'); } catch (e) {}
@@ -1450,20 +1451,24 @@ function construirSidebar() {
       <div class="nav-item ${filho ? 'nav-child' : ''}" data-page="${it.page}" data-sub="${it.sub || ''}" title="${it.label}" onclick="navegarPara('${it.page}', '${it.sub || ''}')">
         ${ic(it.icon)}<span class="nav-label">${it.label}</span>
       </div>`;
+  // Grupos recolhíveis (setinha): Meses do fechamento e Filas GSPN
+  const GRUPOS = [
+    { id:'nav-meses', chave:'abcsam_meses', titulo:'Meses', icone:'cal', cabe: it => !!it.mes, min:1 },
+    { id:'nav-filas', chave:'abcsam_filas', titulo:'Filas GSPN', icone:'tarefas', cabe: it => it.page === 'fila', min:2 },
+  ];
   const grupo = (titulo, itens) => {
     if (!itens.length) return '';
-    let aberto = true; try { aberto = localStorage.getItem('abcsam_meses') !== '0'; } catch (e) {}
-    const meses = itens.filter(it => it.mes);
-    let html = `<div class="nav-section-title">${titulo}</div><div class="nav-sep"></div>`, pai = false;
+    let html = `<div class="nav-section-title">${titulo}</div><div class="nav-sep"></div>`;
+    const usados = new Set();
     itens.forEach(it => {
-      if (it.mes) {
-        if (!pai) {
-          pai = true;
-          html += `<div class="nav-item nav-parent ${aberto ? 'open' : ''}" id="nav-meses" title="Meses" onclick="alternarMeses()">
-            ${ic('cal')}<span class="nav-label">Meses</span><span class="nav-chev nav-label">${ic('chev')}</span></div>
-            <div class="nav-children ${aberto ? 'open' : ''}" id="nav-meses-lista">` + meses.map(m => item(m, true)).join('') + `</div>`;
-        }
-      } else html += item(it, false);
+      const g = GRUPOS.find(x => x.cabe(it) && itens.filter(x.cabe).length >= x.min);
+      if (!g) { html += item(it, false); return; }
+      if (usados.has(g.id)) return;
+      usados.add(g.id);
+      let aberto = true; try { aberto = localStorage.getItem(g.chave) !== '0'; } catch (e) {}
+      html += `<div class="nav-item nav-parent ${aberto ? 'open' : ''}" id="${g.id}" title="${g.titulo}" onclick="alternarGrupo('${g.id}', '${g.chave}')">
+        ${ic(g.icone)}<span class="nav-label">${g.titulo}</span><span class="nav-chev nav-label">${ic('chev')}</span></div>
+        <div class="nav-children ${aberto ? 'open' : ''}" id="${g.id}-lista">` + itens.filter(g.cabe).map(m => item(m, true)).join('') + `</div>`;
     });
     return html;
   };
@@ -1486,6 +1491,9 @@ function navegarPara(page, sub = '') {
   fecharMenuMovel();
   if (page === 'fechamento' && ['novembro','outubro'].includes(sub)) {
     document.getElementById('nav-meses')?.classList.add('open'); document.getElementById('nav-meses-lista')?.classList.add('open');
+  }
+  if (page === 'fila') {
+    document.getElementById('nav-filas')?.classList.add('open'); document.getElementById('nav-filas-lista')?.classList.add('open');
   }
 
   // Esconder todas as pages
