@@ -451,19 +451,21 @@ body {
 
 .data-table {
   width: 100%; border-collapse: collapse;
-  font-size: 12.5px; min-width: 600px;
+  font-size: 12px; min-width: 0; table-layout: auto;
 }
 .data-table th {
-  padding: 9px 16px; text-align: left;
-  font-size: 10px; font-weight: 700; color: var(--text2);
-  text-transform: uppercase; letter-spacing: 0.7px;
+  padding: 8px 7px; text-align: left;
+  font-size: 9.5px; font-weight: 700; color: var(--text2);
+  text-transform: uppercase; letter-spacing: 0.3px; line-height: 1.25;
   background: var(--samsung-grey2); border-bottom: 1px solid var(--border);
-  white-space: nowrap;
+  white-space: normal; vertical-align: bottom;
 }
 .data-table td {
-  padding: 9px 16px; border-bottom: 1px solid rgba(44,44,44,0.5);
+  padding: 7px 7px; border-bottom: 1px solid rgba(44,44,44,0.5);
   color: var(--text2); vertical-align: middle;
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.3;
 }
+.data-table td.nw { white-space: nowrap; overflow-wrap: normal; }
 .data-table tr:last-child td { border-bottom: none; }
 .data-table tr:hover td { background: rgba(20,40,160,0.05); color: var(--text); }
 .data-table td.strong { color: var(--text); font-weight: 500; }
@@ -1360,7 +1362,7 @@ function renderTable(key) {
   slice.forEach(r => {
     html += `<tr>`;
     columns.forEach(c => {
-      html += `<td${c.strong?' class="strong"':''}>`;
+      html += `<td class="${c.strong?'strong ':''}${c.nw?'nw':''}">`;
       html += c.render ? c.render(r) : (r[c.idx]||'—');
       html += `</td>`;
     });
@@ -1390,20 +1392,20 @@ window.changePage = function(key, dir) {
 
 // ===================== COLUMNS =====================
 const osColumns = [
-  { idx:0,  label:'Data',           strong:true },
-  { idx:1,  label:'OS / VD',        strong:true },
+  { idx:0,  nw:true, label:'Data',           strong:true },
+  { idx:1,  nw:true, label:'OS / VD',        strong:true },
   { idx:2,  label:'Tipo' },
   { idx:3,  label:'Cliente',        strong:true },
   { idx:4,  label:'Situação',       render:r=>statusBadge(r[4]) },
   { idx:5,  label:'Peças (cód.)' },
-  { idx:6,  label:'Custo peças',    render:r=>fmtBRL(parseNum(r[6])) },
-  { idx:11, label:'Total recebido', render:r=>fmtBRL(parseNum(r[11])) },
-  { idx:12, label:'Lucro OS',       render:r=>fmtBRL(parseNum(r[12])) },
-  { idx:13, label:'SO GSPN',        render:r => esc(r[13] && r[13] !== '—' ? r[13] : '—') },
+  { idx:6,  nw:true, label:'Custo peças',    render:r=>fmtBRL(parseNum(r[6])) },
+  { idx:11, nw:true, label:'Total recebido', render:r=>fmtBRL(parseNum(r[11])) },
+  { idx:12, nw:true, label:'Lucro OS',       render:r=>fmtBRL(parseNum(r[12])) },
+  { idx:13, nw:true, label:'SO GSPN',        render:r => esc(r[13] && r[13] !== '—' ? r[13] : '—') },
   { idx:14, label:'Status GSPN',    render:r => esc(r[14] && r[14] !== '—' ? r[14] : '—') },
   { idx:15, label:'Garantia GSPN',  render:r => esc(r[15] && r[15] !== '—' ? r[15] : '—') },
-  { idx:16, label:'Conferência GSPN', render:r => { const v = r[16] || ''; if (!v || v === '—') return '<span class="money-zero">—</span>'; const ok = /^OK\b/.test(v) && v.length < 4; return `<span style="color:var(--${ok ? 'green' : 'amber'});white-space:normal;display:inline-block;min-width:140px;max-width:320px" title="${esc(v)}">${esc(v.length > 90 ? v.slice(0, 90) + '…' : v)}</span>`; } },
-  { idx:18, label:'Cortesia',       render:r => parseNum(r[18])>0 ? fmtBRL(parseNum(r[18])) : '<span class="money-zero">—</span>' },
+  { idx:16, label:'Conferência GSPN', render:r => { const v = r[16] || ''; if (!v || v === '—') return '<span class="money-zero">—</span>'; const ok = /^OK\b/.test(v) && v.length < 4; return `<span style="color:var(--${ok ? 'green' : 'amber'});white-space:normal;display:inline-block;min-width:0;max-width:100%" title="${esc(v)}">${esc(v.length > 90 ? v.slice(0, 90) + '…' : v)}</span>`; } },
+  { idx:18, nw:true, label:'Cortesia',       render:r => parseNum(r[18])>0 ? fmtBRL(parseNum(r[18])) : '<span class="money-zero">—</span>' },
 ];
 
 // ===================== PAGES =====================
