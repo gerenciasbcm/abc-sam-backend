@@ -1552,6 +1552,7 @@ function construirSidebar() {
   const GRUPOS = [
     { id:'nav-meses', chave:'abcsam_meses', titulo:'Meses', icone:'cal', cabe: it => !!it.mes, min:1 },
     { id:'nav-filas', chave:'abcsam_filas', titulo:'Filas GSPN', icone:'tarefas', cabe: it => it.page === 'fila', min:2 },
+    { id:'nav-ordens', chave:'abcsam_ordens', titulo:'OS cadastradas aqui', icone:'os', cabe: it => it.page === 'ordens', min:2 },
   ];
   const grupo = (titulo, itens) => {
     if (!itens.length) return '';
@@ -1565,7 +1566,7 @@ function construirSidebar() {
       let aberto = true; try { aberto = localStorage.getItem(g.chave) !== '0'; } catch (e) {}
       html += `<div class="nav-item nav-parent ${aberto ? 'open' : ''}" id="${g.id}" title="${g.titulo}" onclick="alternarGrupo('${g.id}', '${g.chave}')">
         ${ic(g.icone)}<span class="nav-label">${g.titulo}</span><span class="nav-chev nav-label">${ic('chev')}</span></div>
-        <div class="nav-children ${aberto ? 'open' : ''}" id="${g.id}-lista">` + itens.filter(g.cabe).map(m => item(m, true)).join('') + `</div>`;
+        <div class="nav-children ${aberto ? 'open' : ''}" id="${g.id}-lista">` + itens.filter(g.cabe).map(m => item(g.id === 'nav-ordens' && m.sub === 'todas' ? { ...m, label:'Todas as OS' } : m, true)).join('') + `</div>`;
     });
     return html;
   };
@@ -1588,6 +1589,9 @@ function navegarPara(page, sub = '') {
   fecharMenuMovel();
   if (page === 'fechamento' && ['novembro','outubro'].includes(sub)) {
     document.getElementById('nav-meses')?.classList.add('open'); document.getElementById('nav-meses-lista')?.classList.add('open');
+  }
+  if (page === 'ordens') {
+    document.getElementById('nav-ordens')?.classList.add('open'); document.getElementById('nav-ordens-lista')?.classList.add('open');
   }
   if (page === 'fila') {
     document.getElementById('nav-filas')?.classList.add('open'); document.getElementById('nav-filas-lista')?.classList.add('open');
