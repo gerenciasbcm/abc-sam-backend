@@ -7,6 +7,10 @@ import re
 import unicodedata
 
 PERFIS_OS = {"admin", "balcao", "inhome", "dtv", "mx", "estoque"}
+SETORES_NOME = {"balcao": "Balcão", "inhome": "In-Home", "mx": "MX", "dtv": "DTV", "troca": "Trocas",
+                "pecas_chegada": "Peças a chegar", "estoque": "Pedidos de peça", "outros": "Outros"}
+SETOR_PALAVRAS = [("in-home", "inhome"), ("in home", "inhome"), ("inhome", "inhome"), ("troca", "troca"),
+                  ("balcao", "balcao"), ("mx", "mx"), ("dtv", "dtv"), ("pecas a chegar", "pecas_chegada")]
 SUGESTOES = [
     "Quais OS vencem hoje?",
     "Quantas OS estão com prazo vencido?",
@@ -66,12 +70,34 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
         n = db.execute("SELECT COUNT(*) FROM pecas WHERE date(data_entrada) <= date(?, '-90 days')", [hoje_iso]).fetchone()[0]
         return {"ok": True, "resposta": f"{n} peça(s) estão no estoque há mais de 90 dias."}
 
-    if _tem(t, "balcao", "sem gspn", "nao abriu", "entrada no gspn"):
+    if _tem(t, "sem gspn", "nao abriu", "ainda nao abri", "entrada no gspn"):
         if perfil not in ("admin", "balcao"):
             return _negado("a fila do Balcão")
         n = db.execute("""SELECT COUNT(*) FROM ssam_os WHERE aberta=1 AND situacao<>?
             AND date(COALESCE(substr(entrada,1,10), substr(primeira_leitura,1,10))) >= date(?, '-30 days')""", [sem_gspn_const, hoje_brt]).fetchone()[0]
         return {"ok": True, "resposta": f"{n} OS do SSAM (até 30 dias) ainda não têm entrada no GSPN. A lista completa está em Entrada no GSPN (Balcão)."}
+
+    # Consulta de uma OS pelo número (6+ dígitos)
+    m = re.search(r"\b(\d{6,})\b", t)
+    if m:
+        if perfil not in PERFIS_OS:
+            return _negado("as ordens de serviço")
+        r = db.execute(f"SELECT o.so_nro, o.cliente, o.modelo, o.status, o.motivo, o.app_data, o.criado, o.tipo_servico, {setor_sql} AS setor FROM gspn_os o WHERE o.so_nro = ? AND o.ativa=1", [m.group(1)]).fetchone()
+        if not r:
+            return {"ok": True, "resposta": f"Não achei a OS {m.group(1)} entre as pendentes do GSPN. Ela pode já ter sido concluída ou ainda não ter sido lida."}
+        nome = SETORES_NOME.get(r["setor"], r["setor"])
+        txt = f"OS {r['so_nro']}: {r['cliente'] or '—'}, {r['modelo'] or '—'}. Fila: {nome}. Status {r['status'] or '—'}" + (f" ({r['motivo']})" if r["motivo"] else "") + f". Atendimento previsto: {r['app_data'] or 'sem data'}."
+        return {"ok": True, "resposta": txt}
+
+    # Quantas OS por fila/setor
+    if _tem(t, "quantas", "quantos", "total") and (_tem(t, " os", "ordem", "ordens", "aparelho", "fila") or True):
+        for chave, slug in SETOR_PALAVRAS:
+            if chave in t:
+                if perfil not in PERFIS_OS:
+                    return _negado("as filas de OS")
+                n = db.execute(f"SELECT COUNT(*) FROM gspn_os o WHERE o.ativa=1 AND {setor_sql}=?", [slug]).fetchone()[0]
+                atr = db.execute(f"SELECT COUNT(*) FROM gspn_os o WHERE o.ativa=1 AND {setor_sql}=? AND o.app_data IS NOT NULL AND o.app_data < ?", [slug, hoje_brt]).fetchone()[0]
+                return {"ok": True, "resposta": f"Fila {SETORES_NOME[slug]}: {n} OS ativas, {atr} com atendimento vencido."}
 
     if _tem(t, " os", "ordem", "ordens", "aparelho", "prazo", "vence", "venc", "peca", "atrasad") or t.startswith("os "):
         if perfil not in PERFIS_OS:
