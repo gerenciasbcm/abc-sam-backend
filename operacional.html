@@ -365,6 +365,13 @@ textarea.form-input { resize: vertical; min-height: 84px; }
   display: flex; flex-direction: column; gap: 14px;
   transition: box-shadow .2s, transform .2s, border-color .2s;
 }
+.stats-main { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.stats-main .stat-value { font-size: 40px; }
+.stats-main .stat-card { padding: 20px 22px 22px; }
+.stats-sec { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.stats-sec .stat-value { font-size: 24px; }
+.stats-sec .stat-card { padding: 12px 16px 14px; gap: 8px; }
+@media (max-width: 900px) { .stats-main { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .stat-card:hover { box-shadow: var(--shadow-md); transform: translateY(-1px); border-color: var(--border2); }
 .stat-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .stat-label { font-size: 13px; color: var(--text2); font-weight: 500; }
@@ -2160,12 +2167,14 @@ async function carregarDashboard() {
         statCard('Prazo vencido', d.os_atrasadas, d.os_atrasadas ? 'red' : 'green', 'clock', 'OS fora do prazo') +
         statCard('Vencem hoje', d.vencem_hoje, d.vencem_hoje ? 'amber' : '', 'cal', 'Precisam sair até o fim do dia') +
         statCard('Aguardando peça', d.aguardando_peca, 'purple', 'estoque', 'Paradas esperando a peça chegar') +
-        statCard('Balcão sem GSPN', d.balcao_sem_gspn, d.balcao_sem_gspn ? 'amber' : 'green', 'os', 'Recebidos, OS ainda não aberta') +
+        statCard('Balcão sem GSPN', d.balcao_sem_gspn, d.balcao_sem_gspn ? 'amber' : 'green', 'os', 'Recebidos, OS ainda não aberta');
+      wrap.classList.add('stats-main');
+      const secundarios = '<div class="stats-row stats-sec">' +
         statCard('Total de OS', d.total_os, 'blue', 'os', d.gspn ? `${d.gspn.ativas} vindas do GSPN` : '') +
         statCard('Tarefas para hoje', d.tarefas_hoje, d.tarefas_hoje ? 'amber' : '', 'cal') +
         statCard('Tarefas atrasadas', d.tarefas_atraso, d.tarefas_atraso ? 'red' : 'green', 'alert') +
         statCard('Peças +90 dias', d.pecas_criticas, d.pecas_criticas ? 'red' : '', 'estoque') +
-        statCard('Devoluções atrasadas', d.pecas_devolver, d.pecas_devolver ? 'red' : '', 'undo');
+        statCard('Devoluções atrasadas', d.pecas_devolver, d.pecas_devolver ? 'red' : '', 'undo') + '</div>';
       const faixa = alertas
         ? `<div class="alert-strip warn"><span class="i">${ic('alert')}</span><div><b>${alertas} ${alertas === 1 ? 'ponto precisa' : 'pontos precisam'} de atenção:</b> ${[
             d.os_atrasadas ? `${d.os_atrasadas} OS atrasada(s)` : '', d.tarefas_atraso ? `${d.tarefas_atraso} tarefa(s) atrasada(s)` : '',
@@ -2174,7 +2183,7 @@ async function carregarDashboard() {
         : `<div class="alert-strip ok"><span class="i">${ic('check')}</span><div><b>Tudo em dia.</b> Nenhuma pendência crítica no momento.</div></div>`;
       const cores = { 'Concluído':'green','Atrasado':'red','Pendente':'amber','Aguardando peça':'purple','Aguardando cliente':'gray','Agendado':'green' };
       const tot = d.os_por_status.reduce((a, r) => a + r.qtd, 0);
-      extra.innerHTML = faixa + `<div class="dash-grid"><div class="panel wide">
+      extra.innerHTML = secundarios + faixa + `<div class="dash-grid"><div class="panel wide">
         <div class="panel-head"><div><div class="panel-title">OS por status</div><div class="panel-sub">${tot} ${tot === 1 ? 'ordem' : 'ordens'} no total</div></div></div>
         <div class="panel-body">${d.os_por_status.length ? barras(d.os_por_status.map(r => ({ ...r, cor: cores[r.status] || '' })), tot) : vazio('os', 'Nenhuma OS cadastrada', 'Cadastre a primeira em Ordens de Serviço.')}</div></div></div>`;
       if (d.gspn) {
