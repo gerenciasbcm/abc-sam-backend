@@ -1122,6 +1122,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
             <select class="form-select" style="width:auto" id="visao-peca" onchange="filtrarPecas()" title="Que parte do estoque ver">
               <option value="loja">Estoque da loja</option>
               <option value="tecnico">Estoque técnico (por pessoa)</option>
+              <option value="semnome">Com técnico, sem o nome (conferir)</option>
               <option value="contigo">Samsung Contigo</option>
               <option value="todas">Todas as peças</option>
             </select>
@@ -3092,7 +3093,7 @@ function filtrarPecas(manter) {
   const lista = _pecas.filter(p =>
     (!q  || p.codigo.toLowerCase().includes(q) || p.descricao.toLowerCase().includes(q)) &&
     (!al || (al === 'devolver' ? p.devolucao_atrasada : p.alerta === al)) &&
-    (v === 'todas' || (v === 'contigo' ? p.contigo : v === 'tecnico' ? ((p.tecnicos || []).length || p.qtd_tecnico > 0) : !p.contigo)));
+    (v === 'todas' || (v === 'contigo' ? p.contigo : v === 'tecnico' ? (p.tecnicos || []).length : v === 'semnome' ? (!(p.tecnicos || []).length && p.qtd_tecnico > 0) : (!p.contigo && !(p.tecnicos || []).length && !(p.qtd_tecnico > 0)))));
   if (v === 'tecnico') return renderTecnicos();
   renderPecas(lista, manter === true);
 }
@@ -3118,7 +3119,9 @@ async function renderTecnicos() {
 function custoTxt(p) {
   return p.custo_real != null
     ? `R$ ${Number(p.custo_real).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}<div class="text-muted" style="font-size:11.5px">pedido ${esc(p.custo_real_pedido || '')} · ${fmtData(p.custo_real_data)}</div>`
-    : '<span class="text-muted">Ainda não lido do pedido</span>';
+    : (p.valor_unit != null && Number(p.valor_unit) > 0
+      ? `R$ ${Number(p.valor_unit).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}<div class="text-muted" style="font-size:11.5px">custo médio do GSPN · pedido ainda não lido</div>`
+      : '<span class="text-muted">Ainda não lido do pedido</span>');
 }
 
 async function marcarContigo(id, on) {
