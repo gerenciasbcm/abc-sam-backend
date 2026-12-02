@@ -199,6 +199,12 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .sb-brand-sub  { font-size: 12px; color: var(--sb-muted); }
 .aviso-dados { background:#fff4d6; border:1px solid #e8c766; color:#6b4a00; border-radius:8px; padding:9px 12px; margin-bottom:12px; font-size:13px; }
 .btn-problema { background:none; border:0; color:var(--sb-muted); font-size:12px; text-decoration:underline; cursor:pointer; padding:4px 0; text-align:left; }
+.boasvindas { position:fixed; inset:0; background:rgba(15,25,35,.55); display:grid; place-items:center; z-index:9999; padding:16px; }
+.bv-caixa { background:#fff; border-radius:14px; padding:22px 24px; max-width:440px; width:100%; box-shadow:0 12px 40px rgba(0,0,0,.25); }
+.bv-caixa h3 { margin:0 0 6px; font-size:18px; }
+.bv-caixa p { margin:0 0 8px; color:var(--text2,#555); font-size:14px; }
+.bv-caixa ul { margin:0 0 16px; padding-left:18px; font-size:14px; line-height:1.5; }
+.bv-caixa li { margin-bottom:6px; }
 .beta-tag { display:inline-block; margin-left:4px; padding:0 6px; border-radius:8px; background:#d9822b; color:#fff; font-size:10px; font-weight:600; line-height:16px; vertical-align:1px; }
 .sb-toggle {
   margin-left: auto; width: 30px; height: 30px; flex: none;
@@ -1697,6 +1703,31 @@ function iniciarApp() {
   salvarSessao();
   construirSidebar();
   navegarPara('dashboard');
+  try { boasVindas(); } catch (e) {}
+}
+
+const DICAS_PERFIL = {
+  admin:   ['O Dashboard mostra o que precisa de você hoje. Na Morgana você aprova o que ela aprendeu.', 'Em Sincronização você vê se a leitura do GSPN deu certo; em Usuários cria logins e redefine senhas.', 'Dúvida ou erro? Use "Reportar um problema" no fim do menu.'],
+  balcao:  ['Abra "Minha fila GSPN": é o seu trabalho do dia, já separado e com prazo.', 'Em "Entrada no GSPN (Balcão)" ficam as OS que ainda precisam de entrada.', 'Dúvida ou erro? Use "Reportar um problema" no fim do menu.'],
+  inhome:  ['Abra "Minha fila GSPN": é o seu trabalho do dia, já separado e com prazo.', 'A "Mesa de orçamentos" mostra o que espera a resposta do cliente.', 'Dúvida ou erro? Use "Reportar um problema" no fim do menu.'],
+  estoque: ['Em "Pedidos de peças" e "Peças aguardando chegada" fica o seu trabalho do dia.', 'Em "Estoque" use os filtros Loja, Técnico e Técnico sem nome. Em "Peças pendentes (GSPN)" estão os pedidos parados.', 'Dúvida ou erro? Use "Reportar um problema" no fim do menu.'],
+  dtv:     ['Abra "Minha fila GSPN": é o seu trabalho do dia, já separado e com prazo.', 'Marque a situação da OS (aguardando peça, aguardando cliente, agendado) para o gerente acompanhar.', 'Dúvida ou erro? Use "Reportar um problema" no fim do menu.'],
+  mx:      ['Abra "Minha fila GSPN": é o seu trabalho do dia, já separado e com prazo.', 'Marque a situação da OS (aguardando peça, aguardando cliente, agendado) para o gerente acompanhar.', 'Dúvida ou erro? Use "Reportar um problema" no fim do menu.']
+};
+function boasVindas() {
+  const chave = 'abcsam_boasvindas_' + (USUARIO.id || USUARIO.usuario || USUARIO.nome);
+  try { if (localStorage.getItem(chave)) return; } catch (e) { return; }
+  const dicas = DICAS_PERFIL[USUARIO.perfil] || DICAS_PERFIL.balcao;
+  const d = document.createElement('div');
+  d.id = 'boasvindas'; d.className = 'boasvindas';
+  d.innerHTML = `<div class="bv-caixa" role="dialog" aria-label="Primeiros passos"><h3>Bem-vindo ao ABC SAM <span class="beta-tag">beta</span></h3>
+    <p>Este painel está em fase de testes. Três dicas para começar:</p><ul>${dicas.map(x => '<li>' + esc(x) + '</li>').join('')}</ul>
+    <button class="btn btn-primary" type="button" onclick="fecharBoasVindas('${chave}')">Entendi</button></div>`;
+  document.body.appendChild(d);
+}
+function fecharBoasVindas(chave) {
+  try { localStorage.setItem(chave, '1'); } catch (e) {}
+  const d = document.getElementById('boasvindas'); if (d) d.remove();
 }
 
 function logout() {
