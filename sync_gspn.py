@@ -141,7 +141,8 @@ CREATE TABLE IF NOT EXISTS gspn_chaves (
     id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, criada_em TEXT, ativa INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS gspn_entradas (
-    so_nro TEXT PRIMARY KEY, asc_job TEXT, chave TEXT, criado TEXT, status TEXT, lida_em TEXT
+    so_nro TEXT PRIMARY KEY, asc_job TEXT, chave TEXT, criado TEXT, status TEXT, lida_em TEXT,
+    cliente TEXT, modelo TEXT, serie TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_gspn_ent_chave ON gspn_entradas (chave);
 CREATE TABLE IF NOT EXISTS ssam_os (
@@ -393,6 +394,58 @@ def _chave_job(v):
     return d.lstrip("0")
 
 
+def _norm_nome(v):
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(v or "")).encode("ascii", "ignore").decode().upper()
+    return re.sub(r"[^A-Z0-9]+", " ", t).strip()
+
+
+def _modelo_compativel(a, b):
+    a, b = re.sub(r"[^A-Z0-9]", "", str(a or "").upper()), re.sub(r"[^A-Z0-9]", "", str(b or "").upper())
+    if len(a) < 6 or len(b) < 6:
+        return False
+    return a[:8] == b[:8]
+
+
+def _dias_entre(d1, d2):
+    try:
+        return abs((datetime.strptime(str(d1)[:10], "%Y-%m-%d") - datetime.strptime(str(d2)[:10], "%Y-%m-%d")).days)
+    except ValueError:
+        return None
+
+
+def _cruzar_por_cliente(db, quando, usuario_id=None):
+    """Segunda chance para OS do SSAM que não bateram pelo ASC Job (ex.: In-Home sem ASC Job no GSPN).
+    Só confirma quando o nome do cliente é igual E há exatamente UMA OS candidata no GSPN, e o modelo é
+    compatível ou a data de entrada é de até 5 dias de diferença. Na dúvida, não confirma."""
+    cands = {}
+    for r in db.execute("SELECT so_nro, cliente, modelo, criado FROM gspn_entradas WHERE cliente IS NOT NULL AND cliente<>''").fetchall():
+        cands.setdefault(_norm_nome(r["cliente"]), {})[r["so_nro"]] = (r["modelo"], r["criado"])
+    for r in db.execute("SELECT so_nro, cliente, modelo, criado FROM gspn_os WHERE cliente IS NOT NULL AND cliente<>''").fetchall():
+        cands.setdefault(_norm_nome(r["cliente"]), {}).setdefault(r["so_nro"], (r["modelo"], r["criado"]))
+    n = 0
+    for r in db.execute("SELECT numero, cliente, modelo, entrada FROM ssam_os WHERE situacao <> ? AND cliente IS NOT NULL AND cliente<>''",
+                        (SSAM_NO_GSPN,)).fetchall():
+        c = cands.get(_norm_nome(r["cliente"]))
+        if not c:
+            continue
+        ok = []
+        for so, (mod, cri) in c.items():
+            d = _dias_entre(r["entrada"], cri)
+            if _modelo_compativel(r["modelo"], mod) or (d is not None and d <= 5):
+                ok.append(so)
+        if len(ok) != 1:
+            continue
+        so = ok[0]
+        db.execute("""UPDATE ssam_os SET situacao=?, so_gspn=?, no_gspn_em=?, atualizado_em=?,
+                      gspn_checagem='encontrada', gspn_checada_em=? WHERE numero=?""",
+                   (SSAM_NO_GSPN, so, quando, quando, quando, r["numero"]))
+        db.execute("INSERT INTO ssam_eventos (numero, tipo, detalhe, usuario_id) VALUES (?,?,?,?)",
+                   (r["numero"], "no_gspn", json.dumps({"so_gspn": so, "por": "cliente+modelo/data"}, ensure_ascii=False), usuario_id))
+        n += 1
+    return n
+
+
 def _ssam_cruzar(db, quando, usuario_id=None):
     """Marca como 'No GSPN' toda OS do SSAM cujo número aparece como ASC Job no GSPN (ativas ou já finalizadas).
     Idempotente: pode rodar depois de qualquer leitura (SSAM ou GSPN). Retorna quantas OS foram confirmadas agora."""
@@ -413,6 +466,7 @@ def _ssam_cruzar(db, quando, usuario_id=None):
             db.execute("INSERT INTO ssam_eventos (numero, tipo, detalhe, usuario_id) VALUES (?,?,?,?)",
                        (r["numero"], "no_gspn", json.dumps({"so_gspn": so}, ensure_ascii=False), usuario_id))
             n += 1
+    n += _cruzar_por_cliente(db, quando, usuario_id)
     return n
 
 
@@ -631,10 +685,14 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             job = _txt(r.get("asc_job"))
             if not so:
                 continue
-            db.execute("""INSERT INTO gspn_entradas (so_nro, asc_job, chave, criado, status, lida_em) VALUES (?,?,?,?,?,?)
+            db.execute("""INSERT INTO gspn_entradas (so_nro, asc_job, chave, criado, status, lida_em, cliente, modelo, serie)
+                          VALUES (?,?,?,?,?,?,?,?,?)
                           ON CONFLICT(so_nro) DO UPDATE SET asc_job=excluded.asc_job, chave=excluded.chave,
-                          criado=COALESCE(excluded.criado, criado), status=excluded.status, lida_em=excluded.lida_em""",
-                       (so, job, _chave_job(job) or None, _txt(r.get("criado")), _txt(r.get("status")), quando))
+                          criado=COALESCE(excluded.criado, criado), status=excluded.status, lida_em=excluded.lida_em,
+                          cliente=COALESCE(excluded.cliente, cliente), modelo=COALESCE(excluded.modelo, modelo),
+                          serie=COALESCE(excluded.serie, serie)""",
+                       (so, job, _chave_job(job) or None, _txt(r.get("criado")), _txt(r.get("status")), quando,
+                        _txt(r.get("cliente")), _txt(r.get("modelo")), _txt(r.get("serie"))))
             n += 1
         confirmadas = _ssam_cruzar(db, quando, g.usuario_id)
         db.commit()

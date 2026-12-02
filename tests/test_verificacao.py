@@ -123,3 +123,19 @@ def test_contigo_custo_tecnicos(tmp_path):
     assert {"pecas_tecnico", "pecas_custo"} <= t
     r1 = A._custos_ingest.__globals__["sqlite3"]  # módulo carregado
     assert r1
+
+
+def test_cruzar_por_cliente():
+    import sqlite3, sync_gspn as S
+    db = sqlite3.connect(":memory:"); db.row_factory = sqlite3.Row
+    db.executescript(S.SCHEMA)
+    for c in ("gspn_checagem", "gspn_checada_em", "gspn_checagem_obs"):
+        db.execute(f"ALTER TABLE ssam_os ADD COLUMN {c} TEXT")
+    db.execute("INSERT INTO gspn_entradas (so_nro, asc_job, chave, criado, status, cliente, modelo) VALUES ('4177000001','', '', '2026-12-01','x','Márcia  Verdolin','UN58U8500FGXZD')")
+    db.execute("INSERT INTO gspn_entradas (so_nro, asc_job, chave, criado, status, cliente, modelo) VALUES ('4177000002','', '', '2026-12-01','x','Ana Souza','SM-S928BLBUZTO')")
+    db.execute("INSERT INTO gspn_entradas (so_nro, asc_job, chave, criado, status, cliente, modelo) VALUES ('4177000003','', '', '2026-12-01','x','Ana Souza','SM-S928BLBUZTO')")
+    for n, cli, mod in (("1", "MARCIA VERDOLIN", "UN58U8500FGXZD"), ("2", "Ana Souza", "SM-S928BLBUZTO"), ("3", "Fulano", "SM-X")):
+        db.execute("INSERT INTO ssam_os (numero, chave, cliente, modelo, entrada) VALUES (?,?,?,?,'2026-12-01')", (n, n, cli, mod))
+    assert S._cruzar_por_cliente(db, "2026-12-02 10:00:00") == 1   # só a única candidata; Ana (2 candidatas) e Fulano ficam de fora
+    assert db.execute("SELECT so_gspn FROM ssam_os WHERE numero='1'").fetchone()[0] == "4177000001"
+    assert db.execute("SELECT gspn_checagem FROM ssam_os WHERE numero='2'").fetchone()[0] is None

@@ -288,6 +288,9 @@ def init_db():
                        ("contigo", "INTEGER NOT NULL DEFAULT 0"), ("contigo_em", "TEXT"), ("contigo_por", "INTEGER")):
         if nome not in cols:
             db.execute(f"ALTER TABLE pecas ADD COLUMN {nome} {tipo}")
+    if "cliente" not in {r[1] for r in db.execute("PRAGMA table_info(gspn_entradas)").fetchall()}:
+        for c_ in ("cliente", "modelo", "serie"):
+            db.execute(f"ALTER TABLE gspn_entradas ADD COLUMN {c_} TEXT")
     db.executescript("""
     CREATE TABLE IF NOT EXISTS pecas_tecnico (
         id INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT NOT NULL, tecnico TEXT NOT NULL,
