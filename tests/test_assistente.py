@@ -147,3 +147,52 @@ class TestModelos(unittest.TestCase):
         x = self.r2("qual o modelo interno do galaxy s30 fe"); self.assertNotIn("usa o código", x["resposta"]); self.assertIn("google.com/search", x["fonte"]["link"])
     def test_perfil_sem_os_nao_ve_contagem(self):
         self.assertNotIn("OS ativa", self.r2("modelo do s24 ultra", perfil="outro")["resposta"])
+
+
+class TestCores(unittest.TestCase):
+    def db(self):
+        db = banco()
+        for i, m in enumerate(["SM-S911BZKRZTO", "SM-S911BZKKZTO", "SM-S911BZGJZTO", "SM-S911BZWJZTO", "SM-S911BZAJZTO"]):
+            db.execute("INSERT INTO gspn_os (so_nro,cliente,modelo,status,app_data,ativa,area_auto) VALUES (?,?,?,?,?,1,'mx')", (str(100 + i), "x", m, "P", "2026-12-05"))
+        db.commit(); return db
+    def ask(self, txt, perfil="admin"):
+        return assistente.responder(self.db(), txt, perfil, 1, "2026-12-02", "2026-12-02", "No GSPN")
+    def test_conta_s23_preto(self):
+        self.assertIn("2 OS ativa(s) de Galaxy S23 preto (de 5", self.ask("quantas OS de S23 preto")["resposta"])
+    def test_branca_no_feminino(self):
+        self.assertIn("1 OS ativa(s) de Galaxy S23 branco", self.ask("quantas os do galaxy s23 branca")["resposta"])
+    def test_decodifica_codigo_completo(self):
+        x = self.ask("o que é SM-S911BZKRZTO"); self.assertIn("Galaxy S23", x["resposta"]); self.assertIn("preto", x["resposta"]); self.assertIn("Brasil", x["resposta"])
+    def test_cor_desconhecida_nao_chuta(self):
+        x = self.ask("o que é SM-S911BZAJZTO"); self.assertIn("não vou chutar", x["resposta"]); self.assertNotIn("cor preto", x["resposta"])
+    def test_perfil_sem_acesso(self):
+        self.assertFalse(self.ask("quantas OS de S23 preto", perfil="outro")["ok"])
+
+
+class TestCores(unittest.TestCase):
+    def mk(self):
+        db = banco(); assistente.garantir_tabelas(db)
+        db.execute("INSERT INTO gspn_os (so_nro,cliente,modelo,status,app_data,ativa,area_auto) VALUES ('4170000007','Ana','SM-G991BZIJZTO','P','2026-12-05',1,'mx')"); db.commit()
+        return db
+    def ask(self, db, t, perfil="admin"):
+        return assistente.responder(db, t, perfil, 1, "2026-12-02", "2026-12-02", "No GSPN")
+    def test_separar_codigo(self):
+        import conhecimento
+        self.assertEqual(conhecimento.separar_codigo("SM-G991BZIJZTO"), {"modelo": "G991", "regiao": "B", "cor": "ZIJ", "operadora": "ZTO"})
+        self.assertIsNone(conhecimento.separar_codigo("SM-G991B"))
+    def test_cor_da_descricao_gspn(self):
+        import conhecimento
+        self.assertEqual(conhecimento.cor_da_descricao("MOBILE,SM-G991B/DS,GRAY,ZTO"), "Cinza")
+        self.assertEqual(conhecimento.cor_da_descricao("MOBILE,SM-G991B,PINK,ZTO"), "Rosa")
+    def test_nao_sabe_nao_chuta_e_lista_para_ensinar(self):
+        db = self.mk(); x = self.ask(db, "qual a cor da OS 4170000007")
+        self.assertIn("ninguém me ensinou", x["resposta"]); self.assertEqual(assistente.cores_para_ensinar(db)[0]["sufixo"], "ZIJ")
+    def test_depois_de_ensinada_responde_com_fonte(self):
+        db = self.mk(); self.assertTrue(assistente.ensinar_cor(db, "G991", "ZIJ", "Rosa", 1, "GSPN Pesquisa de Modelo"))
+        x = self.ask(db, "qual a cor da OS 4170000007"); self.assertIn("Rosa", x["resposta"]); self.assertIn("GSPN", x["fonte"]["nome"])
+        self.assertEqual(assistente.cores_para_ensinar(db), [])
+        self.assertIn("Cor: Rosa", self.ask(db, "o que tem na OS 4170000007")["resposta"])
+    def test_entrada_invalida_recusada(self):
+        self.assertFalse(assistente.ensinar_cor(self.mk(), "x", "ZIJ", "Rosa", 1))
+    def test_perfil_sem_acesso_nao_ve_cor(self):
+        self.assertNotIn("Rosa", self.ask(self.mk(), "cor da OS 4170000007", perfil="outro")["resposta"])

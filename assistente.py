@@ -64,6 +64,42 @@ SUGESTAO = ("sugestao", "sugiro", "sugerir", "seria bom", "seria interessante", 
             "falta uma", "falta um", "deveria ter", "podia ter", "poderia ter", "melhorar", "ideia:")
 
 
+def cor_ensinada(db, codigo):
+    """Cor de um código completo (ex.: SM-S911BZGJZTO), só se um gerente já ensinou esse sufixo para o modelo."""
+    import conhecimento
+    p = conhecimento.separar_codigo(codigo)
+    if not p:
+        return None
+    try:
+        r = db.execute("SELECT cor, fonte FROM ia_cores WHERE modelo=? AND sufixo=?", [p["modelo"], p["cor"]]).fetchone()
+    except Exception:
+        return None
+    return (r["cor"], r["fonte"] or "gerência") if r else None
+
+
+def cores_para_ensinar(db, limite=8):
+    """Combinações modelo+sufixo de cor que existem nas OS mas ainda não têm cor ensinada (mais frequentes primeiro)."""
+    import conhecimento
+    cont = {}
+    for r in db.execute("SELECT modelo, COUNT(*) n FROM gspn_os WHERE ativa=1 AND modelo IS NOT NULL GROUP BY modelo").fetchall():
+        p = conhecimento.separar_codigo(r["modelo"])
+        if p:
+            cont[(p["modelo"], p["cor"])] = cont.get((p["modelo"], p["cor"]), 0) + r["n"]
+    sabidas = {(r["modelo"], r["sufixo"]) for r in db.execute("SELECT modelo, sufixo FROM ia_cores").fetchall()}
+    itens = [{"modelo": m, "sufixo": c, "os": n} for (m, c), n in cont.items() if (m, c) not in sabidas]
+    itens.sort(key=lambda x: -x["os"])
+    return itens[:limite]
+
+
+def ensinar_cor(db, modelo, sufixo, cor, admin_id, fonte="gerência"):
+    modelo, sufixo, cor = (modelo or "").strip().upper()[:6], (sufixo or "").strip().upper()[:3], (cor or "").strip()[:30]
+    if not re.fullmatch(r"[A-Z]\d{3}", modelo) or not re.fullmatch(r"[A-Z0-9]{3}", sufixo) or len(cor) < 3:
+        return False
+    db.execute("INSERT INTO ia_cores (modelo, sufixo, cor, ensinada_por, fonte) VALUES (?,?,?,?,?) ON CONFLICT(modelo, sufixo) DO UPDATE SET cor=excluded.cor, ensinada_por=excluded.ensinada_por, fonte=excluded.fonte, em=datetime('now')",
+               [modelo, sufixo, cor, admin_id, (fonte or "gerência")[:80]])
+    return True
+
+
 def registrar_retorno(db, usuario_id, perfil, tipo, texto):
     try:
         db.executescript(TABELAS)
@@ -86,8 +122,56 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
         registrar_retorno(db, usuario_id, perfil, "elogio", texto)
         return {"ok": True, "tipo": "retorno", "resposta": "Que bom saber disso, obrigada! Continuo por aqui. Se tiver uma ideia para eu ajudar melhor, é só escrever \"sugestão: ...\"."}
 
+    # Cor do aparelho: vem do código completo da OS; só diz a cor se um gerente já ensinou
+    if _tem(t, "cor ", "cor do", "qual cor", "que cor") and perfil in PERFIS_OS:
+        import conhecimento
+        cod = None
+        m = re.search(r"\b(\d{6,})\b", t)
+        if m:
+            r = db.execute("SELECT modelo FROM gspn_os WHERE so_nro=? AND ativa=1", [m.group(1)]).fetchone()
+            cod = r["modelo"] if r else None
+            if not r:
+                return {"ok": True, "resposta": f"Não achei a OS {m.group(1)} entre as pendentes do GSPN."}
+        else:
+            m = re.search(r"sm-?[a-z]\d{3}[a-z0-9]{7,8}", t)
+            cod = m.group(0).upper() if m else None
+        if cod:
+            p = conhecimento.separar_codigo(cod)
+            if not p:
+                return {"ok": True, "resposta": f"O modelo {cod} não tem o código completo com a cor, então não consigo dizer."}
+            achada = cor_ensinada(db, cod)
+            if achada:
+                cor, origem = achada
+                return {"ok": True, "tipo": "conhecimento", "resposta": f"{cod}: cor {cor} (final {p['cor']} no código).",
+                        "fonte": {"nome": f"Cor registrada a partir de: {origem}", "link": conhecimento.link_google(f"Samsung SM-{p['modelo']} cor {p['cor']}"), "consulta": f"SM-{p['modelo']} cor {p['cor']}", "rotulo": "Conferir no Google"}}
+            return {"ok": True, "tipo": "conhecimento", "resposta": f"No código {cod}, a cor é indicada por {p['cor']}, mas ninguém me ensinou o que {p['cor']} significa no SM-{p['modelo']}. Não vou chutar. Um gerente pode me ensinar em Memória da Morgana.",
+                    "fonte": {"nome": "Pesquisa sugerida", "link": conhecimento.link_google(f"Samsung SM-{p['modelo']} {p['cor']} cor"), "consulta": f"SM-{p['modelo']} {p['cor']} cor", "rotulo": "Pesquisar no Google"}}
+
     # Modelos Samsung: nome comercial <-> código interno (base curada + confirmação nas OS do sistema)
     import conhecimento
+    # Código completo: "o que é SM-S911BZKRZTO" -> modelo, cor e região
+    mc = re.search(r"sm-?[a-z]\d{3}[a-z]{3,4}[a-z0-9]{1,2}[a-z]{2,3}", t)
+    if mc:
+        d = conhecimento.decodificar(mc.group(0).upper())
+        if d:
+            achado = conhecimento.achar_codigo(d["prefixo"].lower())
+            nome = achado[0] if achado else None
+            cor = f"cor {d['cor']} (pelo padrão do código; confira no aparelho)" if d["cor"] else f"cor não identificada (código {d['cor_codigo']}); não vou chutar"
+            return {"ok": True, "tipo": "conhecimento", "resposta": f"{mc.group(0).upper()}: {nome or 'modelo ' + d['prefixo']}, {cor}" + (", versão Brasil (ZTO)." if d["brasil"] else "."),
+                    "fonte": {"nome": conhecimento.FONTE, "link": conhecimento.link_google("Samsung " + mc.group(0).upper()), "consulta": "Samsung " + mc.group(0).upper(), "rotulo": "Conferir no Google"}}
+    # Cor + modelo: "quantas OS de S23 preto"
+    cor_pedida = conhecimento.cor_no_texto(t)
+    if cor_pedida and _tem(t, "os", "ordem", "ordens", "quantas", "quantos", "aparelho", "tem"):
+        achado = conhecimento.achar_nome(t)
+        if achado:
+            if perfil not in PERFIS_OS:
+                return _negado("as ordens de serviço")
+            nome, cod = achado
+            n = db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND modelo LIKE ?", [cod + "_Z" + conhecimento.LETRA_POR_COR[cor_pedida] + "%"]).fetchone()[0]
+            tot = db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND modelo LIKE ?", [cod + "%"]).fetchone()[0]
+            return {"ok": True, "tipo": "conhecimento",
+                    "resposta": f"{n} OS ativa(s) de {nome} {cor_pedida} (de {tot} do modelo). A cor foi lida do código do aparelho; OS sem cor no código não entram na conta.",
+                    "fonte": {"nome": "Códigos das OS do próprio sistema + padrão de cores Samsung", "link": conhecimento.link_google(f"Samsung {nome} cor {cor_pedida} código do modelo"), "consulta": f"{nome} {cor_pedida}", "rotulo": "Conferir no Google"}}
     if _tem(t, "modelo", "codigo", "interno", "sm-", "sm "):
         achado = conhecimento.achar_nome(t)
         if achado:
@@ -167,7 +251,7 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
         if not r:
             return {"ok": True, "resposta": f"Não achei a OS {m.group(1)} entre as pendentes do GSPN. Ela pode já ter sido concluída ou ainda não ter sido lida."}
         nome = SETORES_NOME.get(r["setor"], r["setor"])
-        txt = f"OS {r['so_nro']}: {r['cliente'] or '—'}, {r['modelo'] or '—'}. Fila: {nome}. Status {r['status'] or '—'}" + (f" ({r['motivo']})" if r["motivo"] else "") + f". Atendimento previsto: {r['app_data'] or 'sem data'}."
+        txt = f"OS {r['so_nro']}: {r['cliente'] or '—'}, {r['modelo'] or '—'}. Fila: {nome}. Status {r['status'] or '—'}" + (f" ({r['motivo']})" if r["motivo"] else "") + f". Atendimento previsto: {r['app_data'] or 'sem data'}." + (lambda a: f" Cor: {a[0]}." if a else "")(cor_ensinada(db, r["modelo"]))
         return {"ok": True, "resposta": txt}
 
     # OS pelo nome do cliente ou modelo: "OS da Maria", "cliente João", "modelo S911"
@@ -236,6 +320,9 @@ CREATE TABLE IF NOT EXISTS ia_regras (
 CREATE TABLE IF NOT EXISTS ia_retornos (
     id INTEGER PRIMARY KEY AUTOINCREMENT, usuario_id INTEGER, perfil TEXT, tipo TEXT NOT NULL,  -- elogio | sugestao
     texto TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'novo', em TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS ia_cores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, modelo TEXT NOT NULL, sufixo TEXT NOT NULL, cor TEXT NOT NULL,
+    ensinada_por INTEGER, fonte TEXT, em TEXT DEFAULT (datetime('now')), UNIQUE (modelo, sufixo));
 CREATE INDEX IF NOT EXISTS ix_ia_regras_norm ON ia_regras (pergunta_norm, status);
 """
 

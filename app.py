@@ -1269,6 +1269,19 @@ def ia_retornos():
         LEFT JOIN usuarios u ON u.id=r.usuario_id ORDER BY (r.status='novo') DESC, r.id DESC LIMIT 30""").fetchall()
     return jsonify([dict(r) for r in rows])
 
+@app.route("/api/ia/cores", methods=["GET", "POST"])
+@requer_auth("admin")
+def ia_cores():
+    """Cores dos aparelhos (sufixo do código SM-XXXXYCCCZZZ). GET: o que falta ensinar. POST: lista de {modelo, sufixo, cor, fonte}."""
+    db = get_db(); assistente.garantir_tabelas(db)
+    if request.method == "POST":
+        itens = (request.get_json(silent=True) or {}).get("itens", [])[:300]
+        ok = sum(1 for i in itens if assistente.ensinar_cor(db, i.get("modelo"), i.get("sufixo"), i.get("cor"), g.usuario_id, i.get("fonte") or "gerência"))
+        db.commit()
+        return jsonify({"ok": True, "gravadas": ok})
+    return jsonify({"faltam": assistente.cores_para_ensinar(db, 12),
+                    "total_ensinadas": db.execute("SELECT COUNT(*) FROM ia_cores").fetchone()[0]})
+
 @app.route("/api/pergunta/<int:pid>/avaliar", methods=["POST"])
 @requer_auth()
 def pergunta_avaliar(pid):
