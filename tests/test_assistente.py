@@ -32,3 +32,7 @@ class TestAssistente(unittest.TestCase):
         self.assertFalse(r("balcão sem gspn", perfil="mx")["ok"])
     def test_nao_entendeu(self):
         x = r("qual a cor do céu"); self.assertFalse(x["ok"]); self.assertIn("Ainda não entendi", x["resposta"])
+
+class TestPalavraAmbigua(unittest.TestCase):
+    def test_receita_de_bolo_nao_e_financeiro(self):
+        x = r("receita de bolo"); self.assertIn("Ainda não entendi", x["resposta"])

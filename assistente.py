@@ -40,7 +40,7 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const)
         return {"ok": False, "resposta": "Escreva uma pergunta, por exemplo: " + SUGESTOES[0]}
 
     # Dados financeiros: só pelo menu Fechamento, nunca por aqui
-    if _tem(t, "fechamento", "financeir", "lucro", "faturamento", "receita", "credito a receber"):
+    if _tem(t, "fechamento", "financeir", "lucro", "faturamento", "credito a receber", "quanto ganhamos"):
         if perfil != "admin":
             return _negado("dados financeiros")
         return {"ok": True, "resposta": "Os números do fechamento ficam no menu Fechamento financeiro. Por aqui eu ainda não respondo sobre dinheiro, para não arriscar um valor errado."}
