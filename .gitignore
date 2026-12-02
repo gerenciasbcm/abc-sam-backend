@@ -5,3 +5,7 @@ operacional.db
 .env
 *.env
 .jwt_secret
+
+chave_drive.json
+pasta_drive.txt
+*-[0-9a-f]*.json

@@ -61,7 +61,24 @@ def main():
                 apagados += 1
     tam = os.path.getsize(base + ".db.gz") / 1024
     print(f"OK {base}.db.gz ({tam:.0f} KB, {n} tabelas); antigos apagados: {apagados}")
+    _enviar_drive(base + ".db.gz")
     return 0
+
+
+def _enviar_drive(caminho):
+    """Cópia fora do servidor (Google Drive). Falha aqui nunca invalida o backup local."""
+    status = os.path.join(DESTINO, "ultimo_envio_drive.txt")
+    try:
+        import enviar_drive
+        if not enviar_drive.configurado():
+            return
+        fid, nome = enviar_drive.enviar(caminho)
+        msg = "OK " + datetime.now().strftime("%Y-%m-%d %H:%M") + " " + nome
+    except Exception as e:
+        msg = "FALHOU " + datetime.now().strftime("%Y-%m-%d %H:%M") + " " + str(e)[:200]
+    print("Drive:", msg)
+    with open(status, "w") as f:
+        f.write(msg + "\n")
 
 
 if __name__ == "__main__":
