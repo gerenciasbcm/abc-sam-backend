@@ -3,6 +3,7 @@ ABC SAM — Backend Operacional
 Flask + SQLite + JWT
 """
 
+import validacao
 import sqlite3
 import hashlib
 import secrets
@@ -627,6 +628,9 @@ def criar_tarefa():
     titulo = (data.get("titulo") or "").strip()
     if not titulo:
         return jsonify({"erro": "Título obrigatório"}), 400
+    _e = validacao.tarefa(titulo, data.get("data_vencimento"))
+    if _e:
+        return jsonify({"erro": _e}), 400
 
     # Responsável: admin pode atribuir a qualquer um; outros só a si mesmo
     responsavel_id = data.get("responsavel_id") or g.usuario_id
@@ -793,6 +797,9 @@ def criar_ordem():
     numero_gspn = (data.get("numero_gspn") or "").strip()
     if not numero_gspn:
         return jsonify({"erro": "Número GSPN obrigatório"}), 400
+    _e = validacao.ordem(numero_gspn, data.get("cliente_tel"))
+    if _e:
+        return jsonify({"erro": _e}), 400
 
     tipo = (data.get("tipo") or "balcao").lower()
     if tipo not in TIPO_OS_VALIDOS:
@@ -949,6 +956,9 @@ def criar_peca():
     desc   = (data.get("descricao") or "").strip()
     if not codigo or not desc:
         return jsonify({"erro": "Código e descrição obrigatórios"}), 400
+    _e = validacao.peca(codigo, desc, data.get("quantidade") or 1, data.get("data_entrada"), data.get("prazo_devolucao"))
+    if _e:
+        return jsonify({"erro": _e}), 400
 
     cur = db.execute("""
         INSERT INTO pecas (codigo, descricao, quantidade, data_entrada, ordem_id,
@@ -1226,6 +1236,9 @@ def criar_usuario():
 
     if not nome or not usuario or not perfil_id:
         return jsonify({"erro": "Nome, usuário e perfil obrigatórios"}), 400
+    _e = validacao.usuario(nome, usuario)
+    if _e:
+        return jsonify({"erro": _e}), 400
 
     # Senha provisória aleatória, mostrada uma única vez a quem cria; o usuário troca no 1º acesso
     senha    = _senha_provisoria()

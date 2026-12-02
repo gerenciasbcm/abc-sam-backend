@@ -113,22 +113,22 @@ class SenhaProvisoria(unittest.TestCase):
         c = app.app.test_client()
         r = c.post("/api/auth/login", json={"usuario": "admin", "senha": "Teste#12345"})
         h = {"Authorization": "Bearer " + r.get_json()["token"]}
-        n1 = c.post("/api/usuarios", json={"nome": "A", "usuario": "a1", "perfil_id": 2}, headers=h)
-        n2 = c.post("/api/usuarios", json={"nome": "B", "usuario": "b1", "perfil_id": 2}, headers=h)
+        n1 = c.post("/api/usuarios", json={"nome": "Ana Teste", "usuario": "ana1", "perfil_id": 2}, headers=h)
+        n2 = c.post("/api/usuarios", json={"nome": "Beto Teste", "usuario": "beto1", "perfil_id": 2}, headers=h)
         s1, s2 = n1.get_json()["senha_provisoria"], n2.get_json()["senha_provisoria"]
         self.assertEqual(n1.status_code, 201)
         self.assertNotEqual(s1, s2)
         self.assertNotEqual(s1, "@Novasenha2029")
         self.assertGreaterEqual(len(s1), 10)
-        ok = c.post("/api/auth/login", json={"usuario": "a1", "senha": s1})
+        ok = c.post("/api/auth/login", json={"usuario": "ana1", "senha": s1})
         self.assertEqual(ok.status_code, 200)
         self.assertTrue(ok.get_json()["primeiro_acesso"])
         uid = n2.get_json()["id"]
         rs = c.patch("/api/usuarios/%d" % uid, json={"reset_senha": True}, headers=h)
         nova = rs.get_json()["senha_provisoria"]
         self.assertNotEqual(nova, s2)
-        self.assertEqual(c.post("/api/auth/login", json={"usuario": "b1", "senha": s2}).status_code, 401)
-        self.assertEqual(c.post("/api/auth/login", json={"usuario": "b1", "senha": nova}).status_code, 200)
+        self.assertEqual(c.post("/api/auth/login", json={"usuario": "beto1", "senha": s2}).status_code, 401)
+        self.assertEqual(c.post("/api/auth/login", json={"usuario": "beto1", "senha": nova}).status_code, 200)
 
     def test_senha_fixa_antiga_nao_existe_mais_no_codigo(self):
         for arq in ("app.py", "operacional.html", "index.html"):

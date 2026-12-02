@@ -130,6 +130,8 @@ svg { display: block; }
 .login-sub   { color: var(--text2); font-size: 13.5px; margin-bottom: 24px; }
 
 .form-group { margin-bottom: 16px; }
+.form-input.invalido, .form-select.invalido { border-color: var(--red, #c0392b); box-shadow: 0 0 0 3px rgba(192,57,43,.12); }
+.campo-msg { color: var(--red, #c0392b); font-size: 12px; margin-top: 4px; }
 .form-label { display: block; font-size: 12.5px; color: var(--text); margin-bottom: 6px; font-weight: 500; }
 
 .form-input, .form-select {
@@ -2875,13 +2877,38 @@ async function concluirTarefa(id) {
   } catch(e) { toast(e.message, 'err'); }
 }
 
+// ── Validação dos formulários (Etapa 4) ─────────────────────────────────────
+const RE_USR = /^[a-z0-9][a-z0-9._-]{2,29}$/, RE_COD = /^[A-Za-z0-9][A-Za-z0-9._\/ -]{2,39}$/, RE_OSN = /^[0-9A-Za-z.\-]{5,20}$/;
+function limparValidacao(ids) {
+  ids.forEach(id => { const e = document.getElementById(id); if (!e) return; e.classList.remove('invalido');
+    const m = e.parentNode.querySelector('.campo-msg'); if (m) m.remove(); });
+}
+// regras = [[idDoCampo, mensagemDeErro|null], ...]; mostra o erro embaixo de cada campo e foca o primeiro. Devolve true se tudo certo.
+function validarCampos(regras) {
+  limparValidacao(regras.map(r => r[0]));
+  let primeiro = null;
+  regras.forEach(([id, msg]) => {
+    if (!msg) return;
+    const e = document.getElementById(id); if (!e) return;
+    e.classList.add('invalido');
+    const m = document.createElement('div'); m.className = 'campo-msg'; m.textContent = msg; e.parentNode.appendChild(m);
+    if (!primeiro) primeiro = e;
+    e.addEventListener('input', () => { e.classList.remove('invalido'); const x = e.parentNode.querySelector('.campo-msg'); if (x) x.remove(); }, { once: true });
+  });
+  if (primeiro) primeiro.focus();
+  return !primeiro;
+}
+const _v = id => (document.getElementById(id) || { value: '' }).value.trim();
+const _dataOk = v => !v || /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v));
+
 async function salvarTarefa() {
   const titulo   = document.getElementById('tarefa-titulo').value.trim();
   const osGspn   = document.getElementById('tarefa-os-num').value.trim();
   const erro     = document.getElementById('tarefa-erro');
   erro.textContent = '';
 
-  if (!titulo) { erro.textContent = 'Título obrigatório.'; return; }
+  if (!validarCampos([['tarefa-titulo', !titulo ? 'Escreva o que precisa ser feito.' : titulo.length < 3 ? 'Use pelo menos 3 letras.' : titulo.length > 200 ? 'Máximo de 200 caracteres.' : null],
+                      ['tarefa-prazo', _dataOk(_v('tarefa-prazo')) ? null : 'Escolha uma data válida.']])) return;
 
   // Resolver ID da OS pelo número GSPN
   let ordemId = null;
@@ -3024,7 +3051,9 @@ async function salvarOS() {
   const erro = document.getElementById('os-erro');
   erro.textContent = '';
 
-  if (!gspn) { erro.textContent = 'Número GSPN obrigatório.'; return; }
+  const _tel = _v('os-tel').replace(/\D/g, '');
+  if (!validarCampos([['os-gspn', !gspn ? 'Informe o número da OS.' : !RE_OSN.test(gspn) ? 'Use de 5 a 20 caracteres: números, letras, ponto ou hífen.' : null],
+                      ['os-tel', _tel && (_tel.length < 8 || _tel.length > 13) ? 'Telefone inválido. Informe com DDD.' : null]])) return;
 
   const body = {
     numero_gspn: gspn,
@@ -3260,7 +3289,11 @@ async function salvarPeca() {
   const erro   = document.getElementById('peca-erro');
   erro.textContent = '';
 
-  if (!codigo || !desc) { erro.textContent = 'Código e descrição obrigatórios.'; return; }
+  const _q = Number(_v('peca-qtd')), _ent = _v('peca-entrada'), _dev = _v('peca-prazo-dev');
+  if (!validarCampos([['peca-codigo', !codigo ? 'Informe o código da peça.' : !RE_COD.test(codigo) ? 'Código inválido. Use letras, números e hífen (ex.: GH96-16718A).' : null],
+                      ['peca-desc', !desc ? 'Informe a descrição.' : desc.length < 3 ? 'Descreva com pelo menos 3 letras.' : null],
+                      ['peca-qtd', !Number.isInteger(_q) || _q < 1 || _q > 99999 ? 'Informe uma quantidade inteira de 1 a 99999.' : null],
+                      ['peca-prazo-dev', _dev && _ent && _dev < _ent ? 'O prazo de devolução não pode ser antes da entrada.' : null]])) return;
 
   const osGspn = document.getElementById('peca-os').value.trim();
   let ordemId  = null;
@@ -3377,7 +3410,8 @@ async function salvarUsuario() {
   const erro  = document.getElementById('usr-erro');
   erro.textContent = '';
 
-  if (!nome || !login) { erro.textContent = 'Nome e usuário obrigatórios.'; return; }
+  if (!validarCampos([['usr-nome', nome.length < 3 ? 'Informe o nome (pelo menos 3 letras).' : null],
+                      ['usr-login', !RE_USR.test(login) ? 'De 3 a 30 caracteres: letras minúsculas, números, ponto ou hífen, sem espaços (ex.: joao.silva).' : null]])) return;
 
   try {
     const r = await api('POST', '/api/usuarios', { nome, usuario: login, perfil_id: parseInt(perfil) });
@@ -3427,6 +3461,7 @@ async function carregarSync() {
 }
 async function salvarFeriado() {
   const data = document.getElementById('fer-data').value, descricao = document.getElementById('fer-desc').value.trim();
+  if (!validarCampos([['fer-data', /^\d{4}-\d{2}-\d{2}$/.test(data) ? null : 'Escolha a data.'], ['fer-desc', descricao.length < 3 ? 'Explique o motivo (ex.: Feriado municipal).' : null]])) return;
   try { await api('POST', '/api/feriados', { data, descricao }); toast('Dia sem expediente salvo.'); document.getElementById('fer-desc').value = ''; carregarSync(); }
   catch (e) { toast(e.message, 'err'); }
 }
