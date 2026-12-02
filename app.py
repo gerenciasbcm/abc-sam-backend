@@ -15,6 +15,7 @@ from flask import Flask, request, jsonify, g, send_from_directory, send_file
 
 import jwt as pyjwt
 import assistente
+import busca
 import sync_gspn
 import fechamento
 import indicadores
@@ -1224,6 +1225,11 @@ def dashboard():
         "pecas_devolver": pecas_devolver,
         "os_por_status":  por_status,
     })
+
+@app.route("/api/busca", methods=["GET"])
+@requer_auth()
+def busca_global():
+    return jsonify(busca.buscar(get_db(), request.args.get("q", ""), g.perfil, sync_gspn.SETOR_SQL))
 
 @app.route("/api/pergunta", methods=["POST"])
 @requer_auth()

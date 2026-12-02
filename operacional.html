@@ -386,6 +386,17 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .ask-sug textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--border2); border-radius: var(--radius-sm); padding: 8px 10px; font: inherit; }
 .ia-regra { display: flex; gap: 14px; justify-content: space-between; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .ia-btns { display: flex; gap: 8px; }
+.sb-busca { padding: 0 12px 8px; }
+.sb-busca input { width: 100%; box-sizing: border-box; min-height: 36px; border: 1px solid var(--border2); border-radius: 9px; padding: 0 10px; font: inherit; font-size: 13px; background: var(--surface2); }
+.sb-busca input:focus { outline: 0; border-color: var(--blue); box-shadow: var(--ring); background: #fff; }
+.collapsed .sb-busca { display: none; }
+.busca-res { position: fixed; left: 262px; top: 96px; width: 420px; max-width: calc(100vw - 280px); max-height: 70vh; overflow: auto; z-index: 500; background: #fff; border: 1px solid var(--border2); border-radius: var(--radius); box-shadow: var(--shadow-lg); }
+.busca-res[hidden] { display: none; }
+.busca-item { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--border); padding: 10px 14px; cursor: pointer; font: inherit; }
+.busca-item:hover { background: var(--blue-soft); }
+.busca-item .t { font-weight: 500; } .busca-item .s { font-size: 12.5px; color: var(--text2); }
+.busca-tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--surface3); color: var(--text2); margin-right: 6px; }
+@media (max-width: 900px) { .busca-res { left: 12px; right: 12px; width: auto; max-width: none; top: 64px; } }
 .stats-main { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .stats-main .stat-value { font-size: 40px; }
 .stats-main .stat-card { padding: 20px 22px 22px; }
@@ -801,12 +812,14 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div class="sb-avatar" id="sb-avatar">—</div>
         <div class="sb-user-txt"><div class="sb-user-nome" id="sb-nome">—</div><div class="sb-user-perfil" id="sb-perfil">—</div></div>
       </div>
+      <div class="sb-busca"><input id="busca-global" type="search" placeholder="Buscar OS, cliente, modelo" aria-label="Busca geral" autocomplete="off" oninput="buscarGlobal()"></div>
       <nav class="sb-nav" id="sb-nav"><!-- preenchido por JS conforme o perfil --></nav>
       <div class="sb-foot">
         <button class="btn-logout" onclick="logout()" title="Sair"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg><span class="logout-label">Sair</span></button>
         <div class="credito">Em desenvolvimento por Marlon Santos</div>
       </div>
     </aside>
+    <div id="busca-res" class="busca-res" hidden></div>
     <div class="sb-overlay" onclick="fecharMenuMovel()"></div>
 
     <div class="app-body">
@@ -2253,6 +2266,29 @@ async function carregarIaAdmin() {
 async function decidirRegra(id, acao) {
   try { await api('PATCH', `/api/ia/regras/${id}`, { acao }); carregarIaAdmin(); } catch (e) { toast('Não consegui salvar a decisão.', 'err'); }
 }
+
+let _buscaT = null;
+function buscarGlobal() {
+  clearTimeout(_buscaT);
+  const q = document.getElementById('busca-global').value.trim(), box = document.getElementById('busca-res');
+  if (q.length < 3) { box.hidden = true; return; }
+  _buscaT = setTimeout(async () => {
+    try {
+      const r = await api('GET', '/api/busca?q=' + encodeURIComponent(q));
+      window.__busca = r;
+      box.innerHTML = r.length ? r.map((i, n) => `<button class="busca-item" onclick="abrirBusca(${n})"><div class="t"><span class="busca-tag">${i.origem}</span>${esc(i.numero)} · ${esc(i.cliente)}</div><div class="s">${esc(i.modelo)} · ${esc(i.info)}</div></button>`).join('')
+        : '<div class="busca-item" style="cursor:default">Nada encontrado para essa busca.</div>';
+      box.hidden = false;
+    } catch (e) { box.hidden = true; }
+  }, 250);
+}
+function abrirBusca(n) {
+  const i = (window.__busca || [])[n]; if (!i) return;
+  document.getElementById('busca-res').hidden = true;
+  if (i.origem === 'SSAM') navegarPara('ssambalcao'); else navegarPara('fila', i.setor || '');
+  setTimeout(() => { if (i.origem === 'SSAM') { const f = document.querySelector('#ssamb-box .table-search'); if (f) { f.value = i.numero; ssambBusca(i.numero); } } else { const f = document.getElementById('fila-busca'); if (f) { f.value = i.numero; renderFila(); } } }, 500);
+}
+document.addEventListener('click', e => { const b = document.getElementById('busca-res'); if (b && !b.hidden && !e.target.closest('.busca-res, .sb-busca')) b.hidden = true; });
 async function carregarDashboard() {
   const wrap  = document.getElementById('dash-stats');
   const extra = document.getElementById('dash-extra');
