@@ -238,9 +238,11 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
     if _tem(t, "sem gspn", "nao abriu", "ainda nao abri", "entrada no gspn"):
         if perfil not in ("admin", "balcao"):
             return _negado("a fila do Balcão")
-        n = db.execute("""SELECT COUNT(*) FROM ssam_os WHERE aberta=1 AND situacao<>?
-            AND date(COALESCE(substr(entrada,1,10), substr(primeira_leitura,1,10))) >= date(?, '-30 days')""", [sem_gspn_const, hoje_brt]).fetchone()[0]
-        return {"ok": True, "resposta": f"{n} OS do SSAM (até 30 dias) ainda não têm entrada no GSPN. A lista completa está em Entrada no GSPN (Balcão)."}
+        base = """FROM ssam_os WHERE aberta=1 AND situacao<>?
+            AND date(COALESCE(substr(entrada,1,10), substr(primeira_leitura,1,10))) >= date(?, '-30 days')"""
+        n = db.execute("SELECT COUNT(*) " + base + " AND gspn_checagem='ausente'", [sem_gspn_const, hoje_brt]).fetchone()[0]
+        nv = db.execute("SELECT COUNT(*) " + base + " AND COALESCE(gspn_checagem,'')<>'ausente'", [sem_gspn_const, hoje_brt]).fetchone()[0]
+        return {"ok": True, "resposta": f"{n} OS do SSAM (até 30 dias) foram conferidas no GSPN e realmente não têm entrada. Outras {nv} não apareceram na leitura do GSPN, mas ainda não foram conferidas uma a uma, então não dá para afirmar que faltam. A lista está em Entrada no GSPN (Balcão)."}
 
     # Consulta de uma OS pelo número (6+ dígitos)
     m = re.search(r"\b(\d{6,})\b", t)

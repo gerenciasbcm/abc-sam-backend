@@ -256,6 +256,13 @@ def init_db():
                    ("agenda_data", "TEXT"), ("agenda_hora", "TEXT"), ("agenda_lida", "INTEGER DEFAULT 0"), ("garantia", "TEXT")):
         if _n not in _co:
             db.execute(f"ALTER TABLE gspn_os ADD COLUMN {_n} {_t}")
+    _cs = {r[1] for r in db.execute("PRAGMA table_info(ssam_os)").fetchall()}
+    for _n, _t in (("gspn_checagem", "TEXT"), ("gspn_checada_em", "TEXT"), ("gspn_checagem_obs", "TEXT")):
+        if _cs and _n not in _cs:
+            db.execute(f"ALTER TABLE ssam_os ADD COLUMN {_n} {_t}")
+    _ce = {r[1] for r in db.execute("PRAGMA table_info(gspn_execucoes)").fetchall()}
+    if _ce and "janela_de" not in _ce:
+        db.execute("ALTER TABLE gspn_execucoes ADD COLUMN janela_de TEXT")
     db.execute("""CREATE TABLE IF NOT EXISTS gspn_ow (so_nro TEXT PRIMARY KEY, analise_em TEXT, apresentado_em TEXT, valor TEXT,
                   resultado TEXT, visita_em TEXT, pecas_pedidas_em TEXT, msg_enviada_em TEXT, concluido_em TEXT, entregue_em TEXT,
                   atualizado_por INTEGER, atualizado_em TEXT)""")
@@ -1208,7 +1215,7 @@ def dashboard():
         vencem_hoje += db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND app_data = ?", (brt,)).fetchone()[0]
         aguard_peca += db.execute(f"SELECT COUNT(*) FROM gspn_os o WHERE o.ativa=1 AND {sync_gspn.SETOR_SQL}='pecas_chegada'").fetchone()[0]
     try:
-        balcao_sem = db.execute("""SELECT COUNT(*) FROM ssam_os WHERE aberta=1 AND situacao<>?
+        balcao_sem = db.execute("""SELECT COUNT(*) FROM ssam_os WHERE aberta=1 AND situacao<>? AND gspn_checagem='ausente'
             AND date(COALESCE(substr(entrada,1,10), substr(primeira_leitura,1,10))) >= date(?, '-30 days')""",
             (sync_gspn.SSAM_NO_GSPN, brt)).fetchone()[0]
     except Exception:

@@ -392,8 +392,9 @@ def _ssam_cruzar(db, quando, usuario_id=None):
     for r in db.execute("SELECT numero, chave FROM ssam_os WHERE situacao <> ?", (SSAM_NO_GSPN,)).fetchall():
         so = jobs.get(r["chave"])
         if so:
-            db.execute("UPDATE ssam_os SET situacao=?, so_gspn=?, no_gspn_em=?, atualizado_em=? WHERE numero=?",
-                       (SSAM_NO_GSPN, so, quando, quando, r["numero"]))
+            db.execute("""UPDATE ssam_os SET situacao=?, so_gspn=?, no_gspn_em=?, atualizado_em=?,
+                          gspn_checagem='encontrada', gspn_checada_em=? WHERE numero=?""",
+                       (SSAM_NO_GSPN, so, quando, quando, quando, r["numero"]))
             db.execute("INSERT INTO ssam_eventos (numero, tipo, detalhe, usuario_id) VALUES (?,?,?,?)",
                        (r["numero"], "no_gspn", json.dumps({"so_gspn": so}, ensure_ascii=False), usuario_id))
             n += 1
@@ -423,8 +424,9 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         if body.get("os_escopo_completo") and not os_in:
             return jsonify({"erro": "Lista de OS vazia não pode ser tratada como completa."}), 400
 
-        cur = db.execute("INSERT INTO gspn_execucoes (iniciada_em, origem, status, usuario_id) VALUES (?,?,?,?)",
-                         (agora(), body.get("origem") or "agendada", "ok", g.usuario_id))
+        cur = db.execute("INSERT INTO gspn_execucoes (iniciada_em, origem, status, usuario_id, janela_de) VALUES (?,?,?,?,?)",
+                         (agora(), body.get("origem") or "agendada", "ok", g.usuario_id,
+                          (_txt(body.get("janela_criacao_de")) or None)))
         ex = cur.lastrowid
         hoje_iso = datetime.now(BRT).date().isoformat()
         ev = []
@@ -580,6 +582,75 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         return {"os_lidas": len(vistos), "novas": novas, "fechadas_no_ssam": saidas, "confirmadas_no_gspn": confirmadas,
                 "aguardando_entrada_no_gspn": sem_gspn}, 201
 
+    def _verificar_entradas(corpo):
+        """Recebe a conferência feita DIRETO no GSPN, OS por OS (só leitura).
+        - encontrada: a OS tem entrada (nº da SO obrigatório) -> vira 'No GSPN'.
+        - ausente: SÓ vale se a consulta foi completa (campo 'completa': true) e descreve onde buscou ('escopo').
+        - falha: a consulta não aconteceu ou veio incompleta -> NÃO muda a classificação."""
+        db = get_db()
+        lista = corpo.get("consultas") or []
+        if not isinstance(lista, list) or not lista:
+            return {"erro": "Envie 'consultas' com o resultado de cada OS conferida no GSPN."}, 400
+        quando = agora()
+        cont = {"encontrada": 0, "ausente": 0, "falha": 0, "ignorada": 0}
+        for c in lista:
+            num = _txt(c.get("numero"))
+            row = db.execute("SELECT numero, situacao, gspn_checagem FROM ssam_os WHERE numero=?", (num,)).fetchone() if num else None
+            res = _txt(c.get("resultado"))
+            if not row or res not in ("encontrada", "ausente", "falha"):
+                cont["ignorada"] += 1
+                continue
+            escopo = (_txt(c.get("escopo")) or "")[:300]
+            if res == "encontrada":
+                so = _txt(c.get("so_nro"))
+                if not so:
+                    cont["ignorada"] += 1
+                    continue
+                db.execute("""UPDATE ssam_os SET situacao=?, so_gspn=?, no_gspn_em=COALESCE(?, no_gspn_em, ?), atualizado_em=?,
+                              gspn_checagem='encontrada', gspn_checada_em=?, gspn_checagem_obs=? WHERE numero=?""",
+                           (SSAM_NO_GSPN, so, _txt(c.get("entrada_gspn")), quando, quando, quando, escopo or None, num))
+                db.execute("INSERT INTO ssam_eventos (numero, tipo, detalhe, usuario_id) VALUES (?,?,?,?)",
+                           (num, "gspn_verificada_encontrada",
+                            json.dumps({"so_gspn": so, "entrada_gspn": _txt(c.get("entrada_gspn")), "antes": row["gspn_checagem"] or "nao_verificada"}, ensure_ascii=False), g.usuario_id))
+            elif res == "ausente":
+                if c.get("completa") is not True or not escopo:
+                    cont["ignorada"] += 1   # consulta sem comprovação de que foi completa não prova ausência
+                    continue
+                if row["situacao"] == SSAM_NO_GSPN:
+                    cont["ignorada"] += 1   # já confirmada como existente: ausência não sobrescreve
+                    continue
+                db.execute("UPDATE ssam_os SET gspn_checagem='ausente', gspn_checada_em=?, gspn_checagem_obs=? WHERE numero=?",
+                           (quando, escopo, num))
+                db.execute("INSERT INTO ssam_eventos (numero, tipo, detalhe, usuario_id) VALUES (?,?,?,?)",
+                           (num, "gspn_verificada_ausente", json.dumps({"escopo": escopo}, ensure_ascii=False), g.usuario_id))
+            else:
+                db.execute("INSERT INTO ssam_eventos (numero, tipo, detalhe, usuario_id) VALUES (?,?,?,?)",
+                           (num, "gspn_verificacao_falhou", json.dumps({"erro": (_txt(c.get("erro")) or "")[:300]}, ensure_ascii=False), g.usuario_id))
+            cont[res] += 1
+        db.commit()
+        return cont, 201
+
+    def _a_verificar(limite=200):
+        """OS abertas no SSAM (até 30 dias) que ainda não têm entrada confirmada e não foram conferidas direto no GSPN."""
+        db = get_db()
+        hoje = datetime.now(BRT).date().isoformat()
+        rows = db.execute("""SELECT numero, entrada, cliente, modelo, gspn_checagem, gspn_checada_em FROM ssam_os
+                             WHERE aberta=1 AND situacao<>? AND COALESCE(gspn_checagem,'')<>'ausente'
+                               AND date(COALESCE(substr(entrada,1,10), substr(primeira_leitura,1,10))) >= date(?, '-30 days')
+                             ORDER BY COALESCE(entrada, primeira_leitura) DESC LIMIT ?""", (SSAM_NO_GSPN, hoje, limite)).fetchall()
+        return {"total": len(rows), "os": rows_to_list(rows)}
+
+    @app.route("/api/sync/verificar-entradas", methods=["POST"])
+    @requer_auth("admin")
+    def sync_verificar_entradas():
+        r, cod = _verificar_entradas(request.get_json(silent=True) or {})
+        return jsonify(r), cod
+
+    @app.route("/api/sync/a-verificar", methods=["GET"])
+    @requer_auth("admin")
+    def sync_a_verificar():
+        return jsonify(_a_verificar())
+
     @app.route("/api/sync/ingest-ssam", methods=["POST"])
     @requer_auth("admin")
     def sync_ingest_ssam():
@@ -596,6 +667,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         for r in db.execute("""SELECT * FROM ssam_os WHERE aberta=1 AND situacao<>? ORDER BY COALESCE(entrada, primeira_leitura), numero""",
                             (SSAM_NO_GSPN,)).fetchall():
             d = dict(r)
+            d["estado_entrada"] = "confirmada_sem_entrada" if d.get("gspn_checagem") == "ausente" else "nao_verificada"
             try:
                 base = (d["entrada"] or d["primeira_leitura"] or "")[:10]
                 d["dias"] = (hoje - date.fromisoformat(base)).days
@@ -624,7 +696,9 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         feitas = rows_to_list(db.execute("""SELECT numero, cliente, modelo, so_gspn, no_gspn_em FROM ssam_os
                                             WHERE situacao=? ORDER BY no_gspn_em DESC LIMIT 20""", (SSAM_NO_GSPN,)).fetchall())
         ult = db.execute("SELECT * FROM ssam_leituras ORDER BY id DESC LIMIT 1").fetchone()
+        conf = sum(1 for d in itens if d["estado_entrada"] == "confirmada_sem_entrada")
         return jsonify({"itens": itens, "confirmadas_recentes": feitas, "situacoes": SSAM_SITUACOES,
+                        "confirmadas_sem_entrada": conf, "nao_verificadas": len(itens) - conf,
                         "ultima_leitura": dict(ult) if ult else None, "total_aberto": total_aberto})
 
     @app.route("/api/ssam/balcao/<path:numero>", methods=["PATCH"])
@@ -683,6 +757,11 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             r = sync_ingest.__wrapped__()
         elif tipo == "estoque":
             r = app.view_functions["importar_pecas_gspn"].__wrapped__()
+        elif tipo == "verificar":
+            r = _verificar_entradas(corpo)
+            return json.dumps(r[0], ensure_ascii=False), r[1], {"Content-Type": "text/plain; charset=utf-8"}
+        elif tipo == "a_verificar":
+            return json.dumps(_a_verificar(), ensure_ascii=False), 200, {"Content-Type": "text/plain; charset=utf-8"}
         elif tipo == "ssam":
             r = _ssam_ingest(corpo)
             return json.dumps(r[0], ensure_ascii=False), r[1], {"Content-Type": "text/plain; charset=utf-8"}
@@ -834,7 +913,15 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             elif dias >= 50:
                 chegando += 1
         itens.sort(key=lambda x: -x["dias"])
-        return jsonify({"itens": itens, "chegando": chegando, "hoje": hoje_d.isoformat()})
+        # Cobertura da leitura: a lista só é completa se a última leitura bem-sucedida alcançou OS abertas há 60 dias ou mais
+        ex = db.execute("SELECT iniciada_em, janela_de FROM gspn_execucoes WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
+        mais_antiga = db.execute("SELECT MIN(criado) m FROM gspn_os WHERE ativa=1 AND criado IS NOT NULL AND criado<>''").fetchone()["m"]
+        jan = _d(ex["janela_de"]) if ex and ex["janela_de"] else None
+        completa = bool(jan and (hoje_d - jan).days >= 60)
+        cobertura = {"completa": completa, "janela_de": ex["janela_de"] if ex else None,
+                     "ultima_leitura": ex["iniciada_em"] if ex else None, "mais_antiga_lida": mais_antiga,
+                     "dias_mais_antiga": (hoje_d - _d(mais_antiga)).days if _d(mais_antiga) else None}
+        return jsonify({"itens": itens, "chegando": chegando, "hoje": hoje_d.isoformat(), "cobertura": cobertura})
 
     @app.route("/api/gspn/reclassificar", methods=["POST"])
     @requer_auth("admin")

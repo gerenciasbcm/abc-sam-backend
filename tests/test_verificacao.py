@@ -1,0 +1,81 @@
+"""Entrada no GSPN: 'sem entrada' só vale depois de conferida direto no GSPN; descarte avisa quando a leitura não cobre 60 dias."""
+import json, os, sys, unittest
+from datetime import date, timedelta
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_seguranca import carregar_app
+
+
+class Verificacao(unittest.TestCase):
+    def setUp(self):
+        self.app, _ = carregar_app()
+        self.c = self.app.app.test_client()
+        r = self.c.post("/api/auth/login", json={"usuario": "admin", "senha": "Teste#12345"})
+        self.h = {"Authorization": "Bearer " + r.get_json()["token"]}
+        hoje = date.today()
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            for n in ("200001", "200002", "200003"):
+                db.execute("""INSERT INTO ssam_os (numero, chave, entrada, primeira_leitura, ultima_leitura, aberta)
+                              VALUES (?,?,?,?,?,1)""", (n, n, hoje.isoformat(), hoje.isoformat(), hoje.isoformat()))
+            db.commit()
+
+    def balcao(self):
+        return {i["numero"]: i for i in self.c.get("/api/ssam/balcao", headers=self.h).get_json()["itens"]}
+
+    def verificar(self, consultas):
+        return self.c.post("/api/sync/verificar-entradas", json={"consultas": consultas}, headers=self.h)
+
+    def test_nada_e_sem_entrada_antes_de_conferir(self):
+        b = self.balcao()
+        self.assertEqual({i["estado_entrada"] for i in b.values()}, {"nao_verificada"})
+
+    def test_ausente_exige_consulta_completa(self):
+        self.verificar([{"numero": "200001", "resultado": "ausente"},
+                        {"numero": "200002", "resultado": "ausente", "completa": False, "escopo": "x"}])
+        self.assertEqual(self.balcao()["200001"]["estado_entrada"], "nao_verificada")
+        self.assertEqual(self.balcao()["200002"]["estado_entrada"], "nao_verificada")
+        self.verificar([{"numero": "200001", "resultado": "ausente", "completa": True, "escopo": "ASC Job, todas as datas e status"}])
+        self.assertEqual(self.balcao()["200001"]["estado_entrada"], "confirmada_sem_entrada")
+
+    def test_falha_nao_muda_classificacao(self):
+        self.verificar([{"numero": "200003", "resultado": "falha", "erro": "GSPN fora"}])
+        self.assertEqual(self.balcao()["200003"]["estado_entrada"], "nao_verificada")
+
+    def test_encontrada_vira_no_gspn_e_corrige_ausente_anterior(self):
+        self.verificar([{"numero": "200001", "resultado": "ausente", "completa": True, "escopo": "e"}])
+        self.verificar([{"numero": "200001", "resultado": "encontrada", "so_nro": "4177000001", "entrada_gspn": "2026-11-20"}])
+        self.assertNotIn("200001", self.balcao())
+        with self.app.app.app_context():
+            r = self.app.get_db().execute("SELECT situacao, so_gspn, gspn_checagem FROM ssam_os WHERE numero='200001'").fetchone()
+            self.assertEqual((r[0], r[1], r[2]), ("No GSPN", "4177000001", "encontrada"))
+
+    def test_ausente_nao_sobrescreve_no_gspn(self):
+        self.verificar([{"numero": "200002", "resultado": "encontrada", "so_nro": "4177000002"}])
+        self.verificar([{"numero": "200002", "resultado": "ausente", "completa": True, "escopo": "e"}])
+        with self.app.app.app_context():
+            self.assertEqual(self.app.get_db().execute("SELECT situacao FROM ssam_os WHERE numero='200002'").fetchone()[0], "No GSPN")
+
+    def test_a_verificar_lista_so_as_nao_conferidas(self):
+        self.verificar([{"numero": "200001", "resultado": "ausente", "completa": True, "escopo": "e"}])
+        nums = {o["numero"] for o in self.c.get("/api/sync/a-verificar", headers=self.h).get_json()["os"]}
+        self.assertEqual(nums, {"200002", "200003"})
+
+    def test_descarte_avisa_cobertura_incompleta(self):
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            db.execute("""INSERT INTO gspn_os (so_nro, asc_job, criado, tipo_servico, status, ativa)
+                          VALUES ('4170000001','1',?, 'Balcão','Pendente',1)""", ((date.today() - timedelta(days=30)).isoformat(),))
+            db.execute("INSERT INTO gspn_execucoes (iniciada_em, status) VALUES ('2026-12-02 09:00','ok')")
+            db.commit()
+        r = self.c.get("/api/gspn/descarte", headers=self.h).get_json()
+        self.assertFalse(r["cobertura"]["completa"])
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            db.execute("INSERT INTO gspn_execucoes (iniciada_em, status, janela_de) VALUES ('2026-12-02 10:00','ok',?)",
+                       ((date.today() - timedelta(days=120)).isoformat(),))
+            db.commit()
+        self.assertTrue(self.c.get("/api/gspn/descarte", headers=self.h).get_json()["cobertura"]["completa"])
+
+
+if __name__ == "__main__":
+    unittest.main()

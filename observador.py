@@ -68,15 +68,15 @@ def observar(db, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const, setor_s
     # 3) Balcão: OS do SSAM sem entrada no GSPN, perto de sair da janela de 30 dias
     if perfil in ("admin", "balcao"):
         try:
-            tot = db.execute("""SELECT COUNT(*) FROM ssam_os WHERE aberta=1 AND situacao<>?
+            tot = db.execute("""SELECT COUNT(*) FROM ssam_os WHERE aberta=1 AND situacao<>? AND gspn_checagem='ausente'
                 AND date(COALESCE(substr(entrada,1,10), substr(primeira_leitura,1,10))) >= date(?, '-30 days')""", [sem_gspn_const, hoje_brt]).fetchone()[0]
-            velhas = db.execute("""SELECT COUNT(*) FROM ssam_os WHERE aberta=1 AND situacao<>?
+            velhas = db.execute("""SELECT COUNT(*) FROM ssam_os WHERE aberta=1 AND situacao<>? AND gspn_checagem='ausente'
                 AND date(COALESCE(substr(entrada,1,10), substr(primeira_leitura,1,10))) BETWEEN date(?, '-30 days') AND date(?, '-20 days')""",
                                 [sem_gspn_const, hoje_brt, hoje_brt]).fetchone()[0]
         except Exception:
             tot = velhas = 0
         if tot:
-            add("alta" if velhas else "media", f"{tot} OS do balcão ainda não têm entrada no GSPN",
+            add("alta" if velhas else "media", f"{tot} OS do balcão foram conferidas no GSPN e não têm entrada",
                 (f"{velhas} delas têm entre 20 e 30 dias e estão perto de sair desta lista sem serem lançadas. " if velhas else "") + "Sem a entrada no GSPN a OS não anda.",
                 "Lance primeiro as mais antigas.", "ssambalcao")
 

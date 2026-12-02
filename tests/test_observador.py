@@ -8,7 +8,7 @@ def banco():
     CREATE TABLE tarefas (titulo TEXT, status TEXT, data_vencimento TEXT, responsavel_id INTEGER);
     CREATE TABLE usuarios (id INTEGER, nome TEXT);
     CREATE TABLE pecas (data_entrada TEXT, status TEXT);
-    CREATE TABLE ssam_os (aberta INTEGER, situacao TEXT, entrada TEXT, primeira_leitura TEXT);
+    CREATE TABLE ssam_os (aberta INTEGER, situacao TEXT, entrada TEXT, primeira_leitura TEXT, gspn_checagem TEXT);
     CREATE TABLE gspn_execucoes (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT, concluida_em TEXT, mensagem TEXT);
     INSERT INTO usuarios VALUES (2,'Ana');
     """)
@@ -34,7 +34,7 @@ class TestObservador(unittest.TestCase):
         self.assertEqual(obs(db, "balcao", 3)[0]["titulo"], "Nada urgente agora")
         self.assertIn("Ana", [o for o in obs(db) if "tarefa" in o["titulo"]][0]["detalhe"])
     def test_balcao_perto_de_sair_da_lista(self):
-        db = banco(); db.execute("INSERT INTO ssam_os VALUES (1,'Aberta','2026-11-07',NULL)")
+        db = banco(); db.execute("INSERT INTO ssam_os VALUES (1,'Aberta','2026-11-07',NULL,'ausente')")
         x = obs(db, "balcao"); self.assertEqual(x[0]["nivel"], "alta"); self.assertIn("20 e 30", x[0]["detalhe"])
     def test_perfil_sem_acesso_a_os_nao_ve_filas(self):
         db = banco()
