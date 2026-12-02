@@ -12,7 +12,7 @@
 
 :root {
   /* superfícies e texto */
-  --bg:       #F4F6FA;
+  --bg:       #F3F5F6;
   --surface1: #FFFFFF;
   --surface2: #F8FAFC;
   --surface3: #EEF2F7;
@@ -22,16 +22,16 @@
   --text2:    #5B6577;
   --text3:    #8A94A6;
   /* identidade */
-  --blue:     #2954E5;
-  --blue-lt:  #3B6BF5;
-  --blue-dk:  #1B3FB8;
-  --blue-soft:#EAF0FF;
+  --blue:     #0B5C5C;
+  --blue-lt:  #0F7373;
+  --blue-dk:  #08403F;
+  --blue-soft:#E3F0F0;
   --green:    #12A370;  --green-soft:#E3F6EC;  --green-ink:#0E7A4E;
   --amber:    #C77700;  --amber-soft:#FFF4DC;  --amber-ink:#9A5B00;
   --red:      #D92D45;  --red-soft:#FDECEF;    --red-ink:#B42336;
   --purple:   #6E4BE0;  --purple-soft:#F1ECFF; --purple-ink:#5B3BC4;
   /* menu lateral */
-  --sb-bg:    #0E1526;
+  --sb-bg:    #0C1F24;
   --sb-text:  #A9B4CC;
   --sb-muted: #7C89A8;
   --font:     'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -44,7 +44,7 @@
   --shadow-sm: 0 1px 2px rgba(16,24,40,.05);
   --shadow-md: 0 8px 20px -6px rgba(16,24,40,.12), 0 2px 6px -2px rgba(16,24,40,.06);
   --shadow-lg: 0 28px 60px -16px rgba(16,24,40,.32);
-  --ring: 0 0 0 3px rgba(41,84,229,.16);
+  --ring: 0 0 0 3px rgba(11,92,92,.2);
 }
 
 body {
@@ -121,7 +121,7 @@ svg { display: block; }
   display: grid; place-items: center;
   font-weight: 700; font-size: 13px; letter-spacing: .02em;
   color: #fff;
-  box-shadow: 0 6px 14px -4px rgba(41,84,229,.55), inset 0 1px 0 rgba(255,255,255,.25);
+  box-shadow: 0 6px 14px -4px rgba(11,92,92,.5), inset 0 1px 0 rgba(255,255,255,.25);
   flex: none;
 }
 .login-logo-text { font-weight: 600; font-size: 15px; }
@@ -1670,7 +1670,7 @@ function indSpark(k) {
   let pts = vs.map((v, i) => v === null ? null : [X(i), Y(v)]);
   const linha = pts.filter(Boolean).map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
   const meta = k.meta != null ? `<line x1="0" x2="${W}" y1="${Y(k.meta).toFixed(1)}" y2="${Y(k.meta).toFixed(1)}" stroke="#8A94A6" stroke-dasharray="3 3" stroke-width="1"/>` : '';
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" aria-hidden="true">${meta}<path d="${linha}" fill="none" stroke="#2954E5" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" aria-hidden="true">${meta}<path d="${linha}" fill="none" stroke="#0B5C5C" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
 function renderIndicadores() {
   const D = _ind.dados; if (!D) return;
@@ -2133,6 +2133,8 @@ async function carregarDashboard() {
   try {
     if (USUARIO.perfil === 'admin') {
       const d = await api('GET', '/api/dashboard');
+      { const h = new Date().getHours(), sd = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+        document.getElementById('dash-sub').textContent = `${sd}, ${USUARIO.nome.split(' ')[0]}. Estas são as ordens e tarefas que precisam de você hoje.`; }
       const alertas = d.os_atrasadas + d.tarefas_atraso + d.pecas_criticas + d.pecas_devolver;
       wrap.innerHTML =
         statCard('Total de OS', d.total_os, 'blue', 'os', d.gspn ? `${d.gspn.ativas} vindas do GSPN` : '') +
