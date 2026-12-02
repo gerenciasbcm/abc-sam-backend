@@ -658,6 +658,14 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 .ind-dica{display:none;border-top:1px dashed var(--border2);padding-top:8px;font-size:13px;line-height:1.45;color:var(--text)}
 .ind-card.aberto .ind-dica{display:block}
 .ind-dica b{display:block;font-size:11.5px;color:var(--text3);font-weight:600;margin-top:6px}
+
+/* ── Ajuda contextual (?) ── */
+.ajuda { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:6px; border-radius:50%;
+  background:var(--surface3); color:var(--text2); font-size:11px; font-weight:700; line-height:1; cursor:help; vertical-align:middle; border:1px solid var(--border2); user-select:none; }
+.ajuda:hover, .ajuda:focus { background:var(--blue); color:#fff; border-color:var(--blue); outline:none; }
+.form-label .req { color:#D92D20; margin-left:2px; }
+#ajuda-balao { position:fixed; z-index:99999; max-width:300px; padding:10px 12px; border-radius:10px; background:#101828; color:#fff;
+  font-size:12.5px; line-height:1.45; font-weight:400; box-shadow:0 8px 24px rgba(16,24,40,.25); pointer-events:none; display:none; }
 </style>
 </head>
 <body>
@@ -2870,6 +2878,64 @@ document.addEventListener('keydown', e => {
     document.querySelectorAll('.modal-overlay.open').forEach(m => m.classList.remove('open'));
   }
 });
+
+// ── Ajuda contextual: "?" ao lado dos campos que precisam de explicação ──
+const AJUDAS = {
+  'Nº GSPN': 'Número da OS no GSPN (campo "SO"). Você encontra na tela Status da OS do GSPN.',
+  'Nº SSAM': 'Número da OS no SSAM. É o mesmo número que aparece como ASC Job no GSPN.',
+  'Tipo': 'Onde o aparelho é atendido: Balcão (o cliente leva à loja), In-Home (o técnico vai até o cliente), DTV (televisores) ou MX (laboratório).',
+  'Prioridade': 'Urgente: fazer primeiro. Alta: antes das normais. Normal: por ordem de chegada.',
+  'Prazo': 'Data em que isto precisa estar pronto. A tarefa fica em destaque quando o prazo chega.',
+  'Próxima ação necessária': 'O próximo passo concreto e quem faz, para a tarefa não ficar parada. Exemplo: "Estoque pedir a peça hoje".',
+  'OS vinculada (GSPN)': 'Liga a tarefa a uma OS. Digite o número e escolha na lista que aparece.',
+  'OS vinculada (nº GSPN)': 'Liga a peça a uma OS. Digite o número e escolha na lista que aparece.',
+  'Código': 'Código da peça Samsung, como está na etiqueta ou no GSPN. Exemplo: GH96-16718A.',
+  'Prazo devolução': 'Data limite para devolver esta peça.',
+  'Endereço (In-Home)': 'Só preencha quando o atendimento for na casa do cliente.',
+  'Usuário (login)': 'Nome que a pessoa digita para entrar. Sem espaços e em minúsculas. Exemplo: joao.silva.',
+  'Perfil': 'Define o que a pessoa vê e pode fazer. O Administrador vê tudo, inclusive o fechamento financeiro.'
+};
+const AJUDA_STATUS = 'Aguardando peça: falta peça para continuar. Aguardando cliente: depende de resposta ou retirada do cliente. Agendado: já tem data marcada.';
+
+function aplicarAjuda() {
+  document.querySelectorAll('label.form-label').forEach(lb => {
+    if (lb.dataset.ajuda) return;
+    let txt = lb.textContent.trim();
+    const obrig = /\*\s*$/.test(txt);
+    const base = txt.replace(/\s*\*\s*$/, '');
+    let ajuda = AJUDAS[base];
+    if (!ajuda && base === 'Status') {
+      const sel = lb.parentElement && lb.parentElement.querySelector('select');
+      if (sel && [...sel.options].some(o => /Aguardando peça/.test(o.text))) ajuda = AJUDA_STATUS;
+    }
+    lb.dataset.ajuda = '1';
+    if (obrig && lb.children.length === 0) lb.innerHTML = esc(base) + '<span class="req" title="Obrigatório">*</span>';
+    if (!ajuda) return;
+    const q = document.createElement('span');
+    q.className = 'ajuda'; q.tabIndex = 0; q.textContent = '?';
+    q.setAttribute('role', 'button'); q.setAttribute('aria-label', 'Ajuda: ' + base);
+    q.dataset.texto = ajuda;
+    lb.appendChild(q);
+  });
+}
+(function () {
+  const b = document.createElement('div'); b.id = 'ajuda-balao'; document.body.appendChild(b);
+  const mostrar = el => {
+    b.textContent = el.dataset.texto; b.style.display = 'block';
+    const r = el.getBoundingClientRect(), w = b.offsetWidth, hh = b.offsetHeight;
+    let x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+    let y = r.bottom + 8; if (y + hh > window.innerHeight - 8) y = Math.max(8, r.top - hh - 8);
+    b.style.left = x + 'px'; b.style.top = y + 'px';
+  };
+  const esconder = () => { b.style.display = 'none'; };
+  document.addEventListener('mouseover', e => { const el = e.target.closest && e.target.closest('.ajuda'); if (el) mostrar(el); });
+  document.addEventListener('mouseout', e => { if (e.target.closest && e.target.closest('.ajuda')) esconder(); });
+  document.addEventListener('focusin', e => { const el = e.target.closest && e.target.closest('.ajuda'); if (el) mostrar(el); });
+  document.addEventListener('focusout', esconder);
+  document.addEventListener('click', e => { const el = e.target.closest && e.target.closest('.ajuda'); if (el) { e.preventDefault(); e.stopPropagation(); mostrar(el); } else esconder(); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') esconder(); });
+})();
+aplicarAjuda();
 
 // ── Ao abrir a página: tenta retomar o login salvo ──
 restaurarSessao();
