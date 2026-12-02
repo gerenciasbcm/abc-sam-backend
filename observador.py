@@ -104,6 +104,33 @@ def observar(db, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const, setor_s
         except Exception:
             pass
 
+    # 6) Devolução de peças: prazo vencido ou vencendo (dinheiro e garantia em jogo)
+    if perfil in ("admin", "estoque"):
+        try:
+            venc = db.execute("SELECT COUNT(*) FROM pecas WHERE prazo_devolucao IS NOT NULL AND prazo_devolucao < ? AND status NOT IN ('devolvida','usada')", [hoje_iso]).fetchone()[0]
+            perto = db.execute("""SELECT COUNT(*) FROM pecas WHERE prazo_devolucao IS NOT NULL AND status NOT IN ('devolvida','usada')
+                AND prazo_devolucao >= ? AND prazo_devolucao <= date(?, '+7 days')""", [hoje_iso, hoje_iso]).fetchone()[0]
+            if venc:
+                add("alta", f"{venc} peça(s) com prazo de devolução vencido",
+                    "Passou do prazo para devolver ou usar a peça; pode virar prejuízo ou perda de crédito.",
+                    "Confira se ainda dá para devolver; se não, registre o motivo.", "estoque")
+            if perto:
+                add("media", f"{perto} peça(s) com prazo de devolução nos próximos 7 dias", "Ainda dá tempo de devolver ou usar sem perder.",
+                    "Decida agora: usar na OS ou devolver.", "estoque")
+        except Exception:
+            pass
+
+    # 7) Tarefas urgentes ou de prioridade alta vencidas (o que mais pesa primeiro)
+    try:
+        filtro2, args2 = ("", []) if perfil == "admin" else (" AND t.responsavel_id=?", [usuario_id])
+        u = db.execute("SELECT COUNT(*) FROM tarefas t WHERE t.status!='Concluído' AND t.prioridade IN ('Urgente','Alta') AND t.data_vencimento < ?" + filtro2,
+                       [hoje_iso] + args2).fetchone()[0]
+        if u:
+            add("alta", f"{u} tarefa(s) urgente(s) ou de prioridade alta atrasada(s)" + ("" if perfil == "admin" else " com você"),
+                "São as que mais pesam no atendimento e não podem esperar.", "Comece por estas antes das normais.", "tarefas")
+    except Exception:
+        pass
+
     obs.sort(key=lambda o: ORDEM[o["nivel"]])
     if not obs:
         add("info", "Nada urgente agora", "Não encontrei atraso relevante nos dados que você pode ver.", "")

@@ -40,3 +40,24 @@ class TestObservador(unittest.TestCase):
         db = banco()
         for i in range(6): db.execute("INSERT INTO gspn_os VALUES (?,?,?,?,?,1,'mx')", (str(i), "c", "m", "P", "2026-11-20"))
         self.assertEqual(obs(db, "outro")[0]["titulo"], "Nada urgente agora")
+
+
+class TestObservadorV3(unittest.TestCase):
+    def test_devolucao_vencida_e_a_vencer(self):
+        db = banco(); db.execute("ALTER TABLE pecas ADD COLUMN prazo_devolucao TEXT")
+        db.execute("INSERT INTO pecas (data_entrada,status,prazo_devolucao) VALUES ('2026-11-01','disponivel','2026-11-30')")
+        db.execute("INSERT INTO pecas (data_entrada,status,prazo_devolucao) VALUES ('2026-11-01','disponivel','2026-12-05')")
+        db.execute("INSERT INTO pecas (data_entrada,status,prazo_devolucao) VALUES ('2026-11-01','devolvida','2026-11-01')")
+        t = [o for o in obs(db) if "devolução" in o["titulo"]]
+        self.assertEqual(len(t), 2); self.assertEqual(t[0]["nivel"], "alta"); self.assertIn("1 peça", t[0]["titulo"])
+    def test_devolucao_so_para_admin_e_estoque(self):
+        db = banco(); db.execute("ALTER TABLE pecas ADD COLUMN prazo_devolucao TEXT")
+        db.execute("INSERT INTO pecas (data_entrada,status,prazo_devolucao) VALUES ('2026-11-01','disponivel','2026-11-30')")
+        self.assertFalse([o for o in obs(db, "mx") if "devolução" in o["titulo"]])
+        self.assertTrue([o for o in obs(db, "estoque") if "devolução" in o["titulo"]])
+    def test_tarefa_urgente_atrasada_e_alta(self):
+        db = banco(); db.execute("ALTER TABLE tarefas ADD COLUMN prioridade TEXT")
+        db.execute("INSERT INTO tarefas (titulo,status,data_vencimento,responsavel_id,prioridade) VALUES ('t','Pendente','2026-11-30',2,'Urgente')")
+        db.execute("INSERT INTO tarefas (titulo,status,data_vencimento,responsavel_id,prioridade) VALUES ('t2','Pendente','2026-11-30',2,'Normal')")
+        u = [o for o in obs(db) if "urgente" in o["titulo"]]
+        self.assertEqual(len(u), 1); self.assertEqual(u[0]["nivel"], "alta"); self.assertIn("1 tarefa", u[0]["titulo"])
