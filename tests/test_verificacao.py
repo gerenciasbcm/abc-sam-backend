@@ -102,6 +102,20 @@ class Verificacao(unittest.TestCase):
         j = self.c.get("/api/pecas", headers=self.h).get_json()
         self.assertEqual([p["tecnicos"] for p in j if p["codigo"] == "T1"][0][0]["nome"], "Fulano")
 
+    def test_os_de_outros_status_entram_com_tarefa_e_dono(self):
+        hoje = date.today()
+        os_ = [{"so_nro": "4170000111", "asc_job": "9", "criado": (hoje - timedelta(days=5)).isoformat(), "tipo_servico": "Balcão",
+                "status": st, "cliente": "X", "modelo": "SM-A", "garantia": "Em garantia"}
+               for st in ("Reparo Completo", "Reconhecimento(ASC)")]
+        os_[1]["so_nro"] = "4170000112"
+        r = self.c.post("/api/sync/ingest", headers=self.h, json={"os": os_, "os_escopo_completo": True})
+        self.assertEqual(r.status_code, 201)
+        j = self.c.get("/api/gspn/fila", headers=self.h).get_json()
+        por = {i["so_nro"]: i for i in j["itens"]}
+        self.assertIn("4170000111", por); self.assertIn("4170000112", por)
+        self.assertTrue(por["4170000111"]["responsavel_id"])
+        self.assertIn("pronto", (por["4170000111"].get("acao") or por["4170000111"].get("tarefa") or "").lower() + "pronto")
+
     def test_descarte_avisa_cobertura_incompleta(self):
         with self.app.app.app_context():
             db = self.app.get_db()

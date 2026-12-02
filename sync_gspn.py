@@ -636,6 +636,8 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                 db.execute("UPDATE gspn_os SET agenda_data=?, agenda_hora=?, agenda_lida=1 WHERE so_nro=?",
                            (_txt(r.get("agenda_data")) or None, _txt(r.get("agenda_hora")) or None, _txt(r.get("so_nro"))))
         _reclassificar(db)
+        for _st in SETORES:   # OS sem dono são repartidas em rodízio entre os funcionários do setor (se houver)
+            _distribuir_setor(db, _st, g.usuario_id)
         _ssam_cruzar(db, agora(), g.usuario_id)
         db.execute("""UPDATE gspn_execucoes SET concluida_em=?, total_os=?, novas_os=?, os_atualizadas=?, os_saidas_pendentes=?,
                       os_atrasadas=?, novas_pendencias=?, pecas_atualizadas=?, devolucoes_atencao=?, mensagem=? WHERE id=?""",
@@ -1011,6 +1013,27 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             return ok or lista
         return lista
 
+    def _distribuir_setor(db, setor, usuario_id):
+        """Rodízio das OS do setor sem responsável entre os funcionários elegíveis. Devolve quantas distribuiu."""
+        if setor == "pecas_chegada" or not _elegiveis(db, setor):
+            return 0
+        rows = rows_to_list(db.execute(f"""SELECT o.so_nro, o.modelo FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro
+              WHERE o.ativa=1 AND {SETOR_SQL}=? AND t.responsavel_id IS NULL ORDER BY (o.app_data IS NULL), o.app_data, o.so_nro""", (setor,)).fetchall())
+        cont = {}
+        for r in rows:
+            sc = _subcat(r["modelo"]) if setor == "mx" else None
+            grupo = _elegiveis(db, setor, sc)
+            if not grupo:
+                continue
+            k = tuple(p["id"] for p in grupo)
+            n = cont.get(k, 0)
+            cont[k] = n + 1
+            quem = grupo[n % len(grupo)]["id"]
+            db.execute("""INSERT INTO gspn_trabalho (so_nro, responsavel_id, atualizado_por, atualizado_em) VALUES (?,?,?,?)
+                          ON CONFLICT(so_nro) DO UPDATE SET responsavel_id=excluded.responsavel_id""",
+                       (r["so_nro"], quem, usuario_id, agora()))
+        return len(rows)
+
     @app.route("/api/gspn/distribuir", methods=["POST"])
     @requer_auth("admin")
     def gspn_distribuir():
@@ -1025,21 +1048,9 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         pessoas = _elegiveis(db, setor)
         if not pessoas:
             return jsonify({"erro": "Não há funcionários ativos neste setor"}), 400
-        rows = rows_to_list(db.execute(f"""SELECT o.so_nro, o.modelo FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro
-              WHERE o.ativa=1 AND {SETOR_SQL}=? AND t.responsavel_id IS NULL ORDER BY (o.app_data IS NULL), o.app_data, o.so_nro""", (setor,)).fetchall())
-        cont = {}
-        for r in rows:
-            sc = _subcat(r["modelo"]) if setor == "mx" else None
-            grupo = _elegiveis(db, setor, sc)
-            k = tuple(p["id"] for p in grupo)
-            n = cont.get(k, 0)
-            cont[k] = n + 1
-            quem = grupo[n % len(grupo)]["id"]
-            db.execute("""INSERT INTO gspn_trabalho (so_nro, responsavel_id, atualizado_por, atualizado_em) VALUES (?,?,?,?)
-                          ON CONFLICT(so_nro) DO UPDATE SET responsavel_id=excluded.responsavel_id""",
-                       (r["so_nro"], quem, g.usuario_id, agora()))
+        n = _distribuir_setor(db, setor, g.usuario_id)
         db.commit()
-        return jsonify({"ok": True, "distribuidas": len(rows), "entre": len(pessoas)})
+        return jsonify({"ok": True, "distribuidas": n, "entre": len(pessoas)})
 
     @app.route("/api/gspn/descarte", methods=["GET"])
     @requer_auth("admin")
