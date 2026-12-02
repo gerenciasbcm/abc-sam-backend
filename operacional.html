@@ -759,6 +759,11 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 .mg-bolha a { color:var(--mg-ambar); }
 .mg-meta { font-size:12px; color:var(--mg-lilas); margin-top:5px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
 .mg-meta button { background:none; border:1px solid rgba(185,166,224,.35); color:var(--mg-luar); border-radius:999px; padding:3px 11px; font-size:12px; cursor:pointer; }
+.mg-dx { padding:9px 0; border-top:1px solid rgba(185,166,224,.2); font-size:13px; line-height:1.45; }
+.mg-dx:first-child { border-top:0; }
+.mg-dx.novo { border-left:3px solid var(--mg-ambar, #e7b04a); padding-left:9px; }
+.mg-dx-r { margin-top:4px; white-space:pre-wrap; }
+.mg-dx-st { margin-top:3px; font-size:12px; opacity:.75; }
 .mg-meta button:hover, .mg-meta button:focus-visible { background:rgba(185,166,224,.18); outline:none; }
 .mg-pensando span { display:inline-block; width:6px; height:6px; margin-right:4px; border-radius:50%; background:var(--mg-lilas); animation:mgPulsa 1s infinite ease-in-out; }
 .mg-pensando span:nth-child(2) { animation-delay:.15s; } .mg-pensando span:nth-child(3) { animation-delay:.3s; }
@@ -1011,8 +1016,11 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
             <div class="panel"><div class="panel-head"><div><div class="panel-title">O que notei hoje</div>
               <div class="panel-sub">Olho os dados sozinha e separo o que merece você.</div></div></div>
               <div class="panel-body" id="mg-notas"></div></div>
+            <div class="panel" style="margin-top:16px;display:none"><div class="panel-head"><div><div class="panel-title">Perguntas que deixei com ela</div>
+              <div class="panel-sub">Pesquiso o que não entendi e respondo aqui.</div></div></div>
+              <div class="panel-body" id="mg-deixadas"></div></div>
             <div class="panel" style="margin-top:16px"><div class="panel-body text-sm" style="line-height:1.55">
-              <b>Como eu funciono.</b> Respondo consultando os dados do painel, só o que o seu perfil pode ver. Quando não entendo, eu anoto a pergunta e o gerente pode me ensinar a resposta certa. Nada que eu aprendo vale sem a aprovação dele.</div></div>
+              <b>Como eu funciono.</b> Respondo consultando os dados do painel, só o que o seu perfil pode ver. Quando não entendo, você pode me deixar a pergunta: eu pesquiso e respondo aqui ao lado até o dia seguinte. O gerente também pode me ensinar a resposta certa. Nada que eu aprendo vale sem a aprovação dele.</div></div>
           </aside>
         </div>
       </div>
@@ -2397,7 +2405,7 @@ function mgRender() {
   fio.innerHTML = _mgConversa.map((m, n) => m.de === 'voce'
     ? `<div class="mg-msg voce"><div class="mg-bolha">${esc(m.texto)}</div></div>`
     : `<div class="mg-msg ela"><div class="mg-bolha">${m.pensando ? '<span class="mg-pensando"><span></span><span></span><span></span></span>' : (m.html || esc(m.texto))}</div>` +
-      (m.id ? `<div class="mg-meta" id="mg-fb-${n}">${m.avaliada ? esc(m.avaliada) : `Isso ajudou? <button type="button" onclick="mgAvaliar(${n},true)">Ajudou</button><button type="button" onclick="mgAvaliar(${n},false)">Não ajudou</button>`}</div>` : '') + '</div>').join('');
+      (m.id ? `<div class="mg-meta" id="mg-fb-${n}">${m.avaliada ? esc(m.avaliada) : `Isso ajudou? <button type="button" onclick="mgAvaliar(${n},true)">Ajudou</button><button type="button" onclick="mgAvaliar(${n},false)">Não ajudou</button>`}</div>` : '') + (m.deixar ? `<div class="mg-meta" id="mg-dx-${n}">${m.deixada ? esc(m.deixada) : `<button type="button" onclick="mgDeixar(${n})">Deixar para a Morgana pesquisar até amanhã</button>`}</div>` : '') + '</div>').join('');
   fio.scrollTop = fio.scrollHeight;
 }
 async function carregarMorgana() {
@@ -2408,6 +2416,7 @@ async function carregarMorgana() {
   document.getElementById('mg-sugs').innerHTML = MG_SUGS.map(t => `<button type="button" data-q="${esc(t)}" onclick="mgUsar(this.dataset.q)">${esc(t)}</button>`).join('');
   mgRender();
   mgNotas();
+  mgDeixadas(true);
 }
 async function mgNotas() {
   const box = document.getElementById('mg-notas');
@@ -2427,11 +2436,34 @@ async function mgEnviar(ev) {
   mgRender();
   try {
     const r = await api('POST', '/api/pergunta', { texto });
-    _mgConversa[pos] = { de: 'ela', html: mgCorpo(r), id: r.tipo === 'retorno' ? null : r.id, texto: r.resposta || '' };
+    _mgConversa[pos] = { de: 'ela', html: mgCorpo(r), id: r.tipo === 'retorno' ? null : r.id, texto: r.resposta || '', deixar: (!r.ok && r.tipo !== 'retorno') ? texto : null };
   } catch (e) {
     _mgConversa[pos] = { de: 'ela', texto: 'Não consegui responder agora. Tente de novo em instantes.' };
   }
   mgSalvar(); mgRender();
+}
+async function mgDeixar(n) {
+  const m = _mgConversa[n]; if (!m || !m.deixar) return;
+  try {
+    const r = await api('POST', '/api/pergunta/deixar', { texto: m.deixar });
+    m.deixada = r.ja_estava ? 'Essa pergunta já está na minha lista. Volto com a resposta aqui ao lado.' : 'Anotei. Pesquiso e deixo a resposta ao lado até amanhã de manhã.';
+  } catch (e) { m.deixada = (e && e.message) || 'Não consegui anotar agora.'; }
+  mgSalvar(); mgRender(); mgDeixadas(false);
+}
+async function mgDeixadas(ver) {
+  const box = document.getElementById('mg-deixadas'); if (!box) return;
+  try {
+    const l = await api('GET', '/api/pergunta/deixadas' + (ver ? '?ver=1' : ''));
+    const seguro = u => /^https:\/\//.test(u || '') ? u : null;
+    box.parentElement.style.display = l.length ? '' : 'none';
+    box.innerHTML = l.map(d => {
+      const novo = d.status !== 'aguardando' && !d.visto;
+      const corpo = d.status === 'aguardando' ? '<div class="mg-dx-st">Pesquisando. A resposta chega até amanhã de manhã.</div>'
+        : d.status === 'respondida' ? `<div class="mg-dx-r">${esc(d.resposta || '')}</div>${d.fonte ? (seguro(d.fonte) ? `<div class="mg-dx-st">Fonte: <a href="${esc(d.fonte)}" target="_blank" rel="noopener noreferrer">${esc(d.fonte)}</a></div>` : `<div class="mg-dx-st">Fonte: ${esc(d.fonte)}</div>`) : ''}`
+        : '<div class="mg-dx-st">Não achei uma resposta segura. Fale com o gerente.</div>';
+      return `<div class="mg-dx${novo ? ' novo' : ''}"><b>${esc(d.texto)}</b>${corpo}</div>`;
+    }).join('');
+  } catch (e) { box.innerHTML = ''; }
 }
 async function mgAvaliar(n, util) {
   const m = _mgConversa[n]; if (!m || !m.id) return;

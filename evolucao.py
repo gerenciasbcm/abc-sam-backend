@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS ia_sinonimos (
     id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT NOT NULL, original TEXT NOT NULL, escolhido TEXT NOT NULL,
     vezes INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'pendente',  -- pendente | aprovado | recusado
     em TEXT DEFAULT (datetime('now')), UNIQUE (chave, escolhido));
+CREATE TABLE IF NOT EXISTS ia_deixadas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, usuario_id INTEGER NOT NULL, texto TEXT NOT NULL, chave TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'aguardando',  -- aguardando | respondida | sem_resposta
+    resposta TEXT, fonte TEXT, criada_em TEXT DEFAULT (datetime('now')), respondida_em TEXT, visto INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS ia_avisos_feedback (
     id INTEGER PRIMARY KEY AUTOINCREMENT, usuario_id INTEGER, chave TEXT NOT NULL, titulo TEXT, util INTEGER NOT NULL, em TEXT DEFAULT (datetime('now')));
 """
@@ -58,6 +62,33 @@ def garantir(db):
     db.executescript(TABELAS)
     for acao, nivel, desc in PERMISSOES:
         db.execute("INSERT OR IGNORE INTO ia_permissoes (acao, nivel, descricao) VALUES (?,?,?)", [acao, nivel, desc])
+
+
+MAX_DEIXADAS_ABERTAS = 5
+
+
+def deixar_pergunta(db, usuario_id, texto):
+    """A pessoa pede que a Morgana pesquise uma pergunta que ela não entendeu; o Cérebro responde na manhã seguinte."""
+    garantir(db)
+    texto = (texto or "").strip()[:300]
+    chave = re.sub(r"[^\w ]", "", assistente._norm(texto))
+    if len(chave) < 4:
+        return {"erro": "Escreva a pergunta com um pouco mais de detalhe."}, 400
+    if db.execute("SELECT 1 FROM ia_deixadas WHERE usuario_id=? AND chave=? AND status='aguardando'", [usuario_id, chave]).fetchone():
+        return {"ok": True, "ja_estava": True}, 200
+    if db.execute("SELECT COUNT(*) FROM ia_deixadas WHERE usuario_id=? AND status='aguardando'", [usuario_id]).fetchone()[0] >= MAX_DEIXADAS_ABERTAS:
+        return {"erro": "Você já deixou %d perguntas esperando resposta. Aguarde a Morgana responder." % MAX_DEIXADAS_ABERTAS}, 429
+    cur = db.execute("INSERT INTO ia_deixadas (usuario_id, texto, chave) VALUES (?,?,?)", [usuario_id, texto, chave])
+    return {"ok": True, "id": cur.lastrowid}, 201
+
+
+def minhas_deixadas(db, usuario_id, marcar_vistas=True):
+    garantir(db)
+    rows = [dict(r) for r in db.execute("""SELECT id, texto, status, resposta, fonte, criada_em, respondida_em, visto FROM ia_deixadas
+                                           WHERE usuario_id=? ORDER BY id DESC LIMIT 12""", [usuario_id]).fetchall()]
+    if marcar_vistas:
+        db.execute("UPDATE ia_deixadas SET visto=1 WHERE usuario_id=? AND status<>'aguardando' AND visto=0", [usuario_id])
+    return rows
 
 
 def _chave_aviso(titulo):
@@ -358,6 +389,7 @@ def dados_para_cerebro(db):
         "regras_aprovadas": f("SELECT pergunta, resposta FROM ia_regras WHERE status='aprovada' LIMIT 100"),
         "regras_pendentes": f("SELECT pergunta FROM ia_regras WHERE status='pendente' LIMIT 100"),
         "sinonimos": f("SELECT original, escolhido, status, vezes FROM ia_sinonimos ORDER BY id DESC LIMIT 50"),
+        "perguntas_deixadas": f("SELECT id, texto FROM ia_deixadas WHERE status='aguardando' ORDER BY id LIMIT 10"),
         "propostas_abertas": f("SELECT tipo, titulo, estado FROM ia_propostas WHERE estado IN ('nova','reaberta') LIMIT 50"),
         "perfil_decisoes": perfil_decisoes(db),
         "exemplos_de_perguntas_que_ela_sabe": assistente.SUGESTOES,
@@ -367,7 +399,7 @@ def dados_para_cerebro(db):
 def receber_do_cerebro(db, itens):
     """Itens do cérebro entram SEMPRE como pendentes: regra → fila de regras; sinônimo → fila de sinônimos; ideia → proposta."""
     garantir(db); assistente.garantir_tabelas(db)
-    res = {"regras": 0, "sinonimos": 0, "ideias": 0, "ignorados": 0}
+    res = {"regras": 0, "sinonimos": 0, "ideias": 0, "respostas": 0, "ignorados": 0}
     for it in (itens or [])[:MAX_ITENS_CEREBRO]:
         t = (it or {}).get("tipo")
         if t == "regra":
@@ -387,6 +419,19 @@ def receber_do_cerebro(db, itens):
                                               impacto=max(1, min(5, int(it.get("impacto") or 2))), esforco=max(1, min(3, int(it.get("esforco") or 2))),
                                               risco=max(1, min(3, int(it.get("risco") or 1))))
             res["ideias" if ok else "ignorados"] += 1
+        elif t == "resposta":
+            # resposta a uma pergunta deixada: vai só para quem perguntou (não vira regra); sem resposta segura = "sem_resposta"
+            try:
+                did = int(it.get("id"))
+            except (TypeError, ValueError):
+                res["ignorados"] += 1; continue
+            texto = (it.get("resposta") or "").strip()[:1200]
+            fonte = (it.get("fonte") or "").strip()[:300] or None
+            ok = it.get("ok") is not False and len(texto) >= 5
+            cur = db.execute("""UPDATE ia_deixadas SET status=?, resposta=?, fonte=?, respondida_em=datetime('now'), visto=0
+                                WHERE id=? AND status='aguardando'""",
+                             ["respondida" if ok else "sem_resposta", texto or None, fonte, did])
+            res["respostas" if cur.rowcount else "ignorados"] += 1
         else:
             res["ignorados"] += 1
     db.execute("INSERT INTO ia_alteracoes (descricao) VALUES (?)", [f"Cérebro externo enviou: {res}"])

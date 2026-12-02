@@ -1396,6 +1396,23 @@ def pergunta():
     db.commit()
     return jsonify(r)
 
+@app.route("/api/pergunta/deixar", methods=["POST"])
+@requer_auth()
+def pergunta_deixar():
+    """A pessoa deixa para a Morgana pesquisar uma pergunta que ela não entendeu (o Cérebro responde na manhã seguinte)."""
+    db = get_db()
+    r, st = evolucao.deixar_pergunta(db, g.usuario_id, (request.get_json(silent=True) or {}).get("texto"))
+    db.commit()
+    return jsonify(r), st
+
+@app.route("/api/pergunta/deixadas", methods=["GET"])
+@requer_auth()
+def pergunta_deixadas():
+    db = get_db()
+    r = evolucao.minhas_deixadas(db, g.usuario_id, marcar_vistas=request.args.get("ver") == "1")
+    db.commit()
+    return jsonify(r)
+
 @app.route("/api/ia/observacoes")
 @requer_auth()
 def ia_observacoes():
