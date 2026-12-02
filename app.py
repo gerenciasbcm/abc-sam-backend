@@ -1228,7 +1228,7 @@ def dashboard():
 @app.route("/api/pergunta", methods=["POST"])
 @requer_auth()
 def pergunta():
-    """Assistente de perguntas (somente leitura, respeita o perfil). Regras só valem depois de aprovadas por um gerente."""
+    """Morgana: assistente de perguntas (somente leitura, respeita o perfil). Regras só valem depois de aprovadas por um gerente."""
     db = get_db(); assistente.garantir_tabelas(db)
     texto = (request.get_json(silent=True) or {}).get("texto", "")[:300]
     brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")

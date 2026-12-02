@@ -829,8 +829,8 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div class="stats-row" id="dash-stats"></div>
         <div class="panel ask-box">
           <div class="panel-body">
-            <div class="ask-title">Pergunte ao ABC SAM</div>
-            <div class="ask-sub">Escreva do seu jeito. Eu só consulto os dados e respondo só o que o seu perfil pode ver.</div>
+            <div class="ask-title">Pergunte à Morgana</div>
+            <div class="ask-sub">Sou a Morgana. Escreva do seu jeito: eu só consulto os dados e respondo só o que o seu perfil pode ver.</div>
             <form class="ask-form" onsubmit="perguntar(event)">
               <input id="ask-input" type="text" maxlength="300" autocomplete="off" aria-label="Sua pergunta" placeholder="Ex.: quais OS vencem hoje?">
               <button class="btn btn-primary" type="submit">Perguntar</button>
@@ -2240,7 +2240,7 @@ async function carregarIaAdmin() {
   try {
     const [m, rs] = await Promise.all([api('GET', '/api/ia/metricas'), api('GET', '/api/ia/regras')]);
     const pend = rs.filter(r => r.status === 'pendente'), apr = rs.filter(r => r.status === 'aprovada');
-    box.innerHTML = `<div class="panel"><div class="panel-head"><div><div class="panel-title">Memória do assistente</div>
+    box.innerHTML = `<div class="panel"><div class="panel-head"><div><div class="panel-title">Memória da Morgana</div>
       <div class="panel-sub">${m.perguntas} pergunta(s) feitas · ${m.pct_entendidas == null ? '—' : m.pct_entendidas + '%'} entendidas · ${m.pct_uteis == null ? 'sem avaliações ainda' : m.pct_uteis + '% úteis (' + m.avaliadas + ' avaliações)'} · ${m.regras_aprovadas} regra(s) aprovada(s)</div></div></div>
       <div class="panel-body">
       ${pend.length ? pend.map(r => `<div class="ia-regra"><div><b>${esc(r.pergunta)}</b><br><span class="text-sm">${esc(r.resposta)}</span><br><span class="text-sm" style="color:var(--text3)">sugerida por ${esc(r.proposta_por_nome || '—')}</span></div>

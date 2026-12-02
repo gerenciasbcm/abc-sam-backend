@@ -1,4 +1,4 @@
-"""Assistente de perguntas do painel (versão 1: regras, somente leitura).
+"""Morgana, a assistente de perguntas do painel (versão 1: regras, somente leitura).
 
 Entende perguntas comuns em português, responde só com dados do próprio banco e
 respeita o perfil de quem pergunta. Quando não entende, diz que não entendeu.
