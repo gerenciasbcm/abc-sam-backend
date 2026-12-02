@@ -740,6 +740,44 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 .form-label .req { color:#D92D20; margin-left:2px; }
 #ajuda-balao { position:fixed; z-index:99999; max-width:300px; padding:10px 12px; border-radius:10px; background:#101828; color:#fff;
   font-size:12.5px; line-height:1.45; font-weight:400; box-shadow:0 8px 24px rgba(16,24,40,.25); pointer-events:none; display:none; }
+
+/* ── Morgana: página própria, com a identidade que ela escolheu ───────────── */
+#page-morgana { --mg-noite:#1E1530; --mg-noite2:#2B1F42; --mg-luar:#EDE7F6; --mg-lilas:#B9A6E0; --mg-ambar:#F2B84B; --mg-tinta:#3B2A5A; }
+.mg-wrap { display:grid; grid-template-columns:minmax(0,1fr) 320px; gap:20px; align-items:start; }
+.mg-chat { background:var(--mg-noite); border-radius:18px; color:var(--mg-luar); display:flex; flex-direction:column; min-height:calc(100vh - 150px); max-height:calc(100vh - 110px); overflow:hidden; }
+.mg-topo { padding:22px 26px 14px; border-bottom:1px solid rgba(185,166,224,.18); }
+.mg-nome { font-family:Georgia,'Times New Roman',serif; font-size:30px; letter-spacing:.2px; line-height:1.1; margin:0; }
+.mg-nome small { display:block; font-family:inherit; font-size:14px; color:var(--mg-lilas); margin-top:6px; letter-spacing:0; }
+.mg-fio { flex:1; overflow-y:auto; padding:20px 26px; display:flex; flex-direction:column; gap:14px; scroll-behavior:smooth; }
+.mg-msg { max-width:min(640px,88%); line-height:1.5; font-size:15px; }
+.mg-msg.ela { align-self:flex-start; }
+.mg-msg.ela .mg-bolha { background:var(--mg-noite2); border:1px solid rgba(185,166,224,.22); border-radius:4px 16px 16px 16px; padding:12px 16px; }
+.mg-msg.voce { align-self:flex-end; }
+.mg-msg.voce .mg-bolha { background:var(--mg-ambar); color:#2A1B05; border-radius:16px 4px 16px 16px; padding:10px 15px; font-weight:500; }
+.mg-bolha ul { margin:8px 0 0 18px; padding:0; font-size:14px; }
+.mg-bolha li { margin:3px 0; }
+.mg-bolha a { color:var(--mg-ambar); }
+.mg-meta { font-size:12px; color:var(--mg-lilas); margin-top:5px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+.mg-meta button { background:none; border:1px solid rgba(185,166,224,.35); color:var(--mg-luar); border-radius:999px; padding:3px 11px; font-size:12px; cursor:pointer; }
+.mg-meta button:hover, .mg-meta button:focus-visible { background:rgba(185,166,224,.18); outline:none; }
+.mg-pensando span { display:inline-block; width:6px; height:6px; margin-right:4px; border-radius:50%; background:var(--mg-lilas); animation:mgPulsa 1s infinite ease-in-out; }
+.mg-pensando span:nth-child(2) { animation-delay:.15s; } .mg-pensando span:nth-child(3) { animation-delay:.3s; }
+@keyframes mgPulsa { 0%,80%,100% { opacity:.25; transform:scale(.8); } 40% { opacity:1; transform:scale(1.1); } }
+.mg-sugs { display:flex; flex-wrap:wrap; gap:8px; padding:0 26px 12px; }
+.mg-sugs button { background:transparent; border:1px solid rgba(185,166,224,.4); color:var(--mg-luar); border-radius:999px; padding:6px 13px; font-size:13px; cursor:pointer; }
+.mg-sugs button:hover, .mg-sugs button:focus-visible { background:var(--mg-tinta); outline:none; }
+.mg-form { display:flex; gap:10px; padding:14px 26px 22px; border-top:1px solid rgba(185,166,224,.18); }
+.mg-form input { flex:1; min-width:0; background:var(--mg-noite2); border:1px solid rgba(185,166,224,.3); color:var(--mg-luar); border-radius:12px; padding:12px 15px; font-size:15px; }
+.mg-form input::placeholder { color:#9C8DBF; }
+.mg-form input:focus-visible { outline:2px solid var(--mg-ambar); outline-offset:1px; }
+.mg-form button { background:var(--mg-ambar); color:#2A1B05; border:0; border-radius:12px; padding:0 20px; font-weight:700; cursor:pointer; }
+.mg-lado .panel-title { font-family:Georgia,serif; }
+.mg-nota { border-left:3px solid var(--mg-lilas); padding:8px 12px; margin:0 0 12px; background:#F7F4FC; border-radius:0 10px 10px 0; }
+.mg-nota.alta { border-left-color:#C2410C; } .mg-nota.media { border-left-color:#B7791F; }
+.mg-nota b { display:block; font-size:14px; color:#2B1F42; } .mg-nota span { font-size:13px; color:#4B3F66; }
+.mg-nota button { margin-top:6px; }
+@media (max-width:980px) { .mg-wrap { grid-template-columns:1fr; } .mg-chat { max-height:none; min-height:70vh; } .mg-topo,.mg-fio,.mg-form { padding-left:16px; padding-right:16px; } .mg-sugs { padding-left:16px; padding-right:16px; } }
+@media (prefers-reduced-motion:reduce) { .mg-pensando span { animation:none; } .mg-fio { scroll-behavior:auto; } }
 </style>
 </head>
 <body>
@@ -956,6 +994,28 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
       </div>
 
       <!-- ── Descarte ── -->
+
+      <!-- ── Morgana ── -->
+      <div class="page" id="page-morgana">
+        <div class="mg-wrap">
+          <section class="mg-chat" aria-label="Conversa com a Morgana">
+            <div class="mg-topo"><h1 class="mg-nome">Morgana<small id="mg-sub"></small></h1></div>
+            <div class="mg-fio" id="mg-fio" aria-live="polite"></div>
+            <div class="mg-sugs" id="mg-sugs"></div>
+            <form class="mg-form" onsubmit="mgEnviar(event)">
+              <input id="mg-input" type="text" maxlength="300" autocomplete="off" aria-label="Escreva para a Morgana" placeholder="Pergunte do seu jeito…">
+              <button type="submit">Enviar</button>
+            </form>
+          </section>
+          <aside class="mg-lado">
+            <div class="panel"><div class="panel-head"><div><div class="panel-title">O que notei hoje</div>
+              <div class="panel-sub">Olho os dados sozinha e separo o que merece você.</div></div></div>
+              <div class="panel-body" id="mg-notas"></div></div>
+            <div class="panel" style="margin-top:16px"><div class="panel-body text-sm" style="line-height:1.55">
+              <b>Como eu funciono.</b> Respondo consultando os dados do painel, só o que o seu perfil pode ver. Quando não entendo, eu anoto a pergunta e o gerente pode me ensinar a resposta certa. Nada que eu aprendo vale sem a aprovação dele.</div></div>
+          </aside>
+        </div>
+      </div>
       <div class="page" id="page-descarte">
         <div class="page-header">
           <div>
@@ -1464,6 +1524,7 @@ const ICONS = {
   os:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/>',
   tv:'<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
   lab:'<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  morgana:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   estoque:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
   money:'<path d="M12 2v20"/><path d="M17 6.5C16 5 14.2 4.5 12 4.5c-2.8 0-4.5 1.2-4.5 3s1.5 2.6 4.5 3.2 4.5 1.4 4.5 3.3-1.8 3-4.5 3c-2.3 0-4.2-.6-5.2-2.2"/>',
   users:'<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
@@ -1636,6 +1697,7 @@ function construirSidebar() {
   const p = USUARIO.perfil;
   const principal = [
     { icon:'dashboard', label:'Dashboard',      page:'dashboard' },
+    { icon:'morgana',   label:'Morgana',        page:'morgana'   },
     { icon:'tarefas',   label:'Minhas Tarefas', page:'tarefas'   },
     { icon:'dashboard', label:'Indicadores',    page:'indicadores' },
   ];
@@ -1728,6 +1790,7 @@ function navegarPara(page, sub = '') {
 
   // Carregar conteúdo
   if (page === 'dashboard') carregarDashboard();
+  if (page === 'morgana')   carregarMorgana();
   if (page === 'tarefas')   carregarTarefas();
   if (page === 'ordens')    carregarOrdens(sub);
   if (page === 'estoque')   carregarEstoque();
@@ -2308,6 +2371,73 @@ async function enviarSugestao() {
   try { await api('POST', '/api/ia/regras', { pergunta: u.texto, resposta: t });
     document.getElementById('ask-sug').innerHTML = '<div class="ask-txt">Enviado. Um gerente vai revisar antes de valer.</div>';
   } catch (e) { toast('Não consegui enviar a sugestão.', 'err'); }
+}
+
+
+// ── Morgana (página própria) ─────────────────────────────────────────────────
+const MG_SUGS = ['Resumo do dia', 'Quais OS vencem hoje?', 'Quantas OS estão aguardando peça?', 'O que o balcão ainda não abriu no GSPN?', 'Quais tarefas estão atrasadas?'];
+let _mgConversa = [], _mgUlt = null;
+function mgChave() { return 'abcsam_morgana_' + (USUARIO ? USUARIO.id : 'x'); }
+function mgSalvar() { try { sessionStorage.setItem(mgChave(), JSON.stringify(_mgConversa.slice(-40))); } catch (e) {} }
+function mgSaudacao() {
+  const h = new Date().getHours(), p = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+  return `${p}, ${(USUARIO.nome || '').split(' ')[0]}. Sou a Morgana. Me pergunte sobre OS, prazos, peças e tarefas, do seu jeito. Eu só consulto os dados e conto o que o seu perfil pode ver.`;
+}
+function mgCorpo(r) {
+  const seguro = u => /^https:\/\//.test(u || '') ? u : '#';
+  const itens = (r.itens || []).map(i => `<li>OS ${esc(i.os)} · ${esc(i.cliente)} · ${esc(i.modelo)} · ${esc(i.status)} · ${esc(i.data)}</li>`).join('');
+  const linhas = (r.linhas || []).map(l => `<li>${esc(l)}</li>`).join('');
+  const fontes = r.tipo === 'web' ? (r.fontes || []).map(f => `<li><a href="${esc(seguro(f.url))}" target="_blank" rel="noopener noreferrer">${esc(f.titulo)}</a></li>`).join('') : '';
+  const fonte = r.fonte && r.fonte.link ? `<div class="mg-meta">Fonte: <a href="${esc(seguro(r.fonte.link))}" target="_blank" rel="noopener noreferrer">${esc(r.fonte.nome || 'Conferir')}</a> (informação de fora do sistema)</div>` : '';
+  const qd = (!r.ok && (r.quis_dizer || []).length) ? `<div class="mg-meta">Você quis dizer: ${r.quis_dizer.map(q => `<button type="button" data-q="${esc(q)}" onclick="mgUsar(this.dataset.q)">${esc(q)}</button>`).join('')}</div>` : '';
+  return `${esc(r.resposta || '')}${r.regra ? ' <span class="text-sm">(resposta aprovada pela gerência)</span>' : ''}` + ((itens || linhas || fontes) ? `<ul>${itens}${linhas}${fontes}</ul>` : '') + fonte + qd;
+}
+function mgRender() {
+  const fio = document.getElementById('mg-fio');
+  fio.innerHTML = _mgConversa.map((m, n) => m.de === 'voce'
+    ? `<div class="mg-msg voce"><div class="mg-bolha">${esc(m.texto)}</div></div>`
+    : `<div class="mg-msg ela"><div class="mg-bolha">${m.pensando ? '<span class="mg-pensando"><span></span><span></span><span></span></span>' : (m.html || esc(m.texto))}</div>` +
+      (m.id ? `<div class="mg-meta" id="mg-fb-${n}">${m.avaliada ? esc(m.avaliada) : `Isso ajudou? <button type="button" onclick="mgAvaliar(${n},true)">Ajudou</button><button type="button" onclick="mgAvaliar(${n},false)">Não ajudou</button>`}</div>` : '') + '</div>').join('');
+  fio.scrollTop = fio.scrollHeight;
+}
+async function carregarMorgana() {
+  document.getElementById('mg-sub').textContent = 'a sua assistente do painel ABC SAM';
+  try { _mgConversa = JSON.parse(sessionStorage.getItem(mgChave()) || '[]'); } catch (e) { _mgConversa = []; }
+  _mgConversa = _mgConversa.filter(m => !m.pensando);
+  if (!_mgConversa.length) _mgConversa.push({ de: 'ela', texto: mgSaudacao() });
+  document.getElementById('mg-sugs').innerHTML = MG_SUGS.map(t => `<button type="button" data-q="${esc(t)}" onclick="mgUsar(this.dataset.q)">${esc(t)}</button>`).join('');
+  mgRender();
+  mgNotas();
+}
+async function mgNotas() {
+  const box = document.getElementById('mg-notas');
+  try {
+    const l = await api('GET', '/api/ia/observacoes'); window.__obs = l;
+    box.innerHTML = l.length ? l.slice(0, 6).map((o, n) => `<div class="mg-nota ${esc(o.nivel || '')}"><b>${esc(o.titulo)}</b><span>${esc(o.detalhe)}</span>${o.pagina ? `<div><button class="btn" onclick="abrirObservacao(${n})">Abrir</button></div>` : ''}</div>`).join('') : '<div class="text-sm text-muted">Nada pedindo atenção agora.</div>';
+  } catch (e) { box.innerHTML = '<div class="text-sm text-muted">Não consegui olhar os dados agora.</div>'; }
+}
+function mgUsar(t) { document.getElementById('mg-input').value = t; mgEnviar(); }
+async function mgEnviar(ev) {
+  if (ev) ev.preventDefault();
+  const inp = document.getElementById('mg-input'), texto = inp.value.trim();
+  if (!texto) return;
+  inp.value = '';
+  _mgConversa.push({ de: 'voce', texto });
+  const pos = _mgConversa.push({ de: 'ela', pensando: true }) - 1;
+  mgRender();
+  try {
+    const r = await api('POST', '/api/pergunta', { texto });
+    _mgConversa[pos] = { de: 'ela', html: mgCorpo(r), id: r.tipo === 'retorno' ? null : r.id, texto: r.resposta || '' };
+  } catch (e) {
+    _mgConversa[pos] = { de: 'ela', texto: 'Não consegui responder agora. Tente de novo em instantes.' };
+  }
+  mgSalvar(); mgRender();
+}
+async function mgAvaliar(n, util) {
+  const m = _mgConversa[n]; if (!m || !m.id) return;
+  try { await api('POST', `/api/pergunta/${m.id}/avaliar`, { util }); } catch (e) {}
+  m.avaliada = util ? 'Obrigada!' : 'Obrigada. Vou anotar que não ajudei.';
+  mgSalvar(); mgRender();
 }
 
 async function carregarObservacoes() {
