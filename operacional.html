@@ -373,8 +373,8 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .ask-title { font-size: 15px; font-weight: 600; }
 .ask-sub { font-size: 12.5px; color: var(--text2); margin: 2px 0 12px; }
 .ask-form { display: flex; gap: 10px; flex-wrap: wrap; }
-.ask-form .btn { flex: none; }
-.ask-form input { flex: 1 1 260px; min-height: 42px; padding: 0 12px; border: 1px solid var(--border2); border-radius: var(--radius-sm); font: inherit; background: #fff; }
+.ask-form .btn { flex: none; width: auto; }
+.ask-form input { flex: 1 1 260px; width: auto; min-width: 0; min-height: 42px; padding: 0 12px; border: 1px solid var(--border2); border-radius: var(--radius-sm); font: inherit; background: #fff; }
 .ask-form input:focus { outline: 0; border-color: var(--blue); box-shadow: var(--ring); }
 .ask-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .ask-chips button { border: 1px solid var(--border2); background: var(--surface2); color: var(--text2); border-radius: 999px; padding: 6px 12px; font-size: 12.5px; cursor: pointer; }
@@ -727,7 +727,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 .ind-linha{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .ind-val{font-size:26px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .ind-meta{font-size:12px;color:var(--text3)}
-.ind-tag{font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px}
+.ind-tag{font-size:11.5px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap;display:inline-block}
 .ind-tag.ok{background:var(--green-soft);color:var(--green-ink)}.ind-tag.at{background:var(--amber-soft);color:var(--amber-ink)}.ind-tag.ruim{background:var(--red-soft);color:var(--red-ink)}.ind-tag.n{background:var(--surface3);color:var(--text2)}
 .ind-dica{display:none;border-top:1px dashed var(--border2);padding-top:8px;font-size:13px;line-height:1.45;color:var(--text)}
 .ind-card.aberto .ind-dica{display:block}
@@ -1545,6 +1545,7 @@ const ICONS = {
   os:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/>',
   tv:'<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
   lab:'<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  chart:'<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
   morgana:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   estoque:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
   money:'<path d="M12 2v20"/><path d="M17 6.5C16 5 14.2 4.5 12 4.5c-2.8 0-4.5 1.2-4.5 3s1.5 2.6 4.5 3.2 4.5 1.4 4.5 3.3-1.8 3-4.5 3c-2.3 0-4.2-.6-5.2-2.2"/>',
@@ -1720,7 +1721,7 @@ function construirSidebar() {
     { icon:'dashboard', label:'Dashboard',      page:'dashboard' },
     { icon:'morgana',   label:'Morgana',        page:'morgana'   },
     { icon:'tarefas',   label:'Minhas Tarefas', page:'tarefas'   },
-    { icon:'dashboard', label:'Indicadores',    page:'indicadores' },
+    { icon:'chart', label:'Indicadores',    page:'indicadores' },
   ];
   const operacao = [];
   if (['admin','balcao'].includes(p)) operacao.push({ icon:'alert', label:'Entrada no GSPN (Balcão)', page:'ssambalcao' });
@@ -3120,7 +3121,7 @@ function custoTxt(p) {
   return p.custo_real != null
     ? `R$ ${Number(p.custo_real).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}<div class="text-muted" style="font-size:11.5px">pedido ${esc(p.custo_real_pedido || '')} · ${fmtData(p.custo_real_data)}</div>`
     : (p.valor_unit != null && Number(p.valor_unit) > 0
-      ? `R$ ${Number(p.valor_unit).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}<div class="text-muted" style="font-size:11.5px">custo médio do GSPN · pedido ainda não lido</div>`
+      ? `R$ ${Number(p.valor_unit).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}<div class="text-muted" style="font-size:11.5px">média do GSPN</div>`
       : '<span class="text-muted">Ainda não lido do pedido</span>');
 }
 
@@ -3166,7 +3167,7 @@ function renderPecas(lista, mantemPg) {
           <td>${p.quantidade}${p.origem === 'GSPN' ? `<div class="text-muted" style="font-size:11.5px">${p.conferida_em ? `Conferido: ${p.conferida_qtd} · ${esc(p.conferida_por_nome || '—')} · ${fmtDH(p.conferida_em)}` : 'GSPN · não conferido'}</div>` : ''}</td>
           <td>${fmtData(p.data_entrada)}<div class="${p.alerta ? 'alerta-'+p.alerta : 'text-muted'}" style="font-weight:600">${p.dias_em_estoque ?? '—'}d</div></td>
           <td class="os-num">${p.numero_gspn || '—'}</td>
-          <td class="text-sm">${custoTxt(p)}</td>
+          <td class="text-sm" style="white-space:nowrap;min-width:120px">${custoTxt(p)}</td>
           <td><label style="cursor:pointer;white-space:nowrap"><input type="checkbox" ${p.contigo ? 'checked' : ''} onchange="marcarContigo(${p.id}, this.checked)"> Contigo</label></td>
           <td>${statusPecaBadge(p.status)}${p.prazo_devolucao ? `<div class="text-sm ${p.devolucao_atrasada ? 'alerta-critico' : 'text-muted'}">Dev. até ${fmtData(p.prazo_devolucao)}</div>` : ''}</td>
           <td class="text-sm">${p.ultima_acao ? `${esc(p.ultima_acao)}<div class="text-muted">${esc(p.ultima_por || '—')} · ${fmtDH(p.ultima_em)}</div>` : '<span class="text-muted">Sem anotação</span>'}</td>
