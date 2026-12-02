@@ -379,6 +379,13 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .ask-resp .ask-txt { padding: 10px 12px; background: var(--blue-soft); border-radius: var(--radius-sm); }
 .ask-resp .ask-txt.no { background: var(--amber-soft); }
 .ask-resp ul { margin: 8px 0 0 18px; padding: 0; color: var(--text2); font-size: 13px; }
+.ask-fb { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; font-size: 12.5px; color: var(--text2); }
+.ask-fb button { border: 1px solid var(--border2); background: #fff; border-radius: 8px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
+.ask-fb button:hover { background: var(--blue-soft); border-color: var(--blue); }
+.ask-sug { margin-top: 10px; display: grid; gap: 8px; justify-items: start; }
+.ask-sug textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--border2); border-radius: var(--radius-sm); padding: 8px 10px; font: inherit; }
+.ia-regra { display: flex; gap: 14px; justify-content: space-between; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.ia-btns { display: flex; gap: 8px; }
 .stats-main { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .stats-main .stat-value { font-size: 40px; }
 .stats-main .stat-card { padding: 20px 22px 22px; }
@@ -832,6 +839,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
             <div id="ask-resp" class="ask-resp" aria-live="polite"></div>
           </div>
         </div>
+        <div id="ia-admin" style="margin-bottom:20px"></div>
         <div id="dash-extra"></div>
       </div>
 
@@ -2197,10 +2205,53 @@ async function perguntar(ev, idx) {
     const r = await api('POST', '/api/pergunta', { texto });
     const itens = (r.itens || []).map(i => `<li>OS ${esc(i.os)} · ${esc(i.cliente)} · ${esc(i.modelo)} · ${esc(i.status)} · ${esc(i.data)}</li>`).join('');
     const linhas = (r.linhas || []).map(l => `<li>${esc(l)}</li>`).join('');
-    out.innerHTML = `<div class="ask-txt ${r.ok ? '' : 'no'}">${esc(r.resposta)}</div>` + ((itens || linhas) ? `<ul>${itens}${linhas}</ul>` : '');
+    window.__askUlt = { id: r.id, texto };
+    out.innerHTML = `<div class="ask-txt ${r.ok ? '' : 'no'}">${esc(r.resposta)}${r.regra ? ' <span class="text-sm">(resposta aprovada pela gerência)</span>' : ''}</div>` + ((itens || linhas) ? `<ul>${itens}${linhas}</ul>` : '') +
+      `<div class="ask-fb" id="ask-fb"><span>Esta resposta ajudou?</span>
+         <button type="button" onclick="avaliarResposta(true)">Ajudou</button>
+         <button type="button" onclick="avaliarResposta(false)">Não ajudou</button>
+         <button type="button" onclick="abrirSugestao()">Sugerir a resposta certa</button></div><div id="ask-sug"></div>`;
   } catch (e) {
     out.innerHTML = `<div class="ask-txt no">Não consegui responder agora. Tente de novo em instantes.</div>`;
   }
+}
+
+async function avaliarResposta(util) {
+  const u = window.__askUlt; if (!u) return;
+  try { await api('POST', `/api/pergunta/${u.id}/avaliar`, { util }); } catch (e) {}
+  document.getElementById('ask-fb').innerHTML = util ? '<span>Obrigado!</span>' : '<span>Obrigado. Se quiser, sugira a resposta certa abaixo.</span>';
+  if (!util) abrirSugestao();
+}
+function abrirSugestao() {
+  const u = window.__askUlt; if (!u) return;
+  document.getElementById('ask-sug').innerHTML = `<div class="ask-sug"><div class="text-sm" style="margin-bottom:6px">Pergunta: <b>${esc(u.texto)}</b>. Escreva a resposta correta. Ela só passa a valer depois que um gerente aprovar.</div>
+    <textarea id="ask-sug-txt" maxlength="800" rows="3" aria-label="Resposta correta"></textarea>
+    <button class="btn btn-primary" type="button" onclick="enviarSugestao()">Enviar para aprovação</button></div>`;
+}
+async function enviarSugestao() {
+  const u = window.__askUlt, t = document.getElementById('ask-sug-txt').value.trim();
+  if (t.length < 3) return;
+  try { await api('POST', '/api/ia/regras', { pergunta: u.texto, resposta: t });
+    document.getElementById('ask-sug').innerHTML = '<div class="ask-txt">Enviado. Um gerente vai revisar antes de valer.</div>';
+  } catch (e) { toast('Não consegui enviar a sugestão.', 'err'); }
+}
+async function carregarIaAdmin() {
+  const box = document.getElementById('ia-admin'); if (!box) return;
+  try {
+    const [m, rs] = await Promise.all([api('GET', '/api/ia/metricas'), api('GET', '/api/ia/regras')]);
+    const pend = rs.filter(r => r.status === 'pendente'), apr = rs.filter(r => r.status === 'aprovada');
+    box.innerHTML = `<div class="panel"><div class="panel-head"><div><div class="panel-title">Memória do assistente</div>
+      <div class="panel-sub">${m.perguntas} pergunta(s) feitas · ${m.pct_entendidas == null ? '—' : m.pct_entendidas + '%'} entendidas · ${m.pct_uteis == null ? 'sem avaliações ainda' : m.pct_uteis + '% úteis (' + m.avaliadas + ' avaliações)'} · ${m.regras_aprovadas} regra(s) aprovada(s)</div></div></div>
+      <div class="panel-body">
+      ${pend.length ? pend.map(r => `<div class="ia-regra"><div><b>${esc(r.pergunta)}</b><br><span class="text-sm">${esc(r.resposta)}</span><br><span class="text-sm" style="color:var(--text3)">sugerida por ${esc(r.proposta_por_nome || '—')}</span></div>
+        <div class="ia-btns"><button class="btn btn-primary" onclick="decidirRegra(${r.id},'aprovar')">Aprovar</button><button class="btn" onclick="decidirRegra(${r.id},'rejeitar')">Rejeitar</button></div></div>`).join('') : '<div class="text-sm">Nenhuma sugestão esperando aprovação.</div>'}
+      ${m.mais_nao_entendidas.length ? `<div class="text-sm" style="margin-top:12px"><b>Perguntas que ainda não entendo:</b> ${m.mais_nao_entendidas.map(x => esc(x.texto) + (x.vezes > 1 ? ' (' + x.vezes + 'x)' : '')).join(' · ')}</div>` : ''}
+      ${apr.length ? `<div class="text-sm" style="margin-top:12px"><b>Regras em vigor:</b> ${apr.map(r => `${esc(r.pergunta)} <a href="#" onclick="decidirRegra(${r.id},'desativar');return false">(desativar)</a>`).join(' · ')}</div>` : ''}
+      </div></div>`;
+  } catch (e) { box.innerHTML = ''; }
+}
+async function decidirRegra(id, acao) {
+  try { await api('PATCH', `/api/ia/regras/${id}`, { acao }); carregarIaAdmin(); } catch (e) { toast('Não consegui salvar a decisão.', 'err'); }
 }
 async function carregarDashboard() {
   const wrap  = document.getElementById('dash-stats');
@@ -2212,6 +2263,7 @@ async function carregarDashboard() {
       { const h = new Date().getHours(), sd = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
         document.getElementById('dash-sub').textContent = `${sd}, ${USUARIO.nome.split(' ')[0]}. Estas são as ordens e tarefas que precisam de você hoje.`; }
       const alertas = d.os_atrasadas + d.tarefas_atraso + d.pecas_criticas + d.pecas_devolver;
+      carregarIaAdmin();
       wrap.innerHTML =
         statCard('Prazo vencido', d.os_atrasadas, d.os_atrasadas ? 'red' : 'green', 'clock', 'OS fora do prazo') +
         statCard('Vencem hoje', d.vencem_hoje, d.vencem_hoje ? 'amber' : '', 'cal', 'Precisam sair até o fim do dia') +

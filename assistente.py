@@ -117,3 +117,73 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
             return {"ok": True, "resposta": f"{n} OS estão com a data de atendimento vencida. Mostrando as 8 mais antigas.", "itens": _itens(rows)}
 
     return {"ok": False, "resposta": "Ainda não entendi essa pergunta. Tente algo como: " + "; ".join(SUGESTOES[:3]) + "."}
+
+
+# ───────────────────────── Memória validada e métricas ─────────────────────────
+TABELAS = """
+CREATE TABLE IF NOT EXISTS ia_perguntas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, usuario_id INTEGER, perfil TEXT, texto TEXT,
+    entendeu INTEGER, via_regra INTEGER DEFAULT 0, util INTEGER, em TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS ia_regras (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, pergunta TEXT NOT NULL, pergunta_norm TEXT NOT NULL, resposta TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pendente',   -- pendente | aprovada | rejeitada | desativada | substituida
+    versao INTEGER NOT NULL DEFAULT 1, proposta_por INTEGER, proposta_em TEXT DEFAULT (datetime('now')),
+    decidido_por INTEGER, decidido_em TEXT, usos INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS ix_ia_regras_norm ON ia_regras (pergunta_norm, status);
+"""
+
+
+def garantir_tabelas(db):
+    db.executescript(TABELAS)
+
+
+def regra_aprovada(db, texto):
+    """Só regras APROVADAS por um gerente respondem; correspondência exata da pergunta normalizada."""
+    r = db.execute("SELECT id, resposta FROM ia_regras WHERE status='aprovada' AND pergunta_norm=? ORDER BY versao DESC LIMIT 1", [_norm(texto)]).fetchone()
+    if r:
+        db.execute("UPDATE ia_regras SET usos = usos + 1 WHERE id=?", [r["id"]])
+    return r
+
+
+def registrar_pergunta(db, usuario_id, perfil, texto, entendeu, via_regra):
+    cur = db.execute("INSERT INTO ia_perguntas (usuario_id, perfil, texto, entendeu, via_regra) VALUES (?,?,?,?,?)",
+                     [usuario_id, perfil, texto[:300], 1 if entendeu else 0, 1 if via_regra else 0])
+    return cur.lastrowid
+
+
+def propor_regra(db, usuario_id, pergunta, resposta):
+    pergunta, resposta = (pergunta or "").strip()[:300], (resposta or "").strip()[:800]
+    if len(_norm(pergunta)) < 3 or len(resposta) < 3:
+        return None
+    cur = db.execute("INSERT INTO ia_regras (pergunta, pergunta_norm, resposta, proposta_por) VALUES (?,?,?,?)",
+                     [pergunta, _norm(pergunta), resposta, usuario_id])
+    return cur.lastrowid
+
+
+def decidir_regra(db, regra_id, acao, admin_id):
+    r = db.execute("SELECT * FROM ia_regras WHERE id=?", [regra_id]).fetchone()
+    if not r:
+        return None
+    novo = {"aprovar": "aprovada", "rejeitar": "rejeitada", "desativar": "desativada"}.get(acao)
+    if not novo:
+        return None
+    versao = r["versao"]
+    if novo == "aprovada":
+        ant = db.execute("SELECT MAX(versao) FROM ia_regras WHERE pergunta_norm=? AND status IN ('aprovada','substituida')", [r["pergunta_norm"]]).fetchone()[0] or 0
+        versao = ant + 1
+        db.execute("UPDATE ia_regras SET status='substituida' WHERE pergunta_norm=? AND status='aprovada'", [r["pergunta_norm"]])
+    db.execute("UPDATE ia_regras SET status=?, versao=?, decidido_por=?, decidido_em=datetime('now') WHERE id=?", [novo, versao, admin_id, regra_id])
+    return novo
+
+
+def metricas(db):
+    tot = db.execute("SELECT COUNT(*) FROM ia_perguntas").fetchone()[0]
+    ent = db.execute("SELECT COUNT(*) FROM ia_perguntas WHERE entendeu=1").fetchone()[0]
+    av = db.execute("SELECT COUNT(*) FROM ia_perguntas WHERE util IS NOT NULL").fetchone()[0]
+    ut = db.execute("SELECT COUNT(*) FROM ia_perguntas WHERE util=1").fetchone()[0]
+    nao = db.execute("SELECT texto, COUNT(*) n FROM ia_perguntas WHERE entendeu=0 GROUP BY texto ORDER BY n DESC, MAX(id) DESC LIMIT 8").fetchall()
+    return {"perguntas": tot, "entendidas": ent, "pct_entendidas": round(ent * 100 / tot) if tot else None,
+            "avaliadas": av, "uteis": ut, "pct_uteis": round(ut * 100 / av) if av else None,
+            "regras_pendentes": db.execute("SELECT COUNT(*) FROM ia_regras WHERE status='pendente'").fetchone()[0],
+            "regras_aprovadas": db.execute("SELECT COUNT(*) FROM ia_regras WHERE status='aprovada'").fetchone()[0],
+            "mais_nao_entendidas": [{"texto": r["texto"], "vezes": r["n"]} for r in nao]}

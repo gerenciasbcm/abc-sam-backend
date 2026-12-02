@@ -51,3 +51,36 @@ class TestConsultas(unittest.TestCase):
         self.assertIn("1 OS ativas, 1 com atendimento vencido", x["resposta"])
     def test_fila_negada_a_perfil_sem_acesso(self):
         self.assertFalse(r("quantas OS no MX", perfil="outro")["ok"])
+
+
+class TestMemoriaValidada(unittest.TestCase):
+    def setUp(self):
+        self.db = banco(); assistente.garantir_tabelas(self.db)
+    def test_regra_pendente_nao_responde(self):
+        assistente.propor_regra(self.db, 2, "Qual o horário da loja?", "Das 9h às 18h.")
+        self.assertIsNone(assistente.regra_aprovada(self.db, "qual o horario da loja"))
+    def test_regra_aprovada_responde_e_ignora_acento_e_caixa(self):
+        rid = assistente.propor_regra(self.db, 2, "Qual o horário da loja?", "Das 9h às 18h.")
+        self.assertEqual(assistente.decidir_regra(self.db, rid, "aprovar", 1), "aprovada")
+        self.assertEqual(assistente.regra_aprovada(self.db, "QUAL O HORARIO DA LOJA?")["resposta"], "Das 9h às 18h.")
+    def test_nova_versao_substitui_a_anterior(self):
+        a = assistente.propor_regra(self.db, 2, "horario", "Das 9h às 18h."); assistente.decidir_regra(self.db, a, "aprovar", 1)
+        b = assistente.propor_regra(self.db, 2, "horario", "Das 8h às 17h."); assistente.decidir_regra(self.db, b, "aprovar", 1)
+        self.assertEqual(assistente.regra_aprovada(self.db, "horario")["resposta"], "Das 8h às 17h.")
+        self.assertEqual(self.db.execute("SELECT status, versao FROM ia_regras WHERE id=?", [a]).fetchone()["status"], "substituida")
+        self.assertEqual(self.db.execute("SELECT versao FROM ia_regras WHERE id=?", [b]).fetchone()["versao"], 2)
+    def test_rejeitada_e_desativada_nao_respondem(self):
+        a = assistente.propor_regra(self.db, 2, "teste um", "x resposta"); assistente.decidir_regra(self.db, a, "rejeitar", 1)
+        b = assistente.propor_regra(self.db, 2, "teste dois", "y resposta"); assistente.decidir_regra(self.db, b, "aprovar", 1); assistente.decidir_regra(self.db, b, "desativar", 1)
+        self.assertIsNone(assistente.regra_aprovada(self.db, "teste um")); self.assertIsNone(assistente.regra_aprovada(self.db, "teste dois"))
+    def test_acao_invalida(self):
+        a = assistente.propor_regra(self.db, 2, "abc def", "resposta"); self.assertIsNone(assistente.decidir_regra(self.db, a, "apagar", 1))
+    def test_proposta_vazia_recusada(self):
+        self.assertIsNone(assistente.propor_regra(self.db, 2, "", "x"))
+    def test_metricas(self):
+        assistente.registrar_pergunta(self.db, 1, "admin", "quantas os", True, False)
+        i = assistente.registrar_pergunta(self.db, 1, "admin", "blablabla", False, False)
+        self.db.execute("UPDATE ia_perguntas SET util=0 WHERE id=?", [i])
+        m = assistente.metricas(self.db)
+        self.assertEqual((m["perguntas"], m["entendidas"], m["pct_entendidas"], m["avaliadas"], m["uteis"]), (2, 1, 50, 1, 0))
+        self.assertEqual(m["mais_nao_entendidas"][0]["texto"], "blablabla")

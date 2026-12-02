@@ -1228,10 +1228,59 @@ def dashboard():
 @app.route("/api/pergunta", methods=["POST"])
 @requer_auth()
 def pergunta():
-    """Assistente de perguntas (somente leitura, respeita o perfil)."""
+    """Assistente de perguntas (somente leitura, respeita o perfil). Regras só valem depois de aprovadas por um gerente."""
+    db = get_db(); assistente.garantir_tabelas(db)
     texto = (request.get_json(silent=True) or {}).get("texto", "")[:300]
     brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
-    return jsonify(assistente.responder(get_db(), texto, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL))
+    r = assistente.responder(db, texto, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL)
+    via_regra = False
+    if not r.get("ok"):
+        regra = assistente.regra_aprovada(db, texto)
+        if regra:
+            r, via_regra = {"ok": True, "resposta": regra["resposta"], "regra": True}, True
+    r["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, r.get("ok"), via_regra)
+    db.commit()
+    return jsonify(r)
+
+@app.route("/api/pergunta/<int:pid>/avaliar", methods=["POST"])
+@requer_auth()
+def pergunta_avaliar(pid):
+    db = get_db(); assistente.garantir_tabelas(db)
+    util = 1 if (request.get_json(silent=True) or {}).get("util") else 0
+    db.execute("UPDATE ia_perguntas SET util=? WHERE id=? AND usuario_id=?", (util, pid, g.usuario_id)); db.commit()
+    return jsonify({"ok": True})
+
+@app.route("/api/ia/regras", methods=["GET", "POST"])
+@requer_auth()
+def ia_regras():
+    db = get_db(); assistente.garantir_tabelas(db)
+    if request.method == "POST":
+        d = request.get_json(silent=True) or {}
+        rid = assistente.propor_regra(db, g.usuario_id, d.get("pergunta"), d.get("resposta"))
+        if not rid:
+            return jsonify({"erro": "Escreva a pergunta e a resposta correta."}), 400
+        db.commit()
+        return jsonify({"ok": True, "id": rid, "status": "pendente"}), 201
+    if g.perfil != "admin":
+        return jsonify({"erro": "Acesso negado para este perfil"}), 403
+    return jsonify(rows_to_list(db.execute("""SELECT r.*, u.nome AS proposta_por_nome FROM ia_regras r LEFT JOIN usuarios u ON u.id=r.proposta_por
+        WHERE r.status IN ('pendente','aprovada') ORDER BY (r.status='pendente') DESC, r.id DESC LIMIT 100""").fetchall()))
+
+@app.route("/api/ia/regras/<int:rid>", methods=["PATCH"])
+@requer_auth("admin")
+def ia_regra_decidir(rid):
+    db = get_db(); assistente.garantir_tabelas(db)
+    novo = assistente.decidir_regra(db, rid, (request.get_json(silent=True) or {}).get("acao"), g.usuario_id)
+    if not novo:
+        return jsonify({"erro": "Regra ou ação inválida"}), 400
+    db.commit()
+    return jsonify({"ok": True, "status": novo})
+
+@app.route("/api/ia/metricas", methods=["GET"])
+@requer_auth("admin")
+def ia_metricas():
+    db = get_db(); assistente.garantir_tabelas(db)
+    return jsonify(assistente.metricas(db))
 
 sync_gspn.registrar(app, get_db, requer_auth, rows_to_list)
 fechamento.registrar(app, get_db, requer_auth, rows_to_list)
