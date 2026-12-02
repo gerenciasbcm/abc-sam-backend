@@ -1033,11 +1033,22 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
           <button class="btn" onclick="carregarDescarte()">Atualizar</button>
         </div>
         <div class="stats-row" id="desc-stats"></div>
-        <div class="table-wrap"><div id="desc-wrap"></div>
-        <div class="page-title" style="font-size:18px;margin-top:28px">Peças pendentes há 60 dias ou mais</div>
-        <div class="page-sub">Pedidos de peças ao GSPN que continuam pendentes, contados desde a data do pedido</div>
-        <div id="desc-pecas" class="mt-16"></div></div>
-        <div class="text-sm text-muted mt-16">Entram aqui as OS de qualquer setor (Balcão, In-Home, DTV, MX…) abertas há 60 dias ou mais no GSPN. Única exceção: OS de troca. Nada é alterado no GSPN.</div>
+        <div class="table-wrap"><div id="desc-wrap"></div></div>
+        <div class="text-sm text-muted mt-16">Entram aqui as OS de qualquer setor (Balcão, In-Home, DTV, MX…) abertas há 60 dias ou mais no GSPN. Única exceção: OS de troca. Nada é alterado no GSPN. As peças pendentes ficam na aba <b>Peças pendentes (GSPN)</b>.</div>
+      </div>
+
+      <!-- ── Peças pendentes no GSPN ── -->
+      <div class="page" id="page-pecaspend">
+        <div class="page-header">
+          <div>
+            <div class="page-title">Peças pendentes (GSPN)</div>
+            <div class="page-sub">Pedidos de peças ao GSPN que continuam pendentes, contados desde a data do pedido</div>
+          </div>
+          <button class="btn" onclick="carregarPecasAntigas()">Atualizar</button>
+        </div>
+        <div class="stats-row" id="pp-stats"></div>
+        <div class="table-wrap"><div id="desc-pecas"></div></div>
+        <div class="text-sm text-muted mt-16">Mostra os pedidos pendentes há 60 dias ou mais. Nada é alterado no GSPN.</div>
       </div>
 
       <!-- ── Tarefas ── -->
@@ -1718,6 +1729,7 @@ function construirSidebar() {
   const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', troca:'Trocas', dtv:'DTV', mx:'MX', estoque:'Pedidos de peças', dtv_inhome:'DTV In-Home', pecas_chegada:'Peças a chegar', tradeup:'Trade Up', descarte:'Descarte (+60 dias)', outros:'Outros (revisar)' };
   if (p === 'admin') ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','tradeup','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
   if (p === 'admin') operacao.push({ icon:'alert', label:'Descarte (+60 dias)', page:'descarte' });
+  if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Peças pendentes (GSPN)', page:'pecaspend' });
   else if (p === 'balcao') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'balcao' }); operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' }); operacao.push({ icon:'tarefas', label:'Trade Up', page:'fila', sub:'tradeup' }); }
   else if (p === 'inhome') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'inhome' }); operacao.push({ icon:'tarefas', label:'DTV In-Home (acompanhamento)', page:'fila', sub:'dtv_inhome' }); }
   else if (['dtv','mx','estoque'].includes(p)) operacao.push({ icon:'tarefas', label:p === 'estoque' ? 'Pedidos de peças (GSPN)' : 'Minha fila GSPN', page:'fila', sub:p });
@@ -1810,6 +1822,7 @@ function navegarPara(page, sub = '') {
   if (page === 'orcamentos') carregarOrcamentos();
   if (page === 'indicadores') carregarIndicadores();
   if (page === 'descarte') carregarDescarte();
+  if (page === 'pecaspend') carregarPecasAntigas();
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
 
@@ -1902,7 +1915,6 @@ async function carregarDescarte() {
           <td data-label="Aberta em">${esc(fmtData(x.criado))}</td><td data-label="Dias"><span class="ind-tag ruim">${x.dias} d</span></td>
           <td data-label="Tipo">${esc(x.tipo_servico || '')}</td><td data-label="Motivo" class="text-sm text-muted">${esc(x.motivo || x.status || '')}</td></tr>`).join('') + '</tbody></table>'
       : (cob.completa ? '<div class="text-muted" style="padding:24px">Nenhuma OS com 60 dias ou mais no sistema.</div>' : '<div class="text-muted" style="padding:24px">Nenhuma OS com 60 dias ou mais foi lida até agora.</div>'));
-    carregarPecasAntigas();
   } catch (e) { toast(e.message || 'Não foi possível carregar o descarte', 'erro'); }
 }
 async function carregarPecasAntigas() {
@@ -1910,6 +1922,11 @@ async function carregarPecasAntigas() {
   try {
     const r = await api('GET', '/api/gspn/pecas-antigas'), it = r.itens || [], cob = r.cobertura || {};
     const aviso = cob.completa ? '' : `<div style="padding:12px 14px;margin-bottom:12px;border-radius:10px;background:#fef3c7;color:#92400e">Esta lista pode estar incompleta: ${cob.ultima_leitura ? 'a última leitura dos pedidos pendentes do GSPN não cobriu todo o período.' : 'os pedidos pendentes do GSPN ainda não foram lidos pela rotina.'}</div>`;
+    const pst = document.getElementById('pp-stats');
+    if (pst) { const maxd = it.reduce((m, x) => Math.max(m, x.dias || 0), 0), semOs = it.filter(x => !x.os_relacionada).length;
+      pst.innerHTML = `<div class="stat-card tone-red"><div class="stat-top"><span class="stat-label">Pendentes há 60+ dias</span></div><div class="stat-value">${it.length}</div><div class="stat-hint">linhas de pedido</div></div>` +
+        `<div class="stat-card tone-amber"><div class="stat-top"><span class="stat-label">Sem OS informada</span></div><div class="stat-value">${semOs}</div><div class="stat-hint">no pedido do GSPN</div></div>` +
+        `<div class="stat-card tone-blue"><div class="stat-top"><span class="stat-label">Mais antiga</span></div><div class="stat-value">${maxd ? maxd + ' d' : '—'}</div><div class="stat-hint">dias desde o pedido</div></div>`; }
     box.innerHTML = aviso + (it.length
       ? `<div style="overflow-x:auto;max-width:100%"><table><thead><tr><th>Código</th><th>Descrição</th><th>Pedido</th><th>OS relacionada</th><th>Data do pedido</th><th>Dias</th><th>Status</th><th>No estoque</th></tr></thead><tbody>` +
         it.map(x => `<tr><td data-label="Código"><b>${esc(x.codigo || '—')}</b></td><td data-label="Descrição">${esc(x.descricao || '')}</td>
@@ -2491,6 +2508,7 @@ const AJUDA = {
   orcamentos: '<b>O que é:</b> OS aguardando a confirmação do custo de reparo. <b>O que fazer:</b> apresente o orçamento ao cliente e registre a resposta dele.',
   indicadores: '<b>O que é:</b> os índices Samsung do seu setor, com a meta de cada um. Quando a meta é batida aparece um parabéns; quando não, uma dica de melhoria.',
   descarte: '<b>O que é:</b> OS com 60 dias ou mais no sistema, contados desde a abertura. OS de troca não entram aqui.',
+  pecaspend: '<b>O que é:</b> peças que você pediu ao GSPN e que continuam pendentes há 60 dias ou mais. <b>O que fazer:</b> confira o pedido no GSPN e cobre ou cancele o que não vai chegar. Nada é alterado aqui.',
   tarefas: '<b>O que é:</b> suas obrigações e pendências do dia. Conclua, peça novo prazo ou avise o gerente se não conseguir.',
   ordens: '<b>O que é:</b> a lista de ordens de serviço. Use a busca para achar por número, cliente ou modelo.',
   estoque: '<b>O que é:</b> as peças do estoque, com o tempo parado e o prazo de devolução. O que vem do GSPN fica separado do que a equipe conferiu fisicamente.',
