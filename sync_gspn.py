@@ -52,6 +52,14 @@ def _classificar(r):
             return cat, "descarte", f"Descarte — Service Handling aberta há {dias} dias (60 dias ou mais)", None
         return cat, "tradeup", "Trade Up (Service Handling)", None
     pede_peca = "peça indisponível (asc)" in txt or "aguardando pedido da peça" in txt
+    st = (r["status"] or "").lower() if not hasattr(r, "get") else (r.get("status") or "").lower()
+    if tipo != "Return Handling" and not pede_peca:
+        # OS abertas em outros status do GSPN: o que fazer depende do status (nunca ficam sem destino)
+        inh = tipo == "Em Domicílio"
+        if "reparo completo" in st:
+            return cat, ("inhome" if inh else "balcao"), "Reparo completo — produto pronto: avisar o cliente, entregar e registrar a entrega", None
+        if "reconhecimento" in st or "designado p/ centro" in st:
+            return cat, "balcao", "Aguardando reconhecimento da OS no GSPN (status: " + (r["status"] or "") + ")", None
     if tipo == "Return Handling":
         return cat, None, "Troca (Return Handling)" + ("" if cat else f" · categoria: {CONFERIR}"), None
     if cat is None:
@@ -210,6 +218,16 @@ def _prazos(r, ow, hoje):
         out["fase"] = "Troca (Return Handling): fora dos prazos de LP/EXLTP e OW"
         out["etapa"] = "troca"
         return out
+    st = (r.get("status") or "").lower()
+    if "reparo completo" in st:
+        # reparo já concluído: o prazo de LTP/EXLTP já foi cumprido; falta entregar o produto ao cliente
+        out["fase"] = "Reparo completo: produto pronto, aguardando entrega ao cliente"
+        out["etapa"] = "pronto"
+        out["prio"] = "normal"
+        out["tarefas"].append({"destino": r.get("setor"), "texto": f"OS {r.get('so_nro')}: produto pronto. Avisar o cliente, entregar e registrar a entrega no GSPN (a OS só sai da lista quando o GSPN mostrar Produto Entregue).", "diaria": False})
+        return out
+    if "reconhecimento" in st or "designado p/ centro" in st:
+        out["tarefas"].append({"destino": "balcao", "texto": f"OS {r.get('so_nro')}: reconhecer a OS no GSPN (status {r.get('status')}) para o atendimento seguir.", "diaria": False})
     if tipo not in ("LP", "OW"):
         out["fase"] = "LP/OW: " + CONFERIR
         out["conferir"].append("Tipo de garantia não informado pelo GSPN")
@@ -1149,7 +1167,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         hoje_d = datetime.now(BRT).date()
         ow_map = {x["so_nro"]: x for x in rows_to_list(db.execute("SELECT * FROM gspn_ow").fetchall())}
         meus = _setores_do_perfil(g.perfil)
-        rows = db.execute(f"""SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.motivo, o.criado, o.garantia, o.categoria,
+        rows = db.execute(f"""SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.status, o.motivo, o.criado, o.garantia, o.categoria,
                    {SETOR_SQL} AS setor FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro WHERE o.ativa=1""").fetchall()
         itens = []
         for r in rows_to_list(rows):
@@ -1195,7 +1213,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     ORC_LIKE = "%confirma%custo%reparo%"   # não casa "Custo do reparo confirmado/reprovado"
 
     def _orc_sql():
-        return f"""SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.motivo, o.criado, o.garantia, o.categoria, o.app_data,
+        return f"""SELECT o.so_nro, o.cliente, o.cidade, o.modelo, o.tipo_servico, o.status, o.motivo, o.criado, o.garantia, o.categoria, o.app_data,
                    {SETOR_SQL} AS setor, COALESCE(t.situacao,'A fazer') AS situacao, t.obs, t.atualizado_em,
                    t.responsavel_id, ur.nome AS responsavel_nome
                    FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro LEFT JOIN usuarios ur ON ur.id=t.responsavel_id
