@@ -197,6 +197,7 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .sb-brand-txt { min-width: 0; }
 .sb-brand-name { font-weight: 600; color: #fff; font-size: 14.5px; line-height: 1.2; }
 .sb-brand-sub  { font-size: 12px; color: var(--sb-muted); }
+.beta-tag { display:inline-block; margin-left:4px; padding:0 6px; border-radius:8px; background:#d9822b; color:#fff; font-size:10px; font-weight:600; line-height:16px; vertical-align:1px; }
 .sb-toggle {
   margin-left: auto; width: 30px; height: 30px; flex: none;
   display: grid; place-items: center; border: 0; border-radius: 8px;
@@ -865,7 +866,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
     <aside class="sidebar" id="sidebar">
       <div class="sb-brand">
         <div class="sb-logo">AS</div>
-        <div class="sb-brand-txt"><div class="sb-brand-name">ABC SAM</div><div class="sb-brand-sub">Gestão operacional</div></div>
+        <div class="sb-brand-txt"><div class="sb-brand-name">ABC SAM</div><div class="sb-brand-sub">Gestão operacional <span class="beta-tag" title="Versão em testes: avise o gerente se algo não funcionar">beta</span></div></div>
         <button class="sb-toggle" onclick="alternarMenu()" title="Recolher menu" aria-label="Recolher ou expandir menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
       </div>
       <div class="sb-user">
