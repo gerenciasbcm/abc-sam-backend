@@ -1197,7 +1197,23 @@ def dashboard():
             por_status_d[r["status"]] = por_status_d.get(r["status"], 0) + r["qtd"]
     por_status = [{"status": k, "qtd": v} for k, v in sorted(por_status_d.items(), key=lambda kv: -kv[1])]
 
+    # Quatro números de topo do painel (vencidas, vencem hoje, aguardando peça, balcão sem GSPN)
+    vencem_hoje = db.execute("SELECT COUNT(*) FROM ordens WHERE data_prazo = ? AND status != 'Concluído'", (hoje_,)).fetchone()[0]
+    aguard_peca = db.execute("SELECT COUNT(*) FROM ordens WHERE status LIKE 'Aguardando pe%'").fetchone()[0]
+    if gspn:
+        vencem_hoje += db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND app_data = ?", (brt,)).fetchone()[0]
+        aguard_peca += db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND status LIKE 'Aguardando pe%'").fetchone()[0]
+    try:
+        balcao_sem = db.execute("""SELECT COUNT(*) FROM ssam_os WHERE aberta=1 AND situacao<>?
+            AND date(COALESCE(substr(entrada,1,10), substr(primeira_leitura,1,10))) >= date(?, '-30 days')""",
+            (sync_gspn.SSAM_NO_GSPN, brt)).fetchone()[0]
+    except Exception:
+        balcao_sem = 0
+
     return jsonify({
+        "vencem_hoje":    vencem_hoje,
+        "aguardando_peca": aguard_peca,
+        "balcao_sem_gspn": balcao_sem,
         "gspn":           gspn,
         "total_os":       total_os,
         "os_atrasadas":   os_atrasadas,

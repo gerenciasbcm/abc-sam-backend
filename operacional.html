@@ -2137,8 +2137,11 @@ async function carregarDashboard() {
         document.getElementById('dash-sub').textContent = `${sd}, ${USUARIO.nome.split(' ')[0]}. Estas são as ordens e tarefas que precisam de você hoje.`; }
       const alertas = d.os_atrasadas + d.tarefas_atraso + d.pecas_criticas + d.pecas_devolver;
       wrap.innerHTML =
+        statCard('Prazo vencido', d.os_atrasadas, d.os_atrasadas ? 'red' : 'green', 'clock', 'OS fora do prazo') +
+        statCard('Vencem hoje', d.vencem_hoje, d.vencem_hoje ? 'amber' : '', 'cal', 'Precisam sair até o fim do dia') +
+        statCard('Aguardando peça', d.aguardando_peca, 'purple', 'estoque', 'Paradas esperando a peça chegar') +
+        statCard('Balcão sem GSPN', d.balcao_sem_gspn, d.balcao_sem_gspn ? 'amber' : 'green', 'os', 'Recebidos, OS ainda não aberta') +
         statCard('Total de OS', d.total_os, 'blue', 'os', d.gspn ? `${d.gspn.ativas} vindas do GSPN` : '') +
-        statCard('OS atrasadas', d.os_atrasadas, d.os_atrasadas ? 'red' : 'green', 'clock', d.gspn ? `${d.gspn.atrasadas} do GSPN` : '') +
         statCard('Tarefas para hoje', d.tarefas_hoje, d.tarefas_hoje ? 'amber' : '', 'cal') +
         statCard('Tarefas atrasadas', d.tarefas_atraso, d.tarefas_atraso ? 'red' : 'green', 'alert') +
         statCard('Peças +90 dias', d.pecas_criticas, d.pecas_criticas ? 'red' : '', 'estoque') +
