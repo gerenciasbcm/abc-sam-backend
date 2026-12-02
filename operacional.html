@@ -2893,7 +2893,7 @@ function renderEstoqueStats(lista) {
     statCard('Devoluções atrasadas', c.devolver, c.devolver ? 'red' : '', 'undo');
 }
 
-function filtrarPecas() {
+function filtrarPecas(manter) {
   const q  = document.getElementById('busca-peca').value.toLowerCase();
   const al = document.getElementById('filtro-alerta-peca').value;
   const v = (document.getElementById('visao-peca') || {}).value || 'loja';
@@ -2902,7 +2902,7 @@ function filtrarPecas() {
     (!al || (al === 'devolver' ? p.devolucao_atrasada : p.alerta === al)) &&
     (v === 'todas' || (v === 'contigo' ? p.contigo : v === 'tecnico' ? ((p.tecnicos || []).length || p.qtd_tecnico > 0) : !p.contigo)));
   if (v === 'tecnico') return renderTecnicos(lista);
-  renderPecas(lista);
+  renderPecas(lista, manter === true);
 }
 
 function renderTecnicos(lista) {
@@ -2927,12 +2927,30 @@ function custoTxt(p) {
 }
 
 async function marcarContigo(id, on) {
-  try { await api('PATCH', '/api/pecas/' + id, { contigo: on ? 1 : 0 }); const p = _pecas.find(x => x.id === id); if (p) p.contigo = on ? 1 : 0; filtrarPecas(); }
+  try { await api('PATCH', '/api/pecas/' + id, { contigo: on ? 1 : 0 }); const p = _pecas.find(x => x.id === id); if (p) p.contigo = on ? 1 : 0; filtrarPecas(true); }
   catch (e) { alert('Não foi possível marcar: ' + e.message); }
 }
 
-function renderPecas(lista) {
-  if (!lista.length) {
+let _pgPecas = { n: 1, tam: 25, lista: [] };
+function irPgPecas(n) { _pgPecas.n = n; renderPecas(_pgPecas.lista, true); const w = document.getElementById('tabela-pecas-wrap'); if (w) w.scrollIntoView({ block: 'start' }); }
+function tamPgPecas(v) { _pgPecas.tam = +v; _pgPecas.n = 1; renderPecas(_pgPecas.lista, true); }
+function barraPg(total) {
+  const tam = _pgPecas.tam, pgs = Math.max(1, Math.ceil(total / tam)), n = Math.min(_pgPecas.n, pgs);
+  const ini = total ? (n - 1) * tam + 1 : 0, fim = Math.min(total, n * tam);
+  return `<div style="display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap;padding:10px 12px">
+    <span class="text-muted text-sm">${ini}–${fim} de ${total}</span>
+    <button class="btn" style="padding:5px 10px" ${n <= 1 ? 'disabled' : ''} onclick="irPgPecas(${n - 1})">Anterior</button>
+    <span class="text-sm">Página ${n} de ${pgs}</span>
+    <button class="btn" style="padding:5px 10px" ${n >= pgs ? 'disabled' : ''} onclick="irPgPecas(${n + 1})">Próxima</button>
+    <select class="form-select" style="width:auto;padding:5px 30px 5px 10px" onchange="tamPgPecas(this.value)" title="Peças por página">${[25, 50, 100].map(t => `<option value="${t}" ${t === tam ? 'selected' : ''}>${t} por página</option>`).join('')}</select></div>`;
+}
+
+function renderPecas(lista, mantemPg) {
+  if (!mantemPg) _pgPecas.n = 1;
+  _pgPecas.lista = lista;
+  const total = lista.length;
+  lista = lista.slice((Math.min(_pgPecas.n, Math.max(1, Math.ceil(total / _pgPecas.tam))) - 1) * _pgPecas.tam).slice(0, _pgPecas.tam);
+  if (!total) {
     document.getElementById('tabela-pecas-wrap').innerHTML =
       vazio('estoque', 'Nenhuma peça encontrada', 'Ajuste os filtros ou registre uma peça.');
     return;
@@ -2966,7 +2984,7 @@ function renderPecas(lista) {
           </td>
         </tr>`).join('')}
       </tbody>
-    </table></div>`;
+    </table></div>` + barraPg(total);
 }
 
 // ── Anotações do estoque (quem fez, o quê, quanto, quando) ─────────────────
