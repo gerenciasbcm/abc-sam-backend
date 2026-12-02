@@ -14,6 +14,7 @@ from functools import wraps
 from flask import Flask, request, jsonify, g, send_from_directory, send_file
 
 import jwt as pyjwt
+import assistente
 import sync_gspn
 import fechamento
 import indicadores
@@ -1223,6 +1224,14 @@ def dashboard():
         "pecas_devolver": pecas_devolver,
         "os_por_status":  por_status,
     })
+
+@app.route("/api/pergunta", methods=["POST"])
+@requer_auth()
+def pergunta():
+    """Assistente de perguntas (somente leitura, respeita o perfil)."""
+    texto = (request.get_json(silent=True) or {}).get("texto", "")[:300]
+    brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+    return jsonify(assistente.responder(get_db(), texto, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN))
 
 sync_gspn.registrar(app, get_db, requer_auth, rows_to_list)
 fechamento.registrar(app, get_db, requer_auth, rows_to_list)

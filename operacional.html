@@ -365,6 +365,19 @@ textarea.form-input { resize: vertical; min-height: 84px; }
   display: flex; flex-direction: column; gap: 14px;
   transition: box-shadow .2s, transform .2s, border-color .2s;
 }
+.ask-box { margin-bottom: 20px; border-top: 3px solid var(--blue); }
+.ask-title { font-size: 15px; font-weight: 600; }
+.ask-sub { font-size: 12.5px; color: var(--text2); margin: 2px 0 12px; }
+.ask-form { display: flex; gap: 10px; flex-wrap: wrap; }
+.ask-form input { flex: 1 1 260px; min-height: 42px; padding: 0 12px; border: 1px solid var(--border2); border-radius: var(--radius-sm); font: inherit; background: #fff; }
+.ask-form input:focus { outline: 0; border-color: var(--blue); box-shadow: var(--ring); }
+.ask-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.ask-chips button { border: 1px solid var(--border2); background: var(--surface2); color: var(--text2); border-radius: 999px; padding: 6px 12px; font-size: 12.5px; cursor: pointer; }
+.ask-chips button:hover { background: var(--blue-soft); color: var(--blue-dk); border-color: var(--blue); }
+.ask-resp { margin-top: 12px; font-size: 14px; }
+.ask-resp .ask-txt { padding: 10px 12px; background: var(--blue-soft); border-radius: var(--radius-sm); }
+.ask-resp .ask-txt.no { background: var(--amber-soft); }
+.ask-resp ul { margin: 8px 0 0 18px; padding: 0; color: var(--text2); font-size: 13px; }
 .stats-main { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .stats-main .stat-value { font-size: 40px; }
 .stats-main .stat-card { padding: 20px 22px 22px; }
@@ -806,6 +819,18 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
           <button class="btn" onclick="carregarDashboard()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Atualizar</button>
         </div>
         <div class="stats-row" id="dash-stats"></div>
+        <div class="panel ask-box">
+          <div class="panel-body">
+            <div class="ask-title">Pergunte ao ABC SAM</div>
+            <div class="ask-sub">Escreva do seu jeito. Eu só consulto os dados e respondo só o que o seu perfil pode ver.</div>
+            <form class="ask-form" onsubmit="perguntar(event)">
+              <input id="ask-input" type="text" maxlength="300" autocomplete="off" aria-label="Sua pergunta" placeholder="Ex.: quais OS vencem hoje?">
+              <button class="btn btn-primary" type="submit">Perguntar</button>
+            </form>
+            <div class="ask-chips" id="ask-chips"></div>
+            <div id="ask-resp" class="ask-resp" aria-live="polite"></div>
+          </div>
+        </div>
         <div id="dash-extra"></div>
       </div>
 
@@ -2153,6 +2178,29 @@ function animarBarras() {
     document.querySelectorAll('.bar-fill[data-w]').forEach(b => b.style.width = b.dataset.w + '%')));
 }
 
+
+const ASK_SUGESTOES = ['Quais OS vencem hoje?', 'Quantas OS estão com prazo vencido?', 'Quantas OS estão aguardando peça?', 'O que o balcão ainda não abriu no GSPN?', 'Quais tarefas estão atrasadas?'];
+function iniciarPergunta() {
+  const c = document.getElementById('ask-chips');
+  if (!c) return;
+  c.innerHTML = ASK_SUGESTOES.map((t, i) => `<button type="button" onclick="perguntar(null, ${i})">${esc(t)}</button>`).join('');
+}
+async function perguntar(ev, idx) {
+  if (ev) ev.preventDefault();
+  const inp = document.getElementById('ask-input'), out = document.getElementById('ask-resp');
+  if (idx !== undefined) inp.value = ASK_SUGESTOES[idx];
+  const texto = inp.value.trim();
+  if (!texto) return;
+  out.innerHTML = '<div class="ask-txt">Consultando…</div>';
+  try {
+    const r = await api('POST', '/api/pergunta', { texto });
+    const itens = (r.itens || []).map(i => `<li>OS ${esc(i.os)} · ${esc(i.cliente)} · ${esc(i.modelo)} · ${esc(i.status)} · ${esc(i.data)}</li>`).join('');
+    const linhas = (r.linhas || []).map(l => `<li>${esc(l)}</li>`).join('');
+    out.innerHTML = `<div class="ask-txt ${r.ok ? '' : 'no'}">${esc(r.resposta)}</div>` + ((itens || linhas) ? `<ul>${itens}${linhas}</ul>` : '');
+  } catch (e) {
+    out.innerHTML = `<div class="ask-txt no">Não consegui responder agora. Tente de novo em instantes.</div>`;
+  }
+}
 async function carregarDashboard() {
   const wrap  = document.getElementById('dash-stats');
   const extra = document.getElementById('dash-extra');
@@ -2970,6 +3018,7 @@ function aplicarAjuda() {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') esconder(); });
 })();
 aplicarAjuda();
+iniciarPergunta();
 
 // ── Ao abrir a página: tenta retomar o login salvo ──
 restaurarSessao();
