@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS ia_ciclos (
 CREATE TABLE IF NOT EXISTS ia_permissoes (acao TEXT PRIMARY KEY, nivel TEXT NOT NULL, descricao TEXT);
 CREATE TABLE IF NOT EXISTS ia_alteracoes (
     id INTEGER PRIMARY KEY AUTOINCREMENT, proposta_id INTEGER, descricao TEXT NOT NULL, por INTEGER, em TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS ia_sinonimos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT NOT NULL, original TEXT NOT NULL, escolhido TEXT NOT NULL,
+    vezes INTEGER NOT NULL DEFAULT 1, status TEXT NOT NULL DEFAULT 'pendente',  -- pendente | aprovado | recusado
+    em TEXT DEFAULT (datetime('now')), UNIQUE (chave, escolhido));
 CREATE TABLE IF NOT EXISTS ia_avisos_feedback (
     id INTEGER PRIMARY KEY AUTOINCREMENT, usuario_id INTEGER, chave TEXT NOT NULL, titulo TEXT, util INTEGER NOT NULL, em TEXT DEFAULT (datetime('now')));
 """
@@ -86,6 +90,25 @@ def parecidas(db, texto, limite=3):
         if c not in vistos:
             vistos.add(c); saida.append(c)
     return saida[:limite]
+
+
+def registrar_sinonimo(db, original, escolhido):
+    """Usuário clicou em 'Você quis dizer X' depois de uma pergunta não entendida: guarda o par (nada vale ainda)."""
+    garantir(db)
+    chave = assistente._norm(original)
+    escolhido = (escolhido or "").strip()[:300]
+    if len(chave) < 3 or not escolhido or chave == assistente._norm(escolhido):
+        return False
+    db.execute("""INSERT INTO ia_sinonimos (chave, original, escolhido) VALUES (?,?,?)
+                  ON CONFLICT(chave, escolhido) DO UPDATE SET vezes=vezes+1""", [chave, original[:300], escolhido])
+    return True
+
+
+def sinonimo_aprovado(db, texto):
+    """Só pares APROVADOS por um gerente traduzem a pergunta. Devolve o texto equivalente ou None."""
+    r = db.execute("SELECT escolhido FROM ia_sinonimos WHERE chave=? AND status='aprovado' ORDER BY vezes DESC LIMIT 1",
+                   [assistente._norm(texto)]).fetchone()
+    return r["escolhido"] if r else None
 
 
 def _prioridade(impacto, esforco, risco):
@@ -153,6 +176,11 @@ def rodar_ciclo(db, origem="manual"):
                              f"Marcada como não ajudou {e['vezes']} vezes. Conferir se a resposta está correta.",
                              impacto=min(5, e["vezes"]), esforco=2, risco=2)
             r["propostas_novas"] += 1 if ok else 0
+        for y in db.execute("SELECT chave, original, escolhido, vezes FROM ia_sinonimos WHERE status='pendente' AND vezes>=2").fetchall():
+            ok = _propor(db, f"sin:{y['chave']}:{y['escolhido']}", "sinonimo", f"Tratar “{y['original']}” como “{y['escolhido']}”",
+                         f"{y['vezes']} pessoas escolheram essa equivalência depois de a Morgana não entender. Aprovando, ela passa a responder assim.",
+                         impacto=min(5, y["vezes"]), esforco=1, risco=1)
+            r["propostas_novas"] += 1 if ok else 0
         for s in db.execute("SELECT id, texto FROM ia_retornos WHERE tipo='sugestao' AND status='novo'").fetchall():
             ok = _propor(db, f"retorno:{s['id']}", "sugestao_usuario", f"Sugestão de usuário: {s['texto'][:80]}", s["texto"], impacto=2, esforco=3)
             r["propostas_novas"] += 1 if ok else 0
@@ -207,14 +235,31 @@ def rodar_se_atrasado(db, horas=20):
     return None
 
 
-def decidir_proposta(db, pid, acao, admin_id):
-    novo = {"aprovar": "aprovada", "recusar": "recusada"}.get(acao)
+def decidir_proposta(db, pid, acao, admin_id, resposta=None):
     p = db.execute("SELECT * FROM ia_propostas WHERE id=?", [pid]).fetchone()
-    if not novo or not p:
+    if not p:
         return None
-    db.execute("UPDATE ia_propostas SET estado=?, decidida_por=?, decidida_em=datetime('now') WHERE id=?", [novo, admin_id, pid])
-    db.execute("INSERT INTO ia_alteracoes (proposta_id, descricao, por) VALUES (?,?,?)", [pid, f"Proposta {novo}: {p['titulo']}", admin_id])
-    return novo
+    if acao == "ensinar":
+        if p["tipo"] != "regra":
+            return None
+        e = db.execute("SELECT texto FROM ia_erros WHERE tipo='nao_entendida' AND chave=?", [p["origem_chave"].split(":", 2)[-1]]).fetchone()
+        rid = assistente.propor_regra(db, admin_id, e["texto"] if e else p["titulo"], resposta)
+        if not rid:
+            return None
+        assistente.decidir_regra(db, rid, "aprovar", admin_id)
+        acao_final, desc = "aprovada", f"Regra ensinada pela proposta: {p['titulo']}"
+    else:
+        acao_final = {"aprovar": "aprovada", "recusar": "recusada"}.get(acao)
+        if not acao_final:
+            return None
+        desc = f"Proposta {acao_final}: {p['titulo']}"
+        if p["tipo"] == "sinonimo":
+            _, chave, escolhido = p["origem_chave"].split(":", 2)
+            db.execute("UPDATE ia_sinonimos SET status=? WHERE chave=? AND escolhido=?",
+                       ["aprovado" if acao_final == "aprovada" else "recusado", chave, escolhido])
+    db.execute("UPDATE ia_propostas SET estado=?, decidida_por=?, decidida_em=datetime('now') WHERE id=?", [acao_final, admin_id, pid])
+    db.execute("INSERT INTO ia_alteracoes (proposta_id, descricao, por) VALUES (?,?,?)", [pid, desc, admin_id])
+    return acao_final
 
 
 def painel(db):

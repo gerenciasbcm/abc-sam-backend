@@ -1240,7 +1240,11 @@ def pergunta():
     db = get_db(); assistente.garantir_tabelas(db)
     texto = (request.get_json(silent=True) or {}).get("texto", "")[:300]
     brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
-    r = assistente.responder(db, texto, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL)
+    try:
+        evolucao.garantir(db); equivalente = evolucao.sinonimo_aprovado(db, texto)
+    except Exception:
+        equivalente = None
+    r = assistente.responder(db, equivalente or texto, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL)
     via_regra = False
     if not r.get("ok"):
         regra = assistente.regra_aprovada(db, texto)
@@ -1343,11 +1347,20 @@ def ia_ciclo():
 @requer_auth("admin")
 def ia_proposta_decidir(pid):
     db = get_db(); evolucao.garantir(db)
-    novo = evolucao.decidir_proposta(db, pid, (request.get_json(silent=True) or {}).get("acao"), g.usuario_id)
+    d = request.get_json(silent=True) or {}
+    novo = evolucao.decidir_proposta(db, pid, d.get("acao"), g.usuario_id, d.get("resposta"))
     if not novo:
         return jsonify({"erro": "Proposta ou ação inválida"}), 400
     db.commit()
     return jsonify({"ok": True, "estado": novo})
+
+@app.route("/api/ia/quis-dizer", methods=["POST"])
+@requer_auth()
+def ia_quis_dizer():
+    db = get_db(); d = request.get_json(silent=True) or {}
+    ok = evolucao.registrar_sinonimo(db, d.get("original", ""), d.get("escolhido", ""))
+    db.commit()
+    return jsonify({"ok": ok})
 
 @app.route("/api/ia/aviso-feedback", methods=["POST"])
 @requer_auth()

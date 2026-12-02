@@ -2249,7 +2249,7 @@ async function perguntar(ev, idx) {
          <button type="button" onclick="avaliarResposta(true)">Ajudou</button>
          <button type="button" onclick="avaliarResposta(false)">Não ajudou</button>
          <button type="button" onclick="abrirSugestao()">Sugerir a resposta certa</button></div><div id="ask-sug"></div>`;
-    const qd = (!r.ok && (r.quis_dizer || []).length) ? `<div class="text-sm" style="margin-top:8px">Você quis dizer: ${r.quis_dizer.map(q => `<a href="#" onclick="document.getElementById('ask-input').value=this.textContent;perguntar();return false">${esc(q)}</a>`).join(' · ')}?</div>` : '';
+    const qd = (!r.ok && (r.quis_dizer || []).length) ? `<div class="text-sm" style="margin-top:8px">Você quis dizer: ${r.quis_dizer.map(q => `<a href="#" onclick="usarQuisDizer(this.textContent);return false">${esc(q)}</a>`).join(' · ')}?</div>` : '';
     out.innerHTML = `<div class="ask-txt ${r.ok ? '' : 'no'}">${esc(r.resposta)}${r.regra ? ' <span class="text-sm">(resposta aprovada pela gerência)</span>' : ''}</div>` + ((itens || linhas) ? `<ul>${itens}${linhas}</ul>` : '') + qd + web + fb;
   } catch (e) {
     out.innerHTML = `<div class="ask-txt no">Não consegui responder agora. Tente de novo em instantes.</div>`;
@@ -2285,6 +2285,11 @@ async function carregarObservacoes() {
       <div class="panel-sub">Ela olha os dados sozinha e aponta o que merece atenção.</div></div></div><div class="panel-body">` +
       lista.map((o, n) => `<div class="obs-item obs-${o.nivel}"><div class="obs-bar"></div><div><div class="obs-t">${esc(o.titulo)}</div><div class="obs-d">${esc(o.detalhe)}</div>${o.sugestao ? `<div class="obs-s"><b>Sugestão:</b> ${esc(o.sugestao)}</div>` : ''}</div><div class="obs-acoes">${o.pagina ? `<button class="btn obs-go" onclick="abrirObservacao(${n})">Abrir</button>` : ''}<button class="btn obs-fb" onclick="avisoFeedback(${n},true)">Útil</button><button class="btn obs-fb" onclick="avisoFeedback(${n},false)">Ignorar</button></div></div>`).join('') + '</div></div>';
   } catch (e) { box.innerHTML = ''; }
+}
+async function usarQuisDizer(escolhido) {
+  const original = (window.__askUlt || {}).texto || '';
+  try { api('POST', '/api/ia/quis-dizer', { original, escolhido }); } catch (e) {}
+  document.getElementById('ask-input').value = escolhido; perguntar();
 }
 async function avisoFeedback(n, util) {
   const o = (window.__obs || [])[n]; if (!o) return;
@@ -2323,14 +2328,20 @@ async function carregarEvolucao() {
       ${e.atrasado ? '<div class="evo-aviso"><b>Atenção:</b> o ciclo de aprendizado está parado há ' + (e.horas_desde_ultimo_ciclo == null ? 'muito tempo' : e.horas_desde_ultimo_ciclo + ' horas') + '. Clique em Rodar ciclo agora.</div>' : ''}
       <div class="text-sm">Último ciclo há ${e.horas_desde_ultimo_ciclo == null ? '—' : e.horas_desde_ultimo_ciclo + ' h'} · perguntas entendidas: ${m.pct_entendidas == null ? '—' : m.pct_entendidas + '%'}${seta('pct_entendidas')} · respostas úteis: ${m.pct_uteis == null ? 'sem avaliações' : m.pct_uteis + '%'} · propostas: ${e.contagem.aprovada} aprovada(s), ${e.contagem.resolvida} resolvida(s), ${e.contagem.recusada} recusada(s)</div>
       <div style="margin-top:12px"><b>Propostas esperando decisão</b></div>
-      ${e.propostas.length ? e.propostas.map(p => `<div class="evo-prop"><div><b>${esc(p.titulo)}</b>${p.estado === 'reaberta' ? ' <span class="text-sm">(reaberta: o problema voltou)</span>' : ''}<br><span class="text-sm">${esc(p.descricao || '')}</span><br><span class="text-sm" style="color:var(--text3)">impacto ${p.impacto}/5 · esforço ${p.esforco}/3 · risco ${p.risco}/3</span></div>
-        <div class="ia-btns"><button class="btn btn-primary" onclick="decidirProposta(${p.id},'aprovar')">Aprovar</button><button class="btn" onclick="decidirProposta(${p.id},'recusar')">Recusar</button></div></div>`).join('') : '<div class="text-sm">Nenhuma proposta no momento.</div>'}
+      ${e.propostas.length ? e.propostas.map(p => `<div class="evo-prop"><div><b>${esc(p.titulo)}</b>${p.estado === 'reaberta' ? ' <span class="text-sm">(reaberta: o problema voltou)</span>' : ''}<br><span class="text-sm">${esc(p.descricao || '')}</span><br><span class="text-sm" style="color:var(--text3)">impacto ${p.impacto}/5 · esforço ${p.esforco}/3 · risco ${p.risco}/3</span>
+        ${p.tipo === 'regra' ? `<div style="margin-top:6px"><input id="ens-${p.id}" type="text" maxlength="800" placeholder="Escreva a resposta certa" style="width:100%"></div>` : ''}</div>
+        <div class="ia-btns">${p.tipo === 'regra' ? `<button class="btn btn-primary" onclick="ensinarProposta(${p.id})">Ensinar</button>` : `<button class="btn btn-primary" onclick="decidirProposta(${p.id},'aprovar')">Aprovar</button>`}<button class="btn" onclick="decidirProposta(${p.id},'recusar')">Recusar</button></div></div>`).join('') : '<div class="text-sm">Nenhuma proposta no momento.</div>'}
       <div class="text-sm" style="margin-top:12px"><b>Últimos ciclos:</b> ${e.ciclos.length ? e.ciclos.map(c => esc(c.inicio.slice(0, 16)) + ' ' + (c.status === 'ok' ? 'ok' : c.status) + (c.erro ? ' (' + esc(c.erro) + ')' : '')).join(' · ') : 'nenhum ainda'}</div>
       <div class="text-sm" style="margin-top:8px"><b>O que ela pode fazer:</b> ${e.permissoes.map(p => esc(p.descricao) + ' — ' + nivel[p.nivel]).join('; ')}</div>
       </div></div>`;
   } catch (er) { box.innerHTML = ''; }
 }
 async function rodarCicloAgora() { try { await api('POST', '/api/ia/ciclo'); toast('Ciclo executado.', 'ok'); carregarEvolucao(); } catch (e) { toast('Não consegui rodar o ciclo.', 'err'); } }
+async function ensinarProposta(id) {
+  const v = (document.getElementById('ens-' + id) || {}).value || '';
+  if (v.trim().length < 3) { toast('Escreva a resposta certa antes de ensinar.', 'err'); return; }
+  try { await api('PATCH', `/api/ia/propostas/${id}`, { acao: 'ensinar', resposta: v.trim() }); toast('Morgana aprendeu.', 'ok'); carregarEvolucao(); carregarIaAdmin(); } catch (e) { toast('Não consegui ensinar.', 'err'); }
+}
 async function decidirProposta(id, acao) { try { await api('PATCH', `/api/ia/propostas/${id}`, { acao }); carregarEvolucao(); } catch (e) { toast('Não consegui salvar a decisão.', 'err'); } }
 async function decidirRegra(id, acao) {
   try { await api('PATCH', `/api/ia/regras/${id}`, { acao }); carregarIaAdmin(); } catch (e) { toast('Não consegui salvar a decisão.', 'err'); }

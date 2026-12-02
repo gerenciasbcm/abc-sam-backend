@@ -82,3 +82,41 @@ class TestQuisDizer(unittest.TestCase):
         self.assertIn(s, evolucao.parecidas(db, s[:-2] + "xx"))
     def test_nada_para_texto_curto(self):
         self.assertEqual(evolucao.parecidas(banco(), "a"), [])
+
+
+class TestAprendizado(unittest.TestCase):
+    def test_ensinar_cria_regra_aprovada_que_responde(self):
+        db = banco()
+        for _ in range(2): perg(db, "Qual o horario da loja?")
+        evolucao.rodar_ciclo(db); pid = db.execute("SELECT id FROM ia_propostas").fetchone()[0]
+        self.assertEqual(evolucao.decidir_proposta(db, pid, "ensinar", 1, "Das 9h às 18h."), "aprovada")
+        self.assertEqual(assistente.regra_aprovada(db, "Qual o horario da loja?")["resposta"], "Das 9h às 18h.")
+        self.assertIsNone(evolucao.decidir_proposta(db, pid, "ensinar", 1, "  "))
+
+    def test_ensinar_so_vale_para_regra(self):
+        db = banco(); db.execute("INSERT INTO ia_retornos (tipo, texto) VALUES ('sugestao','x y z')")
+        evolucao.rodar_ciclo(db); pid = db.execute("SELECT id FROM ia_propostas").fetchone()[0]
+        self.assertIsNone(evolucao.decidir_proposta(db, pid, "ensinar", 1, "resposta"))
+
+    def test_sinonimo_so_vale_depois_de_aprovado(self):
+        db = banco()
+        evolucao.registrar_sinonimo(db, "OS que vencem hj", "quais OS vencem hoje?")
+        self.assertIsNone(evolucao.sinonimo_aprovado(db, "OS que vencem hj"))
+        evolucao.registrar_sinonimo(db, "OS que vencem hj", "quais OS vencem hoje?")
+        evolucao.rodar_ciclo(db)
+        row = db.execute("SELECT id, tipo FROM ia_propostas").fetchone(); self.assertEqual(row["tipo"], "sinonimo")
+        self.assertIsNone(evolucao.sinonimo_aprovado(db, "OS que vencem hj"))
+        evolucao.decidir_proposta(db, row["id"], "aprovar", 1)
+        self.assertEqual(evolucao.sinonimo_aprovado(db, "os que vencem hj"), "quais OS vencem hoje?")
+
+    def test_sinonimo_recusado_nao_vale(self):
+        db = banco()
+        for _ in range(2): evolucao.registrar_sinonimo(db, "aaa bbb", "ccc ddd")
+        evolucao.rodar_ciclo(db); pid = db.execute("SELECT id FROM ia_propostas").fetchone()[0]
+        evolucao.decidir_proposta(db, pid, "recusar", 1)
+        self.assertIsNone(evolucao.sinonimo_aprovado(db, "aaa bbb"))
+
+    def test_sinonimo_igual_ou_vazio_ignorado(self):
+        db = banco()
+        self.assertFalse(evolucao.registrar_sinonimo(db, "abc def", "ABC  def"))
+        self.assertFalse(evolucao.registrar_sinonimo(db, "abc def", ""))
