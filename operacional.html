@@ -198,6 +198,7 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .sb-brand-name { font-weight: 600; color: #fff; font-size: 14.5px; line-height: 1.2; }
 .sb-brand-sub  { font-size: 12px; color: var(--sb-muted); }
 .aviso-dados { background:#fff4d6; border:1px solid #e8c766; color:#6b4a00; border-radius:8px; padding:9px 12px; margin-bottom:12px; font-size:13px; }
+.btn-problema { background:none; border:0; color:var(--sb-muted); font-size:12px; text-decoration:underline; cursor:pointer; padding:4px 0; text-align:left; }
 .beta-tag { display:inline-block; margin-left:4px; padding:0 6px; border-radius:8px; background:#d9822b; color:#fff; font-size:10px; font-weight:600; line-height:16px; vertical-align:1px; }
 .sb-toggle {
   margin-left: auto; width: 30px; height: 30px; flex: none;
@@ -878,6 +879,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
       <nav class="sb-nav" id="sb-nav"><!-- preenchido por JS conforme o perfil --></nav>
       <div class="sb-foot">
         <button class="btn-logout" onclick="logout()" title="Sair"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg><span class="logout-label">Sair</span></button>
+        <button class="btn-problema" type="button" onclick="reportarProblema()">Reportar um problema</button>
         <div class="credito">Em desenvolvimento por Marlon Santos</div>
       </div>
     </aside>
@@ -2575,7 +2577,7 @@ async function carregarIaAdmin() {
       ${pend.length ? pend.map(r => `<div class="ia-regra"><div><b>${esc(r.pergunta)}</b><br><span class="text-sm">${esc(r.resposta)}</span><br><span class="text-sm" style="color:var(--text3)">sugerida por ${esc(r.proposta_por_nome || 'o cérebro da Morgana (Claude)')}</span></div>
         <div class="ia-btns"><button class="btn btn-primary" onclick="decidirRegra(${r.id},'aprovar')">Aprovar</button><button class="btn" onclick="decidirRegra(${r.id},'rejeitar')">Rejeitar</button></div></div>`).join('') : '<div class="text-sm">Nenhuma sugestão esperando aprovação.</div>'}
       ${ret.length ? `<div class="text-sm" style="margin-top:12px"><b>Elogios e sugestões dos usuários${ret.some(x => x.status === 'novo') ? ' (' + ret.filter(x => x.status === 'novo').length + ' nova(s))' : ''}:</b> <a href="#" onclick="marcarRetornosVistos();return false">marcar como vistas</a>
-        ${ret.slice(0, 8).map(x => `<div style="margin-top:4px">${x.tipo === 'elogio' ? 'Elogio' : 'Sugestão'} de ${esc(x.nome)}: ${esc(x.texto)}${x.status === 'novo' ? ' <b>(nova)</b>' : ''}</div>`).join('')}</div>` : ''}
+        ${ret.slice(0, 8).map(x => `<div style="margin-top:4px">${x.tipo === 'elogio' ? 'Elogio' : x.tipo === 'problema' ? 'Problema' : 'Sugestão'} de ${esc(x.nome)}: ${esc(x.texto)}${x.status === 'novo' ? ' <b>(nova)</b>' : ''}</div>`).join('')}</div>` : ''}
       ${m.mais_nao_entendidas.length ? `<div class="text-sm" style="margin-top:12px"><b>Perguntas que ainda não entendo:</b> ${m.mais_nao_entendidas.map(x => esc(x.texto) + (x.vezes > 1 ? ' (' + x.vezes + 'x)' : '')).join(' · ')}</div>` : ''}
       ${apr.length ? `<div class="text-sm" style="margin-top:12px"><b>Regras em vigor:</b> ${apr.map(r => `${esc(r.pergunta)} <a href="#" onclick="decidirRegra(${r.id},'desativar');return false">(desativar)</a>`).join(' · ')}</div>` : ''}
       </div></div>`;
@@ -2635,6 +2637,14 @@ function abrirBusca(n) {
   setTimeout(() => { if (i.origem === 'SSAM') { const f = document.querySelector('#ssamb-box .table-search'); if (f) { f.value = i.numero; ssambBusca(i.numero); } } else { const f = document.getElementById('fila-busca'); if (f) { f.value = i.numero; renderFila(); } } }, 500);
 }
 document.addEventListener('click', e => { const b = document.getElementById('busca-res'); if (b && !b.hidden && !e.target.closest('.busca-res, .sb-busca')) b.hidden = true; });
+async function reportarProblema() {
+  const txt = prompt('O que aconteceu? Conte em poucas palavras o erro ou a dúvida (a tela atual vai junto).');
+  if (txt === null) return;
+  if (txt.trim().length < 5) { toast('Escreva um pouco mais para eu entender.', 'err'); return; }
+  const tela = (document.querySelector('.page.active') || {}).id || '';
+  try { await api('POST', '/api/ia/problema', { texto: txt.trim(), tela: tela.replace('page-', '') }); toast('Enviado ao gerente. Obrigado!'); }
+  catch (e) { toast('Não consegui enviar. Avise o gerente pessoalmente.', 'err'); }
+}
 async function avisarFrescor() {
   const el = document.getElementById('aviso-frescor'); if (!el) return;
   try {

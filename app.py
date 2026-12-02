@@ -1439,6 +1439,20 @@ def ia_observacoes():
     brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
     return jsonify(observador.observar(db, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL))
 
+@app.route("/api/ia/problema", methods=["POST"])
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+def ia_problema():
+    """Qualquer usuário avisa de um erro ou dúvida; o gerente lê junto com as sugestões da Morgana."""
+    b = request.get_json(silent=True) or {}
+    texto = str(b.get("texto") or "").strip()
+    tela = str(b.get("tela") or "").strip()[:40]
+    if len(texto) < 5:
+        return jsonify({"erro": "Descreva o problema em pelo menos 5 letras."}), 400
+    db = get_db(); assistente.garantir_tabelas(db)
+    assistente.registrar_retorno(db, g.usuario_id, g.perfil, "problema", (f"[{tela}] " if tela else "") + texto[:450])
+    db.commit()
+    return jsonify({"ok": True}), 201
+
 @app.route("/api/ia/retornos", methods=["GET", "PATCH"])
 @requer_auth("admin")
 def ia_retornos():
