@@ -11,7 +11,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from flask import Flask, request, jsonify, g, send_from_directory
+from flask import Flask, request, jsonify, g, send_from_directory, send_file
 
 import jwt as pyjwt
 import sync_gspn
@@ -469,6 +469,24 @@ def login():
         "perfil_nome":    u["perfil_nome"],
         "primeiro_acesso": bool(u["primeiro_acesso"]),
     })
+
+
+@app.route("/api/backup/ultimo", methods=["GET"])
+@requer_auth("admin")
+def baixar_ultimo_backup():
+    """Entrega a cópia de segurança mais recente (só admin), para guardar fora do servidor."""
+    import backup_db
+    pasta = backup_db.DESTINO
+    try:
+        arquivos = sorted(f for f in os.listdir(pasta) if f.startswith("operacional-") and f.endswith(".db.gz"))
+    except OSError:
+        arquivos = []
+    if not arquivos:
+        return jsonify({"erro": "Ainda não há cópia de segurança. Ela é criada no primeiro acesso do dia."}), 404
+    caminho = os.path.join(pasta, arquivos[-1])
+    logar(get_db(), "baixou_backup")
+    get_db().commit()
+    return send_file(caminho, as_attachment=True, download_name=arquivos[-1], mimetype="application/gzip")
 
 
 @app.route("/api/auth/trocar-senha", methods=["POST"])

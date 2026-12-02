@@ -13,7 +13,8 @@ def carregar_app(extra_env=None):
     for k, v in (extra_env or {}).items():
         os.environ[k] = v
     sys.path.insert(0, RAIZ)
-    for m in ("app", "sync_gspn", "fechamento", "indicadores"):
+    os.environ["BACKUP_DIR"] = os.path.join(tmp, "backups")
+    for m in ("app", "sync_gspn", "fechamento", "indicadores", "backup_db"):
         sys.modules.pop(m, None)
     app = importlib.import_module("app")
     app.init_db()
@@ -81,6 +82,29 @@ class Seguranca(unittest.TestCase):
         self.assertIn("Senha provisória sorteada", buf.getvalue())
         r = a2.app.test_client().post("/api/auth/login", json={"usuario": "admin", "senha": "@Novasenha2029"})
         self.assertEqual(r.status_code, 401)
+
+
+class BaixarBackup(unittest.TestCase):
+    def _token(self, c, usuario):
+        r = c.post("/api/auth/login", json={"usuario": usuario, "senha": "Teste#12345"})
+        return {"Authorization": "Bearer " + r.get_json()["token"]}
+
+    def test_so_admin_baixa_e_recebe_o_arquivo_mais_recente(self):
+        app, tmp = carregar_app()
+        c = app.app.test_client()
+        adm, bal = self._token(c, "admin"), self._token(c, "balcao01")
+        self.assertEqual(c.get("/api/backup/ultimo").status_code, 401)
+        self.assertEqual(c.get("/api/backup/ultimo", headers=bal).status_code, 403)
+        pasta = os.path.join(tmp, "backups")
+        import shutil
+        shutil.rmtree(pasta, ignore_errors=True)
+        self.assertEqual(c.get("/api/backup/ultimo", headers=adm).status_code, 404)
+        os.makedirs(pasta)
+        for nome, conteudo in (("operacional-20261201-0900.db.gz", b"velho"), ("operacional-20261202-0900.db.gz", b"novo")):
+            open(os.path.join(pasta, nome), "wb").write(conteudo)
+        r = c.get("/api/backup/ultimo", headers=adm)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.data, b"novo")
 
 
 if __name__ == "__main__":

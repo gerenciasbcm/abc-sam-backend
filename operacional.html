@@ -979,7 +979,10 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
             <div class="page-title">Usuários do Sistema</div>
             <div class="page-sub">Gerencie funcionários e acessos</div>
           </div>
-          <button class="btn btn-blue" onclick="abrirModalUsuario()">+ Novo usuário</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" onclick="baixarBackup()" title="Baixa a cópia de segurança mais recente do banco, para guardar no seu computador ou no Google Drive">Baixar backup</button>
+            <button class="btn btn-blue" onclick="abrirModalUsuario()">+ Novo usuário</button>
+          </div>
         </div>
         <div class="table-wrap">
           <div id="tabela-usuarios-wrap"></div>
@@ -2767,6 +2770,18 @@ async function resetSenha(id) {
     await api('PATCH', `/api/usuarios/${id}`, { reset_senha: true });
     toast('Senha resetada. Usuário deverá trocá-la no próximo acesso.');
   } catch(e) { toast(e.message, 'err'); }
+}
+
+async function baixarBackup() {
+  try {
+    const r = await fetch('/api/backup/ultimo', { headers: { Authorization: 'Bearer ' + TOKEN } });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.erro || ('Erro ' + r.status)); }
+    const nome = ((r.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)"?/) || [])[1] || 'backup-abcsam.db.gz';
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement('a'); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast('Backup baixado: ' + nome + '. Guarde uma cópia fora do servidor.');
+  } catch (e) { toast('Não foi possível baixar: ' + e.message, 'erro'); }
 }
 
 function abrirModalUsuario() {
