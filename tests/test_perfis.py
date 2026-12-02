@@ -9,7 +9,7 @@ PERFIS = {"balcao": 2, "inhome": 3, "estoque": 4, "dtv": 5, "mx": 6}
 SO_ADMIN = ["/api/usuarios", "/api/gspn/descarte",
             "/api/sync/execucoes", "/api/feriados"]
 ADMIN_E_ESTOQUE = ["/api/pecas", "/api/pecas/tecnicos", "/api/gspn/pecas-antigas"]
-QUALQUER = ["/api/tarefas", "/api/gspn/fila"]
+QUALQUER = ["/api/tarefas", "/api/gspn/fila", "/api/sync/frescor"]
 
 
 class Perfis(unittest.TestCase):

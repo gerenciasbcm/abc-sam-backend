@@ -197,6 +197,7 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .sb-brand-txt { min-width: 0; }
 .sb-brand-name { font-weight: 600; color: #fff; font-size: 14.5px; line-height: 1.2; }
 .sb-brand-sub  { font-size: 12px; color: var(--sb-muted); }
+.aviso-dados { background:#fff4d6; border:1px solid #e8c766; color:#6b4a00; border-radius:8px; padding:9px 12px; margin-bottom:12px; font-size:13px; }
 .beta-tag { display:inline-block; margin-left:4px; padding:0 6px; border-radius:8px; background:#d9822b; color:#fff; font-size:10px; font-weight:600; line-height:16px; vertical-align:1px; }
 .sb-toggle {
   margin-left: auto; width: 30px; height: 30px; flex: none;
@@ -893,6 +894,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 
       <!-- ── Dashboard ── -->
       <div class="page active" id="page-dashboard">
+        <div id="aviso-frescor"></div>
         <div class="page-header">
           <div>
             <div class="page-title">Dashboard</div>
@@ -2633,7 +2635,19 @@ function abrirBusca(n) {
   setTimeout(() => { if (i.origem === 'SSAM') { const f = document.querySelector('#ssamb-box .table-search'); if (f) { f.value = i.numero; ssambBusca(i.numero); } } else { const f = document.getElementById('fila-busca'); if (f) { f.value = i.numero; renderFila(); } } }, 500);
 }
 document.addEventListener('click', e => { const b = document.getElementById('busca-res'); if (b && !b.hidden && !e.target.closest('.busca-res, .sb-busca')) b.hidden = true; });
+async function avisarFrescor() {
+  const el = document.getElementById('aviso-frescor'); if (!el) return;
+  try {
+    const r = await api('GET', '/api/sync/frescor');
+    const t = r.ultima_leitura ? new Date(String(r.ultima_leitura).replace(' ', 'T')) : null;
+    const h = t && !isNaN(t) ? (Date.now() - t.getTime()) / 3600000 : null;
+    if (h === null) el.innerHTML = '<div class="aviso-dados">Ainda não há leitura do GSPN. Os números abaixo podem estar vazios.</div>';
+    else if (h > 30) el.innerHTML = `<div class="aviso-dados">Os dados do GSPN foram lidos há ${Math.floor(h / 24) >= 1 ? Math.floor(h / 24) + ' dia(s)' : Math.floor(h) + ' horas'}. Confira no GSPN antes de decidir.</div>`;
+    else el.innerHTML = '';
+  } catch (e) { el.innerHTML = ''; }
+}
 async function carregarDashboard() {
+  avisarFrescor();
   const wrap  = document.getElementById('dash-stats');
   const extra = document.getElementById('dash-extra');
   wrap.innerHTML = skeleton(2); extra.innerHTML = '';

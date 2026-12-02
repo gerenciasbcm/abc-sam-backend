@@ -931,6 +931,14 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         db.commit()
         return jsonify({"execucao_id": cur.lastrowid}), 201
 
+    @app.route("/api/sync/frescor", methods=["GET"])
+    @requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+    def sync_frescor():
+        """Só a data da última leitura bem-sucedida, para avisar quando os dados estão velhos."""
+        db = get_db()
+        ult = db.execute("SELECT concluida_em FROM gspn_execucoes WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
+        return jsonify({"ultima_leitura": ult["concluida_em"] if ult else None})
+
     @app.route("/api/sync/execucoes", methods=["GET"])
     @requer_auth("admin")
     def sync_execucoes():
