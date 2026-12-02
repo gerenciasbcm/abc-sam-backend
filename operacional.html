@@ -31,9 +31,9 @@
   --red:      #D92D45;  --red-soft:#FDECEF;    --red-ink:#B42336;
   --purple:   #6E4BE0;  --purple-soft:#F1ECFF; --purple-ink:#5B3BC4;
   /* menu lateral */
-  --sb-bg:    #0C1F24;
-  --sb-text:  #A9B4CC;
-  --sb-muted: #7C89A8;
+  --sb-bg:    #FFFFFF;
+  --sb-text:  #3B4A55;
+  --sb-muted: #5B6B76;
   --font:     'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono:     'JetBrains Mono', ui-monospace, monospace;
   --radius:   14px;
@@ -277,11 +277,31 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .collapsed .nav-sep { display: block; height: 1px; background: rgba(255,255,255,.07); margin: 10px 6px; }
 .nav-sep { display: none; }
 
+
+/* Menu lateral claro (tema 2026-12) */
+.sidebar { border-right: 1px solid var(--border); }
+.sb-brand-name, .sb-user-nome { color: var(--text); }
+.sb-toggle:hover { background: var(--surface3); color: var(--text); }
+.sb-user { background: var(--surface2); border: 1px solid var(--border); }
+.sb-avatar { background: var(--blue); }
+.sb-nav::-webkit-scrollbar-thumb { background: var(--border2); }
+.nav-section-title { color: var(--text3); }
+.nav-children { border-left-color: var(--border2); }
+.nav-item:hover { background: var(--surface3); color: var(--text); }
+.nav-item.active { background: var(--blue-soft); color: var(--blue-dk); font-weight: 500; }
+.nav-item.active::before { background: var(--blue); }
+.nav-item.active svg { color: var(--blue); }
+.sb-foot { border-top-color: var(--border); }
+.sb-foot .credito, .credito { color: var(--text3); }
+.btn-logout:hover { background: var(--red-soft); color: var(--red-ink); }
+.collapsed .nav-sep { background: var(--border); }
+.mobile-bar .sb-brand-name { color: #fff; }
+
 /* Barra móvel */
 .mobile-bar {
   display: none; position: sticky; top: 0; z-index: 250;
   align-items: center; gap: 12px; height: 54px; padding: 0 14px;
-  background: var(--sb-bg); color: #fff;
+  background: #0C1F24; color: #fff;
 }
 .mobile-bar .sb-logo { width: 30px; height: 30px; font-size: 11px; border-radius: 9px; }
 .mobile-bar button { background: none; border: 0; color: #fff; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; cursor: pointer; }
