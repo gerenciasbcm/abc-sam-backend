@@ -60,6 +60,8 @@ class Perfis(unittest.TestCase):
     def test_fila_so_do_proprio_setor(self):
         for p in ("balcao", "mx", "dtv", "inhome"):
             self.assertEqual(self.c.get("/api/gspn/fila?setor=" + p, headers=self.h[p]).status_code, 200, p)
+        for setor in ("estoque", "pecas_chegada"):
+            self.assertEqual(self.c.get("/api/gspn/fila?setor=" + setor, headers=self.h["estoque"]).status_code, 200, setor)
         self.assertEqual(self.c.get("/api/gspn/fila?setor=mx", headers=self.h["balcao"]).status_code, 403)
         self.assertEqual(self.c.get("/api/gspn/fila?setor=balcao", headers=self.h["mx"]).status_code, 403)
 

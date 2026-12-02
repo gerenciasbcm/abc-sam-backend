@@ -1783,7 +1783,7 @@ function construirSidebar() {
   if (p === 'admin') ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','tradeup','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
   if (p === 'admin') operacao.push({ icon:'alert', label:'Descarte (+60 dias)', page:'descarte' });
   if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Peças pendentes (GSPN)', page:'pecaspend' });
-  else if (p === 'balcao') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'balcao' }); operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' }); operacao.push({ icon:'tarefas', label:'Trade Up', page:'fila', sub:'tradeup' }); }
+  if (p === 'balcao') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'balcao' }); operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' }); operacao.push({ icon:'tarefas', label:'Trade Up', page:'fila', sub:'tradeup' }); }
   else if (p === 'inhome') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'inhome' }); operacao.push({ icon:'tarefas', label:'DTV In-Home (acompanhamento)', page:'fila', sub:'dtv_inhome' }); }
   else if (['dtv','mx','estoque'].includes(p)) operacao.push({ icon:'tarefas', label:p === 'estoque' ? 'Pedidos de peças (GSPN)' : 'Minha fila GSPN', page:'fila', sub:p });
   if (p === 'estoque') operacao.push({ icon:'tarefas', label:'Peças aguardando chegada', page:'fila', sub:'pecas_chegada' });
