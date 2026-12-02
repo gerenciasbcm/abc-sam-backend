@@ -2901,23 +2901,26 @@ function filtrarPecas(manter) {
     (!q  || p.codigo.toLowerCase().includes(q) || p.descricao.toLowerCase().includes(q)) &&
     (!al || (al === 'devolver' ? p.devolucao_atrasada : p.alerta === al)) &&
     (v === 'todas' || (v === 'contigo' ? p.contigo : v === 'tecnico' ? ((p.tecnicos || []).length || p.qtd_tecnico > 0) : !p.contigo)));
-  if (v === 'tecnico') return renderTecnicos(lista);
+  if (v === 'tecnico') return renderTecnicos();
   renderPecas(lista, manter === true);
 }
 
-function renderTecnicos(lista) {
+async function renderTecnicos() {
   const w = document.getElementById('tabela-pecas-wrap');
-  if (!lista.length) { w.innerHTML = vazio('estoque', 'Nada no estoque técnico', 'Quando o GSPN mostrar peças com um técnico, elas aparecem aqui.'); return; }
-  const por = {}; let semNome = 0;
-  lista.forEach(p => {
-    if ((p.tecnicos || []).length) p.tecnicos.forEach(t => (por[t.nome] = por[t.nome] || []).push({ p, q: t.quantidade }));
-    else semNome++;
-  });
-  let h = Object.keys(por).sort().map(n => `<div class="panel-title" style="margin:14px 12px 6px">${esc(n)} <span class="text-muted">(${por[n].reduce((a, x) => a + x.q, 0)} un.)</span></div>
-    <div style="overflow-x:auto"><table><thead><tr><th>Código</th><th>Descrição</th><th>Qtd com ele(a)</th><th>Custo real</th></tr></thead><tbody>` +
-    por[n].map(x => `<tr><td class="os-num">${esc(x.p.codigo)}</td><td>${esc(x.p.descricao)}</td><td>${x.q}</td><td>${custoTxt(x.p)}</td></tr>`).join('') + '</tbody></table></div>').join('');
-  if (semNome) h += `<div class="text-muted" style="margin:14px 12px">${semNome} peça(s) constam como estoque técnico no GSPN, mas o nome da pessoa ainda não foi lido.</div>`;
-  w.innerHTML = h;
+  w.innerHTML = skeleton();
+  let rows = [];
+  try { rows = await api('GET', '/api/pecas/tecnicos'); } catch (e) { w.innerHTML = vazio('alert', 'Não foi possível carregar', esc(e.message)); return; }
+  const q = (document.getElementById('busca-peca').value || '').toLowerCase();
+  rows = rows.filter(r => !q || r.codigo.toLowerCase().includes(q) || (r.descricao || '').toLowerCase().includes(q) || r.tecnico.toLowerCase().includes(q));
+  if (!rows.length) { w.innerHTML = vazio('estoque', 'Nada no estoque técnico', 'Quando o GSPN mostrar peças com um técnico, elas aparecem aqui.'); return; }
+  const por = {};
+  rows.forEach(r => (por[r.tecnico] = por[r.tecnico] || []).push(r));
+  w.innerHTML = Object.keys(por).sort().map(n => {
+    const l = por[n], un = l.reduce((a, x) => a + x.quantidade, 0), val = l.reduce((a, x) => a + (x.custo_medio || 0) * x.quantidade, 0);
+    return `<div class="panel-title" style="margin:14px 12px 6px">${esc(n)} <span class="text-muted">· ${un} un. · custo médio R$ ${val.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span></div>
+    <div style="overflow-x:auto"><table><thead><tr><th>Código</th><th>Descrição</th><th>Qtd</th><th>Custo médio (GSPN)</th></tr></thead><tbody>` +
+      l.map(x => `<tr><td class="os-num">${esc(x.codigo)}</td><td>${esc(x.descricao || '')}</td><td>${x.quantidade}</td><td>${x.custo_medio != null ? 'R$ ' + Number(x.custo_medio).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '—'}</td></tr>`).join('') + '</tbody></table></div>';
+  }).join('') + `<div class="text-muted text-sm" style="margin:10px 12px">Lido do GSPN (Estoque do técnico) em ${fmtDH(rows[0].lida_em)}.</div>`;
 }
 
 function custoTxt(p) {

@@ -296,6 +296,10 @@ def init_db():
         id INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT NOT NULL, tecnico TEXT NOT NULL,
         quantidade INTEGER NOT NULL DEFAULT 0, lida_em TEXT NOT NULL DEFAULT (datetime('now')),
         UNIQUE(codigo, tecnico));
+    CREATE TABLE IF NOT EXISTS pecas_tecnico_gspn (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT NOT NULL, descricao TEXT, tecnico TEXT NOT NULL,
+        cod_tecnico TEXT, quantidade INTEGER NOT NULL DEFAULT 0, custo_medio REAL,
+        lida_em TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(codigo, cod_tecnico));
     CREATE TABLE IF NOT EXISTS pecas_custo (
         id INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT NOT NULL, pedido TEXT NOT NULL,
         data_pedido TEXT, valor_unit REAL NOT NULL, quantidade INTEGER,
@@ -1029,6 +1033,41 @@ def _custos_ingest(corpo):
             ignorados += 1
     db.commit()
     return {"ok": True, "novos": novos, "ja_existiam": ignorados}, 200
+
+
+@app.route("/api/pecas/tecnicos", methods=["POST"])
+@requer_auth("admin")
+def importar_estoque_tecnico():
+    """Estoque dos técnicos lido do GSPN (Estoque Geral > Estoque do técnico), uma lista por técnico.
+    Só substitui o estoque de um técnico quando ele vem em 'consultados' (consulta completa dele); os demais ficam como estavam."""
+    b = getattr(g, "_corpo", None) or request.get_json(silent=True) or {}
+    itens = b.get("itens") or []
+    consultados = [str(x) for x in (b.get("consultados") or [])]
+    if not isinstance(itens, list) or not consultados:
+        return jsonify({"erro": "Envie 'itens' e 'consultados' (códigos dos técnicos lidos por inteiro)."}), 400
+    db = get_db()
+    for ct in consultados:
+        db.execute("DELETE FROM pecas_tecnico_gspn WHERE cod_tecnico=?", (ct,))
+    n = 0
+    for it in itens:
+        cod, ct, nome = (it.get("codigo") or "").strip(), str(it.get("cod_tec") or "").strip(), (it.get("tecnico") or "").strip()
+        if not cod or not ct or not nome or ct not in consultados:
+            continue
+        db.execute("""INSERT OR REPLACE INTO pecas_tecnico_gspn (codigo, descricao, tecnico, cod_tecnico, quantidade, custo_medio, lida_em)
+                      VALUES (?,?,?,?,?,?,datetime('now'))""",
+                   (cod, (it.get("descricao") or "").strip(), nome, ct, int(it.get("quantidade") or 0), it.get("map")))
+        n += 1
+    db.commit()
+    return jsonify({"ok": True, "linhas": n, "tecnicos": len(consultados)})
+
+
+@app.route("/api/pecas/tecnicos", methods=["GET"])
+@requer_auth("admin", "estoque")
+def listar_estoque_tecnico():
+    db = get_db()
+    rows = rows_to_list(db.execute("""SELECT codigo, descricao, tecnico, quantidade, custo_medio, lida_em
+                                      FROM pecas_tecnico_gspn WHERE quantidade > 0 ORDER BY tecnico, codigo""").fetchall())
+    return jsonify(rows)
 
 
 @app.route("/api/pecas/custos", methods=["POST"])

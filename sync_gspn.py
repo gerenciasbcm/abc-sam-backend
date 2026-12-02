@@ -879,6 +879,8 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             r = sync_ingest.__wrapped__()
         elif tipo == "estoque":
             r = app.view_functions["importar_pecas_gspn"].__wrapped__()
+        elif tipo == "tecnicos":
+            r = app.view_functions["importar_estoque_tecnico"].__wrapped__()
         elif tipo == "custos":
             r = app.view_functions["importar_custos_pecas"].__wrapped__()
         elif tipo == "entradas":
