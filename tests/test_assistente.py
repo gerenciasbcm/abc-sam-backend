@@ -131,3 +131,19 @@ class TestRetornoEWeb(unittest.TestCase):
     def test_web_nao_envia_dado_de_cliente(self):
         x = assistente.responder(banco(), "pesquise no google a OS 4176967395", "admin", 1, "2026-12-02", "2026-12-02", "No GSPN")
         self.assertFalse(x["ok"]); self.assertNotIn("fonte", x)
+
+
+class TestModelos(unittest.TestCase):
+    def r2(self, txt, perfil="admin"):
+        db = banco(); db.execute("INSERT INTO gspn_os (so_nro,cliente,modelo,status,app_data,ativa,area_auto) VALUES ('9','x','SM-S928BZKJZTO','P','2026-12-05',1,'mx')"); db.commit()
+        return assistente.responder(db, txt, perfil, 1, "2026-12-02", "2026-12-02", "No GSPN")
+    def test_modelo_interno_do_s24_ultra(self):
+        x = self.r2("qual modelo interno do s24 ultra"); self.assertIn("SM-S928", x["resposta"]); self.assertIn("1 OS", x["resposta"]); self.assertIn("Base de modelos", x["fonte"]["nome"])
+    def test_prefere_nome_mais_longo(self):
+        self.assertIn("SM-S928", self.r2("código do galaxy S24 Ultra")["resposta"]); self.assertIn("SM-S921", self.r2("código do galaxy s24")["resposta"])
+    def test_reverso(self):
+        self.assertIn("Galaxy S23", self.r2("o que é o SM-S911B modelo")["resposta"])
+    def test_desconhecido_nao_inventa(self):
+        x = self.r2("qual o modelo interno do galaxy s30 fe"); self.assertNotIn("usa o código", x["resposta"]); self.assertIn("google.com/search", x["fonte"]["link"])
+    def test_perfil_sem_os_nao_ve_contagem(self):
+        self.assertNotIn("OS ativa", self.r2("modelo do s24 ultra", perfil="outro")["resposta"])

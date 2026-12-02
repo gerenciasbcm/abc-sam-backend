@@ -86,6 +86,28 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
         registrar_retorno(db, usuario_id, perfil, "elogio", texto)
         return {"ok": True, "tipo": "retorno", "resposta": "Que bom saber disso, obrigada! Continuo por aqui. Se tiver uma ideia para eu ajudar melhor, é só escrever \"sugestão: ...\"."}
 
+    # Modelos Samsung: nome comercial <-> código interno (base curada + confirmação nas OS do sistema)
+    import conhecimento
+    if _tem(t, "modelo", "codigo", "interno", "sm-", "sm "):
+        achado = conhecimento.achar_nome(t)
+        if achado:
+            nome, cod = achado
+            n = db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND modelo LIKE ?", [cod + "%"]).fetchone()[0] if perfil in PERFIS_OS else None
+            conf = f" Há {n} OS ativa(s) com esse código no sistema." if n else ""
+            return {"ok": True, "tipo": "conhecimento",
+                    "resposta": f"O {nome} usa o código {cod}. A letra depois do número indica a região (no Brasil costuma ser B, como em {cod}B).{conf} Confira no GSPN antes de pedir peça.",
+                    "fonte": {"nome": conhecimento.FONTE, "link": conhecimento.link_google(f"Samsung {nome} código do modelo {cod}"), "consulta": f"Samsung {nome} código do modelo", "rotulo": "Conferir no Google"}}
+        rev = conhecimento.achar_codigo(t)
+        if rev:
+            nome, cod = rev
+            return {"ok": True, "tipo": "conhecimento", "resposta": f"{cod} é o {nome}.",
+                    "fonte": {"nome": conhecimento.FONTE, "link": conhecimento.link_google(f"Samsung {cod}"), "consulta": f"Samsung {cod}", "rotulo": "Conferir no Google"}}
+        if _tem(t, "galaxy", "samsung", " s2", " a1", " a3", " a5", " z flip", " z fold", "sm-"):
+            q = re.sub(r"\s+", " ", re.sub(r"\b(qual|e|o|a|do|da|de|que|me|diz|fala)\b", " ", t)).strip()
+            if not re.search(r"\d{6,}|@", q):
+                return {"ok": True, "tipo": "conhecimento", "resposta": "Esse modelo ainda não está na minha lista, e não vou chutar o código. Posso abrir a pesquisa pronta no Google; depois um gerente pode me ensinar a resposta certa.",
+                        "fonte": {"nome": "Google (pesquisa sugerida)", "link": conhecimento.link_google("Samsung " + q + " código do modelo SM"), "consulta": "Samsung " + q + " código do modelo SM", "rotulo": "Pesquisar no Google"}}
+
     # Pesquisa na internet (Google), só quando pedirem, sempre com a fonte
     import web
     if web.pede_web(t):
