@@ -341,3 +341,53 @@ def painel(db):
     return {"horas_desde_ultimo_ciclo": h, "atrasado": h is None or h > HORAS_ALERTA, "metricas": m, "metricas_anterior": anterior,
             "ciclos": ciclos, "propostas": props, "perfil_decisoes": perfil, "contagem": cont,
             "permissoes": [dict(x) for x in db.execute("SELECT acao, nivel, descricao FROM ia_permissoes ORDER BY nivel, acao").fetchall()]}
+
+
+# ───────────── Cérebro externo (Claude lê os dados e PROPÕE; nada vale sem aprovação) ─────────────
+MAX_ITENS_CEREBRO = 10
+
+
+def dados_para_cerebro(db):
+    """O que o cérebro precisa ler para sugerir melhorias. Só dados de aprendizado, sem dados de clientes."""
+    garantir(db); assistente.garantir_tabelas(db)
+    f = lambda sql, a=(): [dict(r) for r in db.execute(sql, a).fetchall()]
+    return {
+        "nao_entendidas": f("SELECT texto, vezes, ultima_em FROM ia_erros WHERE tipo='nao_entendida' ORDER BY vezes DESC, ultima_em DESC LIMIT 30"),
+        "nao_ajudaram": f("SELECT texto, vezes FROM ia_erros WHERE tipo='nao_ajudou' ORDER BY vezes DESC LIMIT 20"),
+        "sugestoes_usuarios": f("SELECT tipo, texto FROM ia_retornos ORDER BY id DESC LIMIT 30"),
+        "regras_aprovadas": f("SELECT pergunta, resposta FROM ia_regras WHERE status='aprovada' LIMIT 100"),
+        "regras_pendentes": f("SELECT pergunta FROM ia_regras WHERE status='pendente' LIMIT 100"),
+        "sinonimos": f("SELECT original, escolhido, status, vezes FROM ia_sinonimos ORDER BY id DESC LIMIT 50"),
+        "propostas_abertas": f("SELECT tipo, titulo, estado FROM ia_propostas WHERE estado IN ('nova','reaberta') LIMIT 50"),
+        "perfil_decisoes": perfil_decisoes(db),
+        "exemplos_de_perguntas_que_ela_sabe": assistente.SUGESTOES,
+    }
+
+
+def receber_do_cerebro(db, itens):
+    """Itens do cérebro entram SEMPRE como pendentes: regra → fila de regras; sinônimo → fila de sinônimos; ideia → proposta."""
+    garantir(db); assistente.garantir_tabelas(db)
+    res = {"regras": 0, "sinonimos": 0, "ideias": 0, "ignorados": 0}
+    for it in (itens or [])[:MAX_ITENS_CEREBRO]:
+        t = (it or {}).get("tipo")
+        if t == "regra":
+            ja = db.execute("SELECT 1 FROM ia_regras WHERE pergunta_norm=? AND status IN ('pendente','aprovada')", [assistente._norm(it.get("pergunta") or "")]).fetchone()
+            rid = None if ja else assistente.propor_regra(db, None, it.get("pergunta"), it.get("resposta"))
+            res["regras" if rid else "ignorados"] += 1
+        elif t == "sinonimo":
+            ch, esc_ = assistente._norm(it.get("original") or ""), (it.get("escolhido") or "").strip()[:300]
+            if len(ch) < 3 or not esc_ or ch == assistente._norm(esc_):
+                res["ignorados"] += 1; continue
+            db.execute("""INSERT INTO ia_sinonimos (chave, original, escolhido, vezes) VALUES (?,?,?,2)
+                          ON CONFLICT(chave, escolhido) DO NOTHING""", [ch, (it.get("original") or "")[:300], esc_])
+            res["sinonimos"] += 1
+        elif t == "ideia":
+            titulo = (it.get("titulo") or "").strip()
+            ok = len(titulo) >= 5 and _propor(db, f"cerebro:{assistente._norm(titulo)[:80]}", "ideia", titulo, it.get("descricao") or "",
+                                              impacto=max(1, min(5, int(it.get("impacto") or 2))), esforco=max(1, min(3, int(it.get("esforco") or 2))),
+                                              risco=max(1, min(3, int(it.get("risco") or 1))))
+            res["ideias" if ok else "ignorados"] += 1
+        else:
+            res["ignorados"] += 1
+    db.execute("INSERT INTO ia_alteracoes (descricao) VALUES (?)", [f"Cérebro externo enviou: {res}"])
+    return res

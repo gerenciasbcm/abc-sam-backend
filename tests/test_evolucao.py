@@ -157,3 +157,32 @@ class TestOpiniao(unittest.TestCase):
         pr = evolucao.painel(db)["propostas"]
         self.assertTrue(all("opiniao" in x for x in pr))
         self.assertEqual(pr[0]["tipo"], "regra")  # revisão recusada 4x desce na fila
+
+
+class TestCerebro(unittest.TestCase):
+    def test_dados_sem_dados_de_clientes_e_com_chaves(self):
+        d = evolucao.dados_para_cerebro(banco())
+        for k in ("nao_entendidas", "regras_aprovadas", "sinonimos", "perfil_decisoes"):
+            self.assertIn(k, d)
+
+    def test_tudo_entra_pendente_e_nada_vale_sem_aprovacao(self):
+        db = banco()
+        r = evolucao.receber_do_cerebro(db, [
+            {"tipo": "regra", "pergunta": "qual o horario da loja?", "resposta": "Das 9h às 18h."},
+            {"tipo": "sinonimo", "original": "vencem hj", "escolhido": "quais OS vencem hoje?"},
+            {"tipo": "ideia", "titulo": "Mostrar foto do aparelho na OS", "descricao": "d", "impacto": 4}])
+        self.assertEqual((r["regras"], r["sinonimos"], r["ideias"]), (1, 1, 1))
+        self.assertIsNone(assistente.regra_aprovada(db, "qual o horario da loja?"))
+        self.assertIsNone(evolucao.sinonimo_aprovado(db, "vencem hj"))
+        self.assertEqual(db.execute("SELECT estado FROM ia_propostas").fetchone()[0], "nova")
+
+    def test_nao_duplica_e_limita(self):
+        db = banco(); it = {"tipo": "regra", "pergunta": "pergunta repetida?", "resposta": "ok resposta"}
+        evolucao.receber_do_cerebro(db, [it]); r = evolucao.receber_do_cerebro(db, [it])
+        self.assertEqual(r["ignorados"], 1)
+        r = evolucao.receber_do_cerebro(db, [{"tipo": "ideia", "titulo": f"ideia número {i} aqui"} for i in range(30)])
+        self.assertEqual(r["ideias"], evolucao.MAX_ITENS_CEREBRO)
+
+    def test_itens_invalidos_ignorados(self):
+        r = evolucao.receber_do_cerebro(banco(), [{"tipo": "apagar_tudo"}, {"tipo": "regra", "pergunta": "", "resposta": ""}, None])
+        self.assertEqual(r["ignorados"], 3)

@@ -1359,6 +1359,20 @@ def ia_proposta_decidir(pid):
     db.commit()
     return jsonify({"ok": True, "estado": novo})
 
+@app.route("/api/ia/cerebro/dados", methods=["GET"])
+@requer_auth("admin")
+def ia_cerebro_dados():
+    db = get_db()
+    return jsonify(evolucao.dados_para_cerebro(db))
+
+@app.route("/api/ia/cerebro/propostas", methods=["POST"])
+@requer_auth("admin")
+def ia_cerebro_propostas():
+    db = get_db()
+    r = evolucao.receber_do_cerebro(db, (request.get_json(silent=True) or {}).get("itens", []))
+    db.commit()
+    return jsonify({"ok": True, **r})
+
 @app.route("/api/ia/quis-dizer", methods=["POST"])
 @requer_auth()
 def ia_quis_dizer():
