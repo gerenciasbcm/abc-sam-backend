@@ -15,6 +15,7 @@ from flask import Flask, request, jsonify, g, send_from_directory, send_file
 
 import jwt as pyjwt
 import assistente
+import observador
 import busca
 import sync_gspn
 import fechamento
@@ -1247,6 +1248,14 @@ def pergunta():
     r["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, r.get("ok"), via_regra)
     db.commit()
     return jsonify(r)
+
+@app.route("/api/ia/observacoes")
+@requer_auth()
+def ia_observacoes():
+    """Morgana observa os dados sozinha e sugere o que fazer (somente leitura, por perfil)."""
+    db = get_db()
+    brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+    return jsonify(observador.observar(db, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL))
 
 @app.route("/api/pergunta/<int:pid>/avaliar", methods=["POST"])
 @requer_auth()

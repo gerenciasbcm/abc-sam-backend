@@ -1,0 +1,42 @@
+import sqlite3, unittest
+import observador
+
+def banco():
+    db = sqlite3.connect(":memory:"); db.row_factory = sqlite3.Row
+    db.executescript("""
+    CREATE TABLE gspn_os (so_nro TEXT, cliente TEXT, modelo TEXT, status TEXT, app_data TEXT, ativa INTEGER, area_auto TEXT);
+    CREATE TABLE tarefas (titulo TEXT, status TEXT, data_vencimento TEXT, responsavel_id INTEGER);
+    CREATE TABLE usuarios (id INTEGER, nome TEXT);
+    CREATE TABLE pecas (data_entrada TEXT, status TEXT);
+    CREATE TABLE ssam_os (aberta INTEGER, situacao TEXT, entrada TEXT, primeira_leitura TEXT);
+    CREATE TABLE gspn_execucoes (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT, concluida_em TEXT, mensagem TEXT);
+    INSERT INTO usuarios VALUES (2,'Ana');
+    """)
+    return db
+
+def obs(db, perfil="admin", uid=1):
+    return observador.observar(db, perfil, uid, "2026-12-02", "2026-12-02", "No GSPN", "o.area_auto")
+
+class TestObservador(unittest.TestCase):
+    def test_nada_urgente(self):
+        x = obs(banco()); self.assertEqual(x[0]["titulo"], "Nada urgente agora")
+    def test_fila_com_mais_atraso_e_sugestao(self):
+        db = banco()
+        for i in range(6): db.execute("INSERT INTO gspn_os VALUES (?,?,?,?,?,1,'mx')", (str(i), "c", "m", "P", "2026-11-20"))
+        x = obs(db); self.assertIn("MX", x[0]["titulo"]); self.assertIn("6 OS", x[0]["detalhe"]); self.assertTrue(x[0]["sugestao"])
+    def test_falha_do_gspn_e_alta_e_so_admin(self):
+        db = banco(); db.execute("INSERT INTO gspn_execucoes (status,concluida_em,mensagem) VALUES ('falha','2026-12-02 09:41','sem GSPN')")
+        self.assertEqual(obs(db)[0]["nivel"], "alta")
+        self.assertNotIn("GSPN falhou", " ".join(o["titulo"] for o in obs(db, "mx")))
+    def test_tarefas_so_as_proprias(self):
+        db = banco(); db.execute("INSERT INTO tarefas VALUES ('t','Pendente','2026-11-30',2)")
+        self.assertIn("1 tarefa", obs(db, "balcao", 2)[0]["titulo"])
+        self.assertEqual(obs(db, "balcao", 3)[0]["titulo"], "Nada urgente agora")
+        self.assertIn("Ana", [o for o in obs(db) if "tarefa" in o["titulo"]][0]["detalhe"])
+    def test_balcao_perto_de_sair_da_lista(self):
+        db = banco(); db.execute("INSERT INTO ssam_os VALUES (1,'Aberta','2026-11-07',NULL)")
+        x = obs(db, "balcao"); self.assertEqual(x[0]["nivel"], "alta"); self.assertIn("20 e 30", x[0]["detalhe"])
+    def test_perfil_sem_acesso_a_os_nao_ve_filas(self):
+        db = banco()
+        for i in range(6): db.execute("INSERT INTO gspn_os VALUES (?,?,?,?,?,1,'mx')", (str(i), "c", "m", "P", "2026-11-20"))
+        self.assertEqual(obs(db, "outro")[0]["titulo"], "Nada urgente agora")
