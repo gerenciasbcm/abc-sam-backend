@@ -1203,7 +1203,7 @@ def dashboard():
     aguard_peca = db.execute("SELECT COUNT(*) FROM ordens WHERE status LIKE 'Aguardando pe%'").fetchone()[0]
     if gspn:
         vencem_hoje += db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND app_data = ?", (brt,)).fetchone()[0]
-        aguard_peca += db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND status LIKE 'Aguardando pe%'").fetchone()[0]
+        aguard_peca += db.execute(f"SELECT COUNT(*) FROM gspn_os o WHERE o.ativa=1 AND {sync_gspn.SETOR_SQL}='pecas_chegada'").fetchone()[0]
     try:
         balcao_sem = db.execute("""SELECT COUNT(*) FROM ssam_os WHERE aberta=1 AND situacao<>?
             AND date(COALESCE(substr(entrada,1,10), substr(primeira_leitura,1,10))) >= date(?, '-30 days')""",
@@ -1231,7 +1231,7 @@ def pergunta():
     """Assistente de perguntas (somente leitura, respeita o perfil)."""
     texto = (request.get_json(silent=True) or {}).get("texto", "")[:300]
     brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
-    return jsonify(assistente.responder(get_db(), texto, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN))
+    return jsonify(assistente.responder(get_db(), texto, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL))
 
 sync_gspn.registrar(app, get_db, requer_auth, rows_to_list)
 fechamento.registrar(app, get_db, requer_auth, rows_to_list)

@@ -4,11 +4,11 @@ import assistente
 def banco():
     db = sqlite3.connect(":memory:"); db.row_factory = sqlite3.Row
     db.executescript("""
-    CREATE TABLE gspn_os (so_nro TEXT, cliente TEXT, modelo TEXT, status TEXT, app_data TEXT, ativa INTEGER);
+    CREATE TABLE gspn_os (so_nro TEXT, cliente TEXT, modelo TEXT, status TEXT, app_data TEXT, ativa INTEGER, area_auto TEXT);
     CREATE TABLE tarefas (titulo TEXT, status TEXT, data_vencimento TEXT, responsavel_id INTEGER);
     CREATE TABLE pecas (data_entrada TEXT);
     CREATE TABLE ssam_os (aberta INTEGER, situacao TEXT, entrada TEXT, primeira_leitura TEXT);
-    INSERT INTO gspn_os VALUES ('1','A','M1','Pendente','2026-12-02',1),('2','B','M2','Aguardando peça','2026-11-20',1),('3','C','M3','Pendente','2026-11-10',0);
+    INSERT INTO gspn_os VALUES ('1','A','M1','Pendente','2026-12-02',1,NULL),('2','B','M2','Pendente','2026-11-20',1,'pecas_chegada'),('3','C','M3','Pendente','2026-11-10',0,'pecas_chegada');
     INSERT INTO tarefas VALUES ('t1','Pendente','2026-11-30',1),('t2','Pendente','2026-11-30',2);
     """)
     return db

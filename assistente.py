@@ -34,7 +34,7 @@ def _negado(o_que):
     return {"ok": False, "resposta": f"Seu perfil não tem acesso a {o_que}."}
 
 
-def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const):
+def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const, setor_sql="o.area_auto"):
     t = _norm(texto)
     if len(t) < 3:
         return {"ok": False, "resposta": "Escreva uma pergunta, por exemplo: " + SUGESTOES[0]}
@@ -78,9 +78,9 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const)
             return _negado("as ordens de serviço")
         base = "FROM gspn_os WHERE ativa=1"
         if _tem(t, "aguardando peca", "esperando peca", "falta peca", "sem peca"):
-            n = db.execute(f"SELECT COUNT(*) {base} AND status LIKE 'Aguardando pe%'").fetchone()[0]
-            rows = db.execute(f"SELECT so_nro, cliente, modelo, status, app_data {base} AND status LIKE 'Aguardando pe%' ORDER BY app_data LIMIT 8").fetchall()
-            return {"ok": True, "resposta": f"{n} OS estão aguardando peça." if n else "Nenhuma OS aguardando peça. Se esperava ver alguma, confira o status exato no GSPN.", "itens": _itens(rows)}
+            n = db.execute(f"SELECT COUNT(*) FROM gspn_os o WHERE o.ativa=1 AND {setor_sql}='pecas_chegada'").fetchone()[0]
+            rows = db.execute(f"SELECT o.so_nro, o.cliente, o.modelo, o.status, o.app_data FROM gspn_os o WHERE o.ativa=1 AND {setor_sql}='pecas_chegada' ORDER BY o.app_data LIMIT 8").fetchall()
+            return {"ok": True, "resposta": f"{n} OS estão aguardando a peça chegar (fila Peças a chegar)." if n else "Nenhuma OS aguardando a chegada de peça.", "itens": _itens(rows)}
         if _tem(t, "hoje"):
             n = db.execute(f"SELECT COUNT(*) {base} AND app_data = ?", [hoje_brt]).fetchone()[0]
             rows = db.execute(f"SELECT so_nro, cliente, modelo, status, app_data {base} AND app_data = ? ORDER BY so_nro LIMIT 8", [hoje_brt]).fetchall()
