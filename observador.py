@@ -135,3 +135,23 @@ def observar(db, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const, setor_s
     if not obs:
         add("info", "Nada urgente agora", "Não encontrei atraso relevante nos dados que você pode ver.", "")
     return obs
+
+
+_GATILHOS_RESUMO = ("resumo do dia", "resumo de hoje", "resumo geral", "o que fazer primeiro", "o que eu faco primeiro", "o que devo fazer",
+                    "o que preciso fazer", "por onde comeco", "por onde começo", "o que e urgente", "o que é urgente", "o que esta urgente",
+                    "o que está urgente", "prioridades de hoje", "minhas prioridades", "o que merece atencao", "o que merece atenção", "como esta o dia", "como está o dia")
+
+
+def pede_resumo(texto):
+    t = (texto or "").lower()
+    return any(g in t for g in _GATILHOS_RESUMO)
+
+
+def resumo_do_dia(obs, limite=5):
+    """Transforma as observações em uma resposta curta: o que fazer primeiro, em ordem de importância."""
+    reais = [o for o in obs if o["titulo"] != "Nada urgente agora"]
+    if not reais:
+        return {"ok": True, "resposta": "Nada urgente agora: não encontrei atraso relevante nos dados que você pode ver.", "linhas": []}
+    linhas = [f"{i}. {o['titulo']}" + (f" — {o['sugestao']}" if o["sugestao"] else "") for i, o in enumerate(reais[:limite], 1)]
+    extra = f" Mostrando as {limite} mais importantes." if len(reais) > limite else ""
+    return {"ok": True, "resposta": f"Hoje, por ordem de importância ({len(reais)} ponto(s) de atenção):{extra}", "linhas": linhas}

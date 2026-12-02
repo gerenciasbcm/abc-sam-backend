@@ -1244,6 +1244,11 @@ def pergunta():
         evolucao.garantir(db); equivalente = evolucao.sinonimo_aprovado(db, texto)
     except Exception:
         equivalente = None
+    if observador.pede_resumo(equivalente or texto):
+        r = observador.resumo_do_dia(observador.observar(db, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL))
+        r["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
+        db.commit()
+        return jsonify(r)
     r = assistente.responder(db, equivalente or texto, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL)
     via_regra = False
     if not r.get("ok"):

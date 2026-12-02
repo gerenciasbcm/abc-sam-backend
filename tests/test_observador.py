@@ -61,3 +61,19 @@ class TestObservadorV3(unittest.TestCase):
         db.execute("INSERT INTO tarefas (titulo,status,data_vencimento,responsavel_id,prioridade) VALUES ('t2','Pendente','2026-11-30',2,'Normal')")
         u = [o for o in obs(db) if "urgente" in o["titulo"]]
         self.assertEqual(len(u), 1); self.assertEqual(u[0]["nivel"], "alta"); self.assertIn("1 tarefa", u[0]["titulo"])
+
+
+class TestResumo(unittest.TestCase):
+    def test_reconhece_pedidos(self):
+        for t in ("Resumo do dia", "o que devo fazer hoje?", "Por onde começo?", "o que é urgente"):
+            self.assertTrue(observador.pede_resumo(t), t)
+        self.assertFalse(observador.pede_resumo("quantas OS vencem hoje?"))
+    def test_resumo_em_ordem_e_limitado(self):
+        db = banco()
+        for i in range(6): db.execute("INSERT INTO gspn_os VALUES (?,?,?,?,?,1,'mx')", (str(i), "c", "m", "P", "2026-11-20"))
+        db.execute("INSERT INTO tarefas VALUES ('t','Pendente','2026-11-30',2)")
+        r = observador.resumo_do_dia(obs(db))
+        self.assertTrue(r["ok"]); self.assertTrue(r["linhas"][0].startswith("1. ")); self.assertIn("MX", r["linhas"][0])
+        self.assertLessEqual(len(r["linhas"]), 5)
+    def test_sem_nada_urgente(self):
+        r = observador.resumo_do_dia(obs(banco())); self.assertEqual(r["linhas"], []); self.assertIn("Nada urgente", r["resposta"])
