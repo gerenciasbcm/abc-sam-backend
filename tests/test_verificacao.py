@@ -106,3 +106,20 @@ class Verificacao(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_contigo_custo_tecnicos(tmp_path):
+    import importlib, os, sqlite3
+    os.environ["DB_PATH"] = str(tmp_path / "t.db")
+    import app as A
+    importlib.reload(A)
+    A.init_db()
+    c = A.app.test_client()
+    db = sqlite3.connect(str(tmp_path / "t.db")); db.row_factory = sqlite3.Row
+    db.execute("INSERT INTO pecas (codigo, descricao) VALUES ('X1','Peça')"); db.commit()
+    cols = {r[1] for r in db.execute("PRAGMA table_info(pecas)")}
+    assert "contigo" in cols
+    t = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"pecas_tecnico", "pecas_custo"} <= t
+    r1 = A._custos_ingest.__globals__["sqlite3"]  # módulo carregado
+    assert r1

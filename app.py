@@ -284,9 +284,21 @@ def init_db():
     cols = {r[1] for r in db.execute("PRAGMA table_info(pecas)").fetchall()}
     for nome, tipo in (("origem", "TEXT DEFAULT 'manual'"), ("qtd_gspn", "INTEGER"), ("qtd_tecnico", "INTEGER"),
                        ("localizacao", "TEXT"), ("valor_unit", "REAL"), ("gspn_modificado", "TEXT"),
-                       ("conferida_qtd", "INTEGER"), ("conferida_em", "TEXT"), ("conferida_por", "INTEGER")):
+                       ("conferida_qtd", "INTEGER"), ("conferida_em", "TEXT"), ("conferida_por", "INTEGER"),
+                       ("contigo", "INTEGER NOT NULL DEFAULT 0"), ("contigo_em", "TEXT"), ("contigo_por", "INTEGER")):
         if nome not in cols:
             db.execute(f"ALTER TABLE pecas ADD COLUMN {nome} {tipo}")
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS pecas_tecnico (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT NOT NULL, tecnico TEXT NOT NULL,
+        quantidade INTEGER NOT NULL DEFAULT 0, lida_em TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(codigo, tecnico));
+    CREATE TABLE IF NOT EXISTS pecas_custo (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, codigo TEXT NOT NULL, pedido TEXT NOT NULL,
+        data_pedido TEXT, valor_unit REAL NOT NULL, quantidade INTEGER,
+        lido_em TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(codigo, pedido));
+    """)
     db.commit()
 
     # Criar usuários iniciais se não existirem
@@ -875,7 +887,18 @@ def listar_pecas():
         LEFT JOIN usuarios u ON u.id = m.usuario_id
         WHERE m.id IN (SELECT MAX(id) FROM pecas_mov GROUP BY peca_id)""").fetchall())}
     hoje_str = hoje()
+    tec = {}
+    for r in db.execute("SELECT codigo, tecnico, quantidade FROM pecas_tecnico ORDER BY tecnico").fetchall():
+        tec.setdefault(r["codigo"], []).append({"nome": r["tecnico"], "quantidade": r["quantidade"]})
+    cus = {}
+    for r in db.execute("SELECT codigo, pedido, data_pedido, valor_unit FROM pecas_custo ORDER BY COALESCE(data_pedido,'') ASC, id ASC").fetchall():
+        cus[r["codigo"]] = r   # o último pedido por data fica
     for peca in pecas:
+        peca["tecnicos"] = tec.get(peca["codigo"], [])
+        c_ = cus.get(peca["codigo"])
+        peca["custo_real"] = c_["valor_unit"] if c_ else None
+        peca["custo_real_pedido"] = c_["pedido"] if c_ else None
+        peca["custo_real_data"] = c_["data_pedido"] if c_ else None
         try:
             d    = datetime.strptime(peca["data_entrada"], "%Y-%m-%d")
             dias = (datetime.now() - d).days
@@ -947,6 +970,10 @@ def atualizar_peca(pid):
     for f in ("status","prazo_devolucao","quantidade","observacoes","ordem_id"):
         if f in data:
             campos[f] = data[f]
+    if "contigo" in data:
+        campos["contigo"] = 1 if data["contigo"] else 0
+        campos["contigo_em"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S") if campos["contigo"] else None
+        campos["contigo_por"] = g.usuario_id if campos["contigo"] else None
     if not campos:
         return jsonify({"erro": "Nenhum campo"}), 400
 
@@ -960,6 +987,54 @@ def atualizar_peca(pid):
     db.commit()
     peca = row_to_dict(db.execute("SELECT * FROM pecas WHERE id=?", (pid,)).fetchone())
     return jsonify(peca)
+
+def _gravar_tecnicos(db, cod, it):
+    """Estoque técnico por pessoa. Só mexe quando a leitura trouxe a lista 'tecnicos' (nunca apaga por omissão)."""
+    if not isinstance(it.get("tecnicos"), list):
+        return
+    db.execute("DELETE FROM pecas_tecnico WHERE codigo=?", (cod,))
+    for t in it["tecnicos"]:
+        nome = (t.get("nome") or "").strip()
+        q = int(t.get("quantidade") or 0)
+        if nome and q > 0:
+            db.execute("INSERT OR REPLACE INTO pecas_tecnico (codigo, tecnico, quantidade, lida_em) VALUES (?,?,?,datetime('now'))",
+                       (cod, nome, q))
+
+
+def _custos_ingest(corpo):
+    """Custo real = valor lido DENTRO do pedido (com imposto). Fica gravado por pedido e nunca é alterado depois."""
+    novos = ignorados = 0
+    db = get_db()
+    for it in (corpo.get("itens") or []):
+        cod = (it.get("codigo") or "").strip()
+        ped = (it.get("pedido") or "").strip()
+        try:
+            val = float(it.get("valor_unit"))
+        except (TypeError, ValueError):
+            continue
+        if not cod or not ped or val <= 0:
+            continue
+        dp = it.get("data_pedido") or None
+        if dp and "." in dp:
+            p = dp.split(".")
+            dp = f"{p[2]}-{p[0]}-{p[1]}" if len(p) == 3 else None
+        cur = db.execute("INSERT OR IGNORE INTO pecas_custo (codigo, pedido, data_pedido, valor_unit, quantidade) VALUES (?,?,?,?,?)",
+                         (cod, ped, dp, val, it.get("quantidade")))
+        if cur.rowcount:
+            novos += 1
+        else:
+            ignorados += 1
+    db.commit()
+    return {"ok": True, "novos": novos, "ja_existiam": ignorados}, 200
+
+
+@app.route("/api/pecas/custos", methods=["POST"])
+@requer_auth("admin")
+def importar_custos_pecas():
+    b = getattr(g, "_corpo", None) or request.get_json(silent=True) or {}
+    r = _custos_ingest(b)
+    return jsonify(r[0]), r[1]
+
 
 @app.route("/api/pecas/importar-gspn", methods=["POST"])
 @requer_auth("admin")
@@ -992,6 +1067,7 @@ def importar_pecas_gspn():
                 db.execute("UPDATE pecas SET descricao=?, quantidade=?, qtd_gspn=?, qtd_tecnico=?, localizacao=?, valor_unit=?, gspn_modificado=? WHERE id=?",
                            (desc, total, total, tec, loc, val, mod, ex["id"]))
             atualizados += 1
+            _gravar_tecnicos(db, cod, it)
         else:
             db.execute("""INSERT INTO pecas (codigo, descricao, quantidade, data_entrada, status, origem, qtd_gspn, qtd_tecnico,
                                              localizacao, valor_unit, gspn_modificado, observacoes)
@@ -999,6 +1075,7 @@ def importar_pecas_gspn():
                        (cod, desc, total, mod or hoje(), "disponivel", "GSPN", total, tec, loc, val, mod,
                         "Lido do Estoque Geral do GSPN. Ainda não conferido fisicamente."))
             novos += 1
+            _gravar_tecnicos(db, cod, it)
     logar(db, "importar_estoque_gspn", "pecas", None, {"novos": novos, "atualizados": atualizados})
     db.commit()
     return jsonify({"ok": True, "novos": novos, "atualizados": atualizados})

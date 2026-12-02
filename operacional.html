@@ -1039,6 +1039,12 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div class="table-wrap mt-16">
           <div class="table-toolbar">
             <input type="text" class="table-search" placeholder="Buscar código, descrição..." id="busca-peca" oninput="filtrarPecas()">
+            <select class="form-select" style="width:auto" id="visao-peca" onchange="filtrarPecas()" title="Que parte do estoque ver">
+              <option value="loja">Estoque da loja</option>
+              <option value="tecnico">Estoque técnico (por pessoa)</option>
+              <option value="contigo">Samsung Contigo</option>
+              <option value="todas">Todas as peças</option>
+            </select>
             <select class="form-select" style="width:auto" id="filtro-alerta-peca" onchange="filtrarPecas()">
               <option value="">Todos</option>
               <option value="critico">+90 dias (crítico)</option>
@@ -2861,7 +2867,7 @@ async function carregarEstoque() {
   try {
     _pecas = await api('GET', '/api/pecas');
     renderEstoqueStats(_pecas);
-    renderPecas(_pecas);
+    filtrarPecas();
     // datalist para peças
     const os = await api('GET', '/api/ordens');
     document.getElementById('lista-os-gspn2').innerHTML =
@@ -2890,10 +2896,39 @@ function renderEstoqueStats(lista) {
 function filtrarPecas() {
   const q  = document.getElementById('busca-peca').value.toLowerCase();
   const al = document.getElementById('filtro-alerta-peca').value;
-  renderPecas(_pecas.filter(p =>
+  const v = (document.getElementById('visao-peca') || {}).value || 'loja';
+  const lista = _pecas.filter(p =>
     (!q  || p.codigo.toLowerCase().includes(q) || p.descricao.toLowerCase().includes(q)) &&
-    (!al || (al === 'devolver' ? p.devolucao_atrasada : p.alerta === al))
-  ));
+    (!al || (al === 'devolver' ? p.devolucao_atrasada : p.alerta === al)) &&
+    (v === 'todas' || (v === 'contigo' ? p.contigo : v === 'tecnico' ? ((p.tecnicos || []).length || p.qtd_tecnico > 0) : !p.contigo)));
+  if (v === 'tecnico') return renderTecnicos(lista);
+  renderPecas(lista);
+}
+
+function renderTecnicos(lista) {
+  const w = document.getElementById('tabela-pecas-wrap');
+  if (!lista.length) { w.innerHTML = vazio('estoque', 'Nada no estoque técnico', 'Quando o GSPN mostrar peças com um técnico, elas aparecem aqui.'); return; }
+  const por = {}; let semNome = 0;
+  lista.forEach(p => {
+    if ((p.tecnicos || []).length) p.tecnicos.forEach(t => (por[t.nome] = por[t.nome] || []).push({ p, q: t.quantidade }));
+    else semNome++;
+  });
+  let h = Object.keys(por).sort().map(n => `<div class="panel-title" style="margin:14px 12px 6px">${esc(n)} <span class="text-muted">(${por[n].reduce((a, x) => a + x.q, 0)} un.)</span></div>
+    <div style="overflow-x:auto"><table><thead><tr><th>Código</th><th>Descrição</th><th>Qtd com ele(a)</th><th>Custo real</th></tr></thead><tbody>` +
+    por[n].map(x => `<tr><td class="os-num">${esc(x.p.codigo)}</td><td>${esc(x.p.descricao)}</td><td>${x.q}</td><td>${custoTxt(x.p)}</td></tr>`).join('') + '</tbody></table></div>').join('');
+  if (semNome) h += `<div class="text-muted" style="margin:14px 12px">${semNome} peça(s) constam como estoque técnico no GSPN, mas o nome da pessoa ainda não foi lido.</div>`;
+  w.innerHTML = h;
+}
+
+function custoTxt(p) {
+  return p.custo_real != null
+    ? `R$ ${Number(p.custo_real).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}<div class="text-muted" style="font-size:11.5px">pedido ${esc(p.custo_real_pedido || '')} · ${fmtData(p.custo_real_data)}</div>`
+    : '<span class="text-muted">Ainda não lido do pedido</span>';
+}
+
+async function marcarContigo(id, on) {
+  try { await api('PATCH', '/api/pecas/' + id, { contigo: on ? 1 : 0 }); const p = _pecas.find(x => x.id === id); if (p) p.contigo = on ? 1 : 0; filtrarPecas(); }
+  catch (e) { alert('Não foi possível marcar: ' + e.message); }
 }
 
 function renderPecas(lista) {
@@ -2906,7 +2941,7 @@ function renderPecas(lista) {
     <table>
       <thead><tr>
         <th>Código</th><th>Descrição</th><th>Qtd</th><th>Entrada</th>
-        <th>Dias</th><th>OS</th><th>Status</th><th>Dev. até</th><th>Última anotação</th><th>Ação</th>
+        <th>Dias</th><th>OS</th><th>Custo real</th><th>Contigo</th><th>Status</th><th>Dev. até</th><th>Última anotação</th><th>Ação</th>
       </tr></thead>
       <tbody>${lista.map(p => `
         <tr class="${p.devolucao_atrasada || p.alerta === 'critico' ? 'atrasada' : ''}">
@@ -2916,6 +2951,8 @@ function renderPecas(lista) {
           <td>${fmtData(p.data_entrada)}</td>
           <td class="${p.alerta ? 'alerta-'+p.alerta : ''}">${p.dias_em_estoque ?? '—'}d</td>
           <td class="os-num">${p.numero_gspn || '—'}</td>
+          <td class="text-sm">${custoTxt(p)}</td>
+          <td><label style="cursor:pointer"><input type="checkbox" ${p.contigo ? 'checked' : ''} onchange="marcarContigo(${p.id}, this.checked)"> Contigo</label></td>
           <td>${statusPecaBadge(p.status)}</td>
           <td><span class="${p.devolucao_atrasada ? 'alerta-critico' : ''}">${fmtData(p.prazo_devolucao)}</span></td>
           <td class="text-sm">${p.ultima_acao ? `${esc(p.ultima_acao)}<div class="text-muted">${esc(p.ultima_por || '—')} · ${fmtDH(p.ultima_em)}</div>` : '<span class="text-muted">Sem anotação</span>'}</td>
