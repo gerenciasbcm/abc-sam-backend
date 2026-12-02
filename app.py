@@ -1068,6 +1068,12 @@ def listar_usuarios():
     return jsonify(rows_to_list(rows))
 
 
+def _senha_provisoria():
+    """Senha provisória aleatória (sem caracteres confusos) para usuário novo ou redefinição."""
+    alfabeto = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    return "".join(secrets.choice(alfabeto) for _ in range(10))
+
+
 @app.route("/api/usuarios", methods=["POST"])
 @requer_auth("admin")
 def criar_usuario():
@@ -1080,8 +1086,8 @@ def criar_usuario():
     if not nome or not usuario or not perfil_id:
         return jsonify({"erro": "Nome, usuário e perfil obrigatórios"}), 400
 
-    # Senha provisória
-    senha    = data.get("senha", "@Novasenha2029")
+    # Senha provisória aleatória, mostrada uma única vez a quem cria; o usuário troca no 1º acesso
+    senha    = _senha_provisoria()
     salt     = secrets.token_hex(16)
     hash_    = _hash_senha(senha, salt)
 
@@ -1096,7 +1102,7 @@ def criar_usuario():
     except sqlite3.IntegrityError:
         return jsonify({"erro": "Usuário já existe"}), 409
 
-    return jsonify({"id": cur.lastrowid, "nome": nome, "usuario": usuario}), 201
+    return jsonify({"id": cur.lastrowid, "nome": nome, "usuario": usuario, "senha_provisoria": senha}), 201
 
 
 @app.route("/api/usuarios/<int:uid>", methods=["PATCH"])
@@ -1126,9 +1132,11 @@ def atualizar_usuario(uid):
         campos["perfil_id"] = novo_perfil
     if "categorias" in data: campos["categorias"] = data["categorias"] or None
 
+    nova_provisoria = None
     if data.get("reset_senha"):
+        nova_provisoria = _senha_provisoria()
         salt           = secrets.token_hex(16)
-        hash_          = _hash_senha("@Novasenha2029", salt)
+        hash_          = _hash_senha(nova_provisoria, salt)
         campos["senha_hash"]     = hash_
         campos["salt"]           = salt
         campos["primeiro_acesso"]= 1
@@ -1140,7 +1148,10 @@ def atualizar_usuario(uid):
     db.execute(f"UPDATE usuarios SET {set_clause} WHERE id=?", (*campos.values(), uid))
     logar(db, "atualizar_usuario", "usuarios", uid)
     db.commit()
-    return jsonify({"ok": True})
+    resp = {"ok": True}
+    if nova_provisoria:
+        resp["senha_provisoria"] = nova_provisoria
+    return jsonify(resp)
 
 # ─── Dashboard de resumo (admin) ──────────────────────────────────────────────
 @app.route("/api/dashboard", methods=["GET"])

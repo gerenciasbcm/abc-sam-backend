@@ -1269,7 +1269,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         </div>
       </div>
       <div class="text-sm text-muted mt-16">
-        Senha inicial: <code>@Novasenha2029</code> — o funcionário deverá trocá-la no primeiro acesso.
+        O sistema cria uma senha provisória e mostra uma única vez, depois de salvar. O funcionário deverá trocá-la no primeiro acesso.
       </div>
       <div id="usr-erro" class="form-erro"></div>
     </div>
@@ -2765,10 +2765,11 @@ async function mudarSetor(id, sel, atual) {
 }
 
 async function resetSenha(id) {
-  if (!await confirmar('A senha deste usuário voltará para a senha inicial e ele deverá trocá-la no próximo acesso.', 'Resetar senha', 'Resetar senha')) return;
+  if (!await confirmar('O sistema vai criar uma nova senha provisória para este usuário (mostrada uma única vez) e ele deverá trocá-la no próximo acesso.', 'Resetar senha', 'Resetar senha')) return;
   try {
-    await api('PATCH', `/api/usuarios/${id}`, { reset_senha: true });
+    const r = await api('PATCH', `/api/usuarios/${id}`, { reset_senha: true });
     toast('Senha resetada. Usuário deverá trocá-la no próximo acesso.');
+    mostrarSenhaProvisoria('este usuário', r.senha_provisoria);
   } catch(e) { toast(e.message, 'err'); }
 }
 
@@ -2791,6 +2792,12 @@ function abrirModalUsuario() {
   abrirModal('modal-usuario');
 }
 
+function mostrarSenhaProvisoria(login, senha) {
+  if (!senha) return;
+  // Mostrada uma única vez: anote ou envie ao funcionário agora. Ele troca no primeiro acesso.
+  window.prompt('Senha provisória de "' + login + '" (aparece só agora; copie com Ctrl+C e entregue ao funcionário):', senha);
+}
+
 async function salvarUsuario() {
   const nome  = document.getElementById('usr-nome').value.trim();
   const login = document.getElementById('usr-login').value.trim();
@@ -2801,10 +2808,10 @@ async function salvarUsuario() {
   if (!nome || !login) { erro.textContent = 'Nome e usuário obrigatórios.'; return; }
 
   try {
-    await api('POST', '/api/usuarios', { nome, usuario: login, perfil_id: parseInt(perfil) });
-    toast('Usuário criado! Senha: @Novasenha2029');
+    const r = await api('POST', '/api/usuarios', { nome, usuario: login, perfil_id: parseInt(perfil) });
     fecharModal('modal-usuario');
     carregarUsuarios();
+    mostrarSenhaProvisoria(login, r.senha_provisoria);
   } catch(e) { erro.textContent = e.message; }
 }
 
