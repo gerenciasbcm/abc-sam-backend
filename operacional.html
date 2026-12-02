@@ -402,7 +402,12 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .obs-bar { width: 4px; align-self: stretch; border-radius: 4px; background: var(--border2); flex: none; }
 .obs-alta .obs-bar { background: var(--red, #C0392B); } .obs-media .obs-bar { background: var(--amber, #D98E04); } .obs-info .obs-bar { background: var(--blue); }
 .obs-t { font-weight: 600; } .obs-d { font-size: 13px; color: var(--text2); margin-top: 2px; } .obs-s { font-size: 13px; margin-top: 4px; }
-.obs-go { margin-left: auto; flex: none; }
+.obs-go { flex: none; }
+.obs-acoes { margin-left: auto; display: flex; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.obs-fb { flex: none; }
+.evo-prop { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); align-items: flex-start; }
+.evo-prop:last-child { border-bottom: 0; }
+.evo-aviso { padding: 10px 12px; border-radius: 8px; background: var(--amber-bg, #fff4d6); margin-bottom: 12px; }
 .stats-main { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .stats-main .stat-value { font-size: 40px; }
 .stats-main .stat-card { padding: 20px 22px 22px; }
@@ -861,6 +866,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
           </div>
         </div>
         <div id="ia-admin" style="margin-bottom:20px"></div>
+        <div id="ia-evo" style="margin-bottom:20px"></div>
         <div id="dash-extra"></div>
       </div>
 
@@ -2243,7 +2249,8 @@ async function perguntar(ev, idx) {
          <button type="button" onclick="avaliarResposta(true)">Ajudou</button>
          <button type="button" onclick="avaliarResposta(false)">Não ajudou</button>
          <button type="button" onclick="abrirSugestao()">Sugerir a resposta certa</button></div><div id="ask-sug"></div>`;
-    out.innerHTML = `<div class="ask-txt ${r.ok ? '' : 'no'}">${esc(r.resposta)}${r.regra ? ' <span class="text-sm">(resposta aprovada pela gerência)</span>' : ''}</div>` + ((itens || linhas) ? `<ul>${itens}${linhas}</ul>` : '') + web + fb;
+    const qd = (!r.ok && (r.quis_dizer || []).length) ? `<div class="text-sm" style="margin-top:8px">Você quis dizer: ${r.quis_dizer.map(q => `<a href="#" onclick="document.getElementById('ask-input').value=this.textContent;perguntar();return false">${esc(q)}</a>`).join(' · ')}?</div>` : '';
+    out.innerHTML = `<div class="ask-txt ${r.ok ? '' : 'no'}">${esc(r.resposta)}${r.regra ? ' <span class="text-sm">(resposta aprovada pela gerência)</span>' : ''}</div>` + ((itens || linhas) ? `<ul>${itens}${linhas}</ul>` : '') + qd + web + fb;
   } catch (e) {
     out.innerHTML = `<div class="ask-txt no">Não consegui responder agora. Tente de novo em instantes.</div>`;
   }
@@ -2276,8 +2283,14 @@ async function carregarObservacoes() {
     window.__obs = lista;
     box.innerHTML = `<div class="panel" style="margin-bottom:20px"><div class="panel-head"><div><div class="panel-title">A Morgana percebeu</div>
       <div class="panel-sub">Ela olha os dados sozinha e aponta o que merece atenção.</div></div></div><div class="panel-body">` +
-      lista.map((o, n) => `<div class="obs-item obs-${o.nivel}"><div class="obs-bar"></div><div><div class="obs-t">${esc(o.titulo)}</div><div class="obs-d">${esc(o.detalhe)}</div>${o.sugestao ? `<div class="obs-s"><b>Sugestão:</b> ${esc(o.sugestao)}</div>` : ''}</div>${o.pagina ? `<button class="btn obs-go" onclick="abrirObservacao(${n})">Abrir</button>` : ''}</div>`).join('') + '</div></div>';
+      lista.map((o, n) => `<div class="obs-item obs-${o.nivel}"><div class="obs-bar"></div><div><div class="obs-t">${esc(o.titulo)}</div><div class="obs-d">${esc(o.detalhe)}</div>${o.sugestao ? `<div class="obs-s"><b>Sugestão:</b> ${esc(o.sugestao)}</div>` : ''}</div><div class="obs-acoes">${o.pagina ? `<button class="btn obs-go" onclick="abrirObservacao(${n})">Abrir</button>` : ''}<button class="btn obs-fb" onclick="avisoFeedback(${n},true)">Útil</button><button class="btn obs-fb" onclick="avisoFeedback(${n},false)">Ignorar</button></div></div>`).join('') + '</div></div>';
   } catch (e) { box.innerHTML = ''; }
+}
+async function avisoFeedback(n, util) {
+  const o = (window.__obs || [])[n]; if (!o) return;
+  try { await api('POST', '/api/ia/aviso-feedback', { titulo: o.titulo, util }); } catch (e) {}
+  const el = document.querySelectorAll('#ia-obs .obs-item')[n];
+  if (el) el.innerHTML = '<div class="obs-d" style="padding:4px 0">' + (util ? 'Obrigada, anotei que ajudou.' : 'Anotado. Vou aprender com isso.') + '</div>';
 }
 function abrirObservacao(n) { const o = (window.__obs || [])[n]; if (o && o.pagina) navegarPara(o.pagina, o.sub || ''); }
 async function marcarRetornosVistos() { try { await api('PATCH', '/api/ia/retornos'); carregarIaAdmin(); } catch (e) {} }
@@ -2298,6 +2311,27 @@ async function carregarIaAdmin() {
       </div></div>`;
   } catch (e) { box.innerHTML = ''; }
 }
+async function carregarEvolucao() {
+  const box = document.getElementById('ia-evo'); if (!box) return;
+  try {
+    const e = await api('GET', '/api/ia/evolucao'), m = e.metricas, a = e.metricas_anterior || {};
+    const seta = (k) => (a[k] == null || m[k] == null) ? '' : (m[k] > a[k] ? ' (subiu de ' + a[k] + '%)' : m[k] < a[k] ? ' (caiu de ' + a[k] + '%)' : ' (igual ao ciclo anterior)');
+    const nivel = { sozinha: 'faz sozinha', aprovacao: 'só com sua aprovação', proibida: 'nunca faz' };
+    box.innerHTML = `<div class="panel"><div class="panel-head"><div><div class="panel-title">Evolução da IA</div>
+      <div class="panel-sub">A Morgana observa, mede e propõe melhorias. Nada muda no comportamento dela sem a sua aprovação.</div></div>
+      <button class="btn" onclick="rodarCicloAgora()">Rodar ciclo agora</button></div><div class="panel-body">
+      ${e.atrasado ? '<div class="evo-aviso"><b>Atenção:</b> o ciclo de aprendizado está parado há ' + (e.horas_desde_ultimo_ciclo == null ? 'muito tempo' : e.horas_desde_ultimo_ciclo + ' horas') + '. Clique em Rodar ciclo agora.</div>' : ''}
+      <div class="text-sm">Último ciclo há ${e.horas_desde_ultimo_ciclo == null ? '—' : e.horas_desde_ultimo_ciclo + ' h'} · perguntas entendidas: ${m.pct_entendidas == null ? '—' : m.pct_entendidas + '%'}${seta('pct_entendidas')} · respostas úteis: ${m.pct_uteis == null ? 'sem avaliações' : m.pct_uteis + '%'} · propostas: ${e.contagem.aprovada} aprovada(s), ${e.contagem.resolvida} resolvida(s), ${e.contagem.recusada} recusada(s)</div>
+      <div style="margin-top:12px"><b>Propostas esperando decisão</b></div>
+      ${e.propostas.length ? e.propostas.map(p => `<div class="evo-prop"><div><b>${esc(p.titulo)}</b>${p.estado === 'reaberta' ? ' <span class="text-sm">(reaberta: o problema voltou)</span>' : ''}<br><span class="text-sm">${esc(p.descricao || '')}</span><br><span class="text-sm" style="color:var(--text3)">impacto ${p.impacto}/5 · esforço ${p.esforco}/3 · risco ${p.risco}/3</span></div>
+        <div class="ia-btns"><button class="btn btn-primary" onclick="decidirProposta(${p.id},'aprovar')">Aprovar</button><button class="btn" onclick="decidirProposta(${p.id},'recusar')">Recusar</button></div></div>`).join('') : '<div class="text-sm">Nenhuma proposta no momento.</div>'}
+      <div class="text-sm" style="margin-top:12px"><b>Últimos ciclos:</b> ${e.ciclos.length ? e.ciclos.map(c => esc(c.inicio.slice(0, 16)) + ' ' + (c.status === 'ok' ? 'ok' : c.status) + (c.erro ? ' (' + esc(c.erro) + ')' : '')).join(' · ') : 'nenhum ainda'}</div>
+      <div class="text-sm" style="margin-top:8px"><b>O que ela pode fazer:</b> ${e.permissoes.map(p => esc(p.descricao) + ' — ' + nivel[p.nivel]).join('; ')}</div>
+      </div></div>`;
+  } catch (er) { box.innerHTML = ''; }
+}
+async function rodarCicloAgora() { try { await api('POST', '/api/ia/ciclo'); toast('Ciclo executado.', 'ok'); carregarEvolucao(); } catch (e) { toast('Não consegui rodar o ciclo.', 'err'); } }
+async function decidirProposta(id, acao) { try { await api('PATCH', `/api/ia/propostas/${id}`, { acao }); carregarEvolucao(); } catch (e) { toast('Não consegui salvar a decisão.', 'err'); } }
 async function decidirRegra(id, acao) {
   try { await api('PATCH', `/api/ia/regras/${id}`, { acao }); carregarIaAdmin(); } catch (e) { toast('Não consegui salvar a decisão.', 'err'); }
 }
@@ -2334,7 +2368,7 @@ async function carregarDashboard() {
       { const h = new Date().getHours(), sd = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
         document.getElementById('dash-sub').textContent = `${sd}, ${USUARIO.nome.split(' ')[0]}. Estas são as ordens e tarefas que precisam de você hoje.`; }
       const alertas = d.os_atrasadas + d.tarefas_atraso + d.pecas_criticas + d.pecas_devolver;
-      carregarObservacoes(); carregarIaAdmin();
+      carregarObservacoes(); carregarIaAdmin(); carregarEvolucao();
       wrap.innerHTML =
         statCard('Prazo vencido', d.os_atrasadas, d.os_atrasadas ? 'red' : 'green', 'clock', 'OS fora do prazo') +
         statCard('Vencem hoje', d.vencem_hoje, d.vencem_hoje ? 'amber' : '', 'cal', 'Precisam sair até o fim do dia') +

@@ -1,0 +1,84 @@
+import sqlite3, unittest
+import assistente, evolucao
+
+
+def banco():
+    db = sqlite3.connect(":memory:"); db.row_factory = sqlite3.Row
+    assistente.garantir_tabelas(db); evolucao.garantir(db)
+    return db
+
+
+def perg(db, texto, entendeu=0, util=None):
+    db.execute("INSERT INTO ia_perguntas (texto, entendeu, util) VALUES (?,?,?)", [texto, entendeu, util])
+
+
+class TestCiclo(unittest.TestCase):
+    def test_ciclo_registra_e_propoe_so_apos_repeticao(self):
+        db = banco(); perg(db, "garantia estendida?")
+        r = evolucao.rodar_ciclo(db); self.assertEqual(r["status"], "ok"); self.assertEqual(r["propostas_novas"], 0)
+        perg(db, "Garantia estendida?")
+        r = evolucao.rodar_ciclo(db); self.assertEqual(r["propostas_novas"], 1)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM ia_ciclos WHERE status='ok'").fetchone()[0], 2)
+
+    def test_nao_duplica_proposta(self):
+        db = banco()
+        for _ in range(3): perg(db, "tem fila de recall?")
+        evolucao.rodar_ciclo(db); evolucao.rodar_ciclo(db)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM ia_propostas").fetchone()[0], 1)
+
+    def test_nao_ajudou_vira_revisao(self):
+        db = banco(); perg(db, "x pergunta", 1, 0); perg(db, "x pergunta", 1, 0)
+        evolucao.rodar_ciclo(db)
+        self.assertEqual(db.execute("SELECT tipo FROM ia_propostas").fetchone()[0], "revisao")
+
+    def test_sugestao_de_usuario_vira_proposta(self):
+        db = banco(); db.execute("INSERT INTO ia_retornos (tipo, texto) VALUES ('sugestao','mostrar foto do aparelho')")
+        evolucao.rodar_ciclo(db)
+        self.assertEqual(db.execute("SELECT tipo FROM ia_propostas").fetchone()[0], "sugestao_usuario")
+
+    def test_aviso_ignorado_3x_vira_proposta(self):
+        db = banco()
+        for i in range(3): evolucao.registrar_feedback_aviso(db, i, f"{10+i} OS paradas", False)
+        evolucao.rodar_ciclo(db)
+        self.assertEqual(db.execute("SELECT tipo FROM ia_propostas").fetchone()[0], "aviso_ruido")
+
+    def test_aprovar_e_recusar_gravam_historico(self):
+        db = banco()
+        for _ in range(2): perg(db, "algo novo")
+        evolucao.rodar_ciclo(db); pid = db.execute("SELECT id FROM ia_propostas").fetchone()[0]
+        self.assertEqual(evolucao.decidir_proposta(db, pid, "aprovar", 1), "aprovada")
+        self.assertIsNone(evolucao.decidir_proposta(db, pid, "apagar", 1))
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM ia_alteracoes").fetchone()[0], 1)
+
+    def test_reavalia_reabre_se_problema_voltou_e_resolve_se_nao(self):
+        db = banco()
+        for _ in range(2): perg(db, "algo novo")
+        evolucao.rodar_ciclo(db); pid = db.execute("SELECT id FROM ia_propostas").fetchone()[0]
+        evolucao.decidir_proposta(db, pid, "aprovar", 1)
+        db.execute("UPDATE ia_propostas SET decidida_em=datetime('now','-2 days')")
+        db.execute("UPDATE ia_erros SET ultima_em=datetime('now','-3 days')")
+        evolucao.rodar_ciclo(db)
+        self.assertEqual(db.execute("SELECT estado FROM ia_propostas").fetchone()[0], "resolvida")
+        db.execute("UPDATE ia_propostas SET estado='aprovada'"); db.execute("UPDATE ia_erros SET ultima_em=datetime('now')")
+        evolucao.rodar_ciclo(db)
+        self.assertEqual(db.execute("SELECT estado FROM ia_propostas").fetchone()[0], "reaberta")
+
+    def test_continuidade_e_alerta(self):
+        db = banco()
+        self.assertTrue(evolucao.painel(db)["atrasado"])
+        self.assertIsNotNone(evolucao.rodar_se_atrasado(db))
+        self.assertIsNone(evolucao.rodar_se_atrasado(db))
+        self.assertFalse(evolucao.painel(db)["atrasado"])
+
+    def test_permissoes_semeadas_sem_codigo(self):
+        db = banco()
+        n = {r["acao"]: r["nivel"] for r in db.execute("SELECT acao, nivel FROM ia_permissoes")}
+        self.assertEqual(n["alterar_codigo"], "proibida"); self.assertEqual(n["aplicar_regra"], "aprovacao")
+
+
+class TestQuisDizer(unittest.TestCase):
+    def test_sugere_parecida(self):
+        db = banco(); s = assistente.SUGESTOES[0]
+        self.assertIn(s, evolucao.parecidas(db, s[:-2] + "xx"))
+    def test_nada_para_texto_curto(self):
+        self.assertEqual(evolucao.parecidas(banco(), "a"), [])

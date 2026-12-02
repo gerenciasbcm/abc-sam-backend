@@ -15,6 +15,7 @@ from flask import Flask, request, jsonify, g, send_from_directory, send_file
 
 import jwt as pyjwt
 import assistente
+import evolucao
 import observador
 import busca
 import sync_gspn
@@ -1245,6 +1246,11 @@ def pergunta():
         regra = assistente.regra_aprovada(db, texto)
         if regra:
             r, via_regra = {"ok": True, "resposta": regra["resposta"], "regra": True}, True
+    if not r.get("ok"):
+        try:
+            r["quis_dizer"] = evolucao.parecidas(db, texto)
+        except Exception:
+            pass
     r["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, r.get("ok"), via_regra)
     db.commit()
     return jsonify(r)
@@ -1315,6 +1321,41 @@ def ia_regra_decidir(rid):
         return jsonify({"erro": "Regra ou ação inválida"}), 400
     db.commit()
     return jsonify({"ok": True, "status": novo})
+
+@app.route("/api/ia/evolucao", methods=["GET"])
+@requer_auth("admin")
+def ia_evolucao():
+    """Painel Evolução da IA. Se o último ciclo estiver atrasado, roda um agora (continuidade sem tarefa agendada)."""
+    db = get_db(); assistente.garantir_tabelas(db); evolucao.garantir(db)
+    try:
+        evolucao.rodar_se_atrasado(db)
+    except Exception:
+        pass
+    return jsonify(evolucao.painel(db))
+
+@app.route("/api/ia/ciclo", methods=["POST"])
+@requer_auth("admin")
+def ia_ciclo():
+    db = get_db()
+    return jsonify(evolucao.rodar_ciclo(db, origem="manual"))
+
+@app.route("/api/ia/propostas/<int:pid>", methods=["PATCH"])
+@requer_auth("admin")
+def ia_proposta_decidir(pid):
+    db = get_db(); evolucao.garantir(db)
+    novo = evolucao.decidir_proposta(db, pid, (request.get_json(silent=True) or {}).get("acao"), g.usuario_id)
+    if not novo:
+        return jsonify({"erro": "Proposta ou ação inválida"}), 400
+    db.commit()
+    return jsonify({"ok": True, "estado": novo})
+
+@app.route("/api/ia/aviso-feedback", methods=["POST"])
+@requer_auth()
+def ia_aviso_feedback():
+    db = get_db(); d = request.get_json(silent=True) or {}
+    evolucao.registrar_feedback_aviso(db, g.usuario_id, d.get("titulo", ""), d.get("util"))
+    db.commit()
+    return jsonify({"ok": True})
 
 @app.route("/api/ia/metricas", methods=["GET"])
 @requer_auth("admin")
