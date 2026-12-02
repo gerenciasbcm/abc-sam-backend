@@ -853,7 +853,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div class="page-header"><div><div class="page-title">Tarefas do Atendimento — Balcão: dar entrada no GSPN</div>
           <div class="page-sub" id="ssamb-sub"></div></div>
           <button class="btn" onclick="carregarSsamBalcao()">Atualizar</button></div>
-        <div id="ssamb-stats" class="stats-grid" style="grid-template-columns:repeat(3,1fr)"></div>
+        <div id="ssamb-stats" class="stats-row" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div>
         <div id="ssamb-box"></div>
         <div class="text-sm text-muted" style="margin-top:14px">São as OS abertas no SSAM que ainda não aparecem no GSPN (comparação pelo ASC Job). Depois de dar a entrada no GSPN, a OS sai desta lista sozinha na próxima leitura. Marcar a situação aqui é só uma anotação interna do ABC SAM e não altera o GSPN nem o SSAM.</div>
       </div>
