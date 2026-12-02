@@ -93,6 +93,15 @@ class Verificacao(unittest.TestCase):
         self.assertEqual(j["itens"][0]["os_relacionada"], "4177139868")
         self.assertTrue(j["cobertura"]["completa"])
 
+    def test_tecnico_do_gspn_conta_como_com_nome(self):
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            db.execute("INSERT INTO pecas (codigo, descricao, quantidade, data_entrada, status, origem, qtd_tecnico) VALUES ('T1','x',1,'2026-01-01','Disponível','gspn',1)")
+            db.execute("INSERT INTO pecas_tecnico_gspn (codigo, descricao, tecnico, cod_tecnico, quantidade) VALUES ('T1','x','Fulano','123',1)")
+            db.commit()
+        j = self.c.get("/api/pecas", headers=self.h).get_json()
+        self.assertEqual([p["tecnicos"] for p in j if p["codigo"] == "T1"][0][0]["nome"], "Fulano")
+
     def test_descarte_avisa_cobertura_incompleta(self):
         with self.app.app.app_context():
             db = self.app.get_db()

@@ -35,3 +35,4 @@ def test_sem_resposta_e_limite():
     assert evolucao.deixar_pergunta(db, 1, "mais uma pergunta nova")[1] == 429
     evolucao.receber_do_cerebro(db, [{"tipo": "resposta", "id": ids[0], "ok": False}])
     assert evolucao.minhas_deixadas(db, 1, marcar_vistas=False)[-1]["status"] == "sem_resposta"
+

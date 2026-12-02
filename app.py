@@ -897,6 +897,11 @@ def listar_pecas():
     tec = {}
     for r in db.execute("SELECT codigo, tecnico, quantidade FROM pecas_tecnico ORDER BY tecnico").fetchall():
         tec.setdefault(r["codigo"], []).append({"nome": r["tecnico"], "quantidade": r["quantidade"]})
+    # estoque do técnico lido do GSPN por pessoa (Estoque Geral > Estoque do técnico): também conta como "com nome"
+    for r in db.execute("SELECT codigo, tecnico, quantidade FROM pecas_tecnico_gspn WHERE quantidade > 0 ORDER BY tecnico").fetchall():
+        lst = tec.setdefault(r["codigo"], [])
+        if not any(x["nome"] == r["tecnico"] for x in lst):
+            lst.append({"nome": r["tecnico"], "quantidade": r["quantidade"]})
     cus = {}
     for r in db.execute("SELECT codigo, pedido, data_pedido, valor_unit FROM pecas_custo ORDER BY COALESCE(data_pedido,'') ASC, id ASC").fetchall():
         cus[r["codigo"]] = r   # o último pedido por data fica
