@@ -115,6 +115,52 @@ def _prioridade(impacto, esforco, risco):
     return impacto * 3 - esforco - risco
 
 
+MIN_DECISOES = 3  # abaixo disso ela não tem base para ter opinião sobre o gosto do gerente
+
+
+def perfil_decisoes(db):
+    """O que o gerente costuma aprovar ou recusar, por tipo de proposta. É assim que ela se adapta."""
+    perfil = {}
+    for r in db.execute("""SELECT tipo, SUM(estado IN ('aprovada','resolvida','reaberta')) ap, SUM(estado='recusada') rec
+                           FROM ia_propostas WHERE decidida_em IS NOT NULL GROUP BY tipo""").fetchall():
+        n = (r["ap"] or 0) + (r["rec"] or 0)
+        perfil[r["tipo"]] = {"aprovadas": r["ap"] or 0, "recusadas": r["rec"] or 0, "decisoes": n,
+                             "taxa": round((r["ap"] or 0) / n, 2) if n else None}
+    return perfil
+
+
+def _ajuste(perfil, tipo):
+    p = perfil.get(tipo)
+    if not p or p["decisoes"] < MIN_DECISOES:
+        return 0
+    return round((p["taxa"] - 0.5) * 4)  # -2 a +2
+
+
+def opiniao(p, perfil, vezes=None):
+    """Posição da Morgana sobre uma proposta, com motivo, nível de confiança e o que a embasa."""
+    pf = perfil.get(p["tipo"])
+    motivos, voto = [], 0
+    if p["impacto"] >= 3:
+        voto += 1; motivos.append(f"o problema se repete (impacto {p['impacto']}/5)")
+    if p["risco"] >= 2:
+        voto -= 1; motivos.append("mexe em algo com risco maior, então vale conferir antes")
+    if p["esforco"] <= 1:
+        voto += 1; motivos.append("é uma mudança pequena")
+    base = "só pelos números"
+    conf = "baixa"
+    if pf and pf["decisoes"] >= MIN_DECISOES:
+        if pf["taxa"] >= 0.7:
+            voto += 2; motivos.append(f"você aprovou {pf['aprovadas']} de {pf['decisoes']} propostas desse tipo")
+        elif pf["taxa"] <= 0.3:
+            voto -= 2; motivos.append(f"você recusou {pf['recusadas']} de {pf['decisoes']} propostas desse tipo")
+        base, conf = f"nas suas {pf['decisoes']} decisões anteriores desse tipo", "alta" if abs(pf["taxa"] - 0.5) >= 0.3 else "média"
+    elif p["impacto"] >= 4:
+        conf = "média"
+    rec = "aprovar" if voto >= 1 else "recusar" if voto <= -1 else "decidir com você"
+    texto = f"Minha opinião: {rec}. " + ("Motivo: " + "; ".join(motivos) + "." if motivos else "Não tenho argumento forte para nenhum lado.")
+    return {"recomendacao": rec, "confianca": conf, "texto": texto, "baseada_em": base}
+
+
 def _propor(db, chave, tipo, titulo, descricao, impacto, esforco=2, risco=1):
     if db.execute("SELECT 1 FROM ia_propostas WHERE origem_chave=?", [chave]).fetchone():
         return False
@@ -190,6 +236,12 @@ def rodar_ciclo(db, origem="manual"):
                          "Os usuários marcam este aviso como ignorar. Rever o critério ou o nível dele.", impacto=2, esforco=1, risco=1)
             r["propostas_novas"] += 1 if ok else 0
 
+    def priorizar():
+        perfil = perfil_decisoes(db)
+        for p in db.execute("SELECT id, tipo, impacto, esforco, risco FROM ia_propostas WHERE estado IN ('nova','reaberta')").fetchall():
+            db.execute("UPDATE ia_propostas SET prioridade=? WHERE id=?",
+                       [_prioridade(p["impacto"], p["esforco"], p["risco"]) + _ajuste(perfil, p["tipo"]), p["id"]])
+
     def reavaliar():
         for p in db.execute("SELECT * FROM ia_propostas WHERE estado='aprovada' AND tipo IN ('regra','revisao') AND decidida_em IS NOT NULL").fetchall():
             if db.execute("SELECT julianday('now') - julianday(?)", [p["decidida_em"]]).fetchone()[0] < 1:
@@ -203,7 +255,8 @@ def rodar_ciclo(db, origem="manual"):
                 db.execute("UPDATE ia_propostas SET estado='resolvida' WHERE id=?", [p["id"]]); r["resolvidas"] += 1
 
     passo("observar/identificar", observar_e_identificar)
-    passo("propor/priorizar", propor)
+    passo("propor", propor)
+    passo("priorizar", priorizar)
     passo("reavaliar", reavaliar)
     atual = {}
     passo("medir", lambda: atual.update(metricas_ciclo(db)))
@@ -273,8 +326,11 @@ def painel(db):
             res = {}
         ciclos.append({"id": c["id"], "inicio": c["inicio"], "status": c["status"], "origem": c["origem"],
                        "erro": c["erro"], "propostas_novas": res.get("propostas_novas"), "novas_perguntas": res.get("novas_perguntas")})
+    perfil = perfil_decisoes(db)
     props = [dict(x) for x in db.execute("""SELECT id, tipo, titulo, descricao, impacto, esforco, risco, prioridade, estado FROM ia_propostas
         WHERE estado IN ('nova','reaberta') ORDER BY prioridade DESC, id LIMIT 20""").fetchall()]
+    for x in props:
+        x["opiniao"] = opiniao(x, perfil)
     cont = {k: db.execute("SELECT COUNT(*) FROM ia_propostas WHERE estado=?", [k]).fetchone()[0] for k in ("aprovada", "recusada", "resolvida")}
     m = metricas_ciclo(db)
     ult = db.execute("SELECT resumo FROM ia_ciclos WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
@@ -283,5 +339,5 @@ def painel(db):
     except Exception:
         anterior = {}
     return {"horas_desde_ultimo_ciclo": h, "atrasado": h is None or h > HORAS_ALERTA, "metricas": m, "metricas_anterior": anterior,
-            "ciclos": ciclos, "propostas": props, "contagem": cont,
+            "ciclos": ciclos, "propostas": props, "perfil_decisoes": perfil, "contagem": cont,
             "permissoes": [dict(x) for x in db.execute("SELECT acao, nivel, descricao FROM ia_permissoes ORDER BY nivel, acao").fetchall()]}

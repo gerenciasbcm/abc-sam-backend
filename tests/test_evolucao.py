@@ -120,3 +120,40 @@ class TestAprendizado(unittest.TestCase):
         db = banco()
         self.assertFalse(evolucao.registrar_sinonimo(db, "abc def", "ABC  def"))
         self.assertFalse(evolucao.registrar_sinonimo(db, "abc def", ""))
+
+
+class TestOpiniao(unittest.TestCase):
+    def _props(self, db, n, tipo="regra", estado="aprovada"):
+        for i in range(n):
+            db.execute("INSERT INTO ia_propostas (origem_chave,tipo,titulo,impacto,esforco,risco,estado,decidida_em) VALUES (?,?,?,?,?,?,?,datetime('now'))",
+                       [f"x{tipo}{estado}{i}", tipo, "t", 3, 2, 1, estado])
+
+    def test_sem_historico_confianca_baixa(self):
+        db = banco(); p = {"tipo": "regra", "impacto": 1, "esforco": 2, "risco": 1}
+        self.assertEqual(evolucao.opiniao(p, evolucao.perfil_decisoes(db))["confianca"], "baixa")
+
+    def test_aprende_gosto_aprova_mais(self):
+        db = banco(); self._props(db, 4, "regra", "aprovada")
+        pf = evolucao.perfil_decisoes(db); p = {"tipo": "regra", "impacto": 2, "esforco": 2, "risco": 1}
+        o = evolucao.opiniao(p, pf)
+        self.assertEqual(o["recomendacao"], "aprovar"); self.assertEqual(o["confianca"], "alta")
+        self.assertEqual(evolucao._ajuste(pf, "regra"), 2)
+
+    def test_aprende_gosto_recusa_mais(self):
+        db = banco(); self._props(db, 4, "aviso_ruido", "recusada")
+        pf = evolucao.perfil_decisoes(db); p = {"tipo": "aviso_ruido", "impacto": 2, "esforco": 2, "risco": 1}
+        self.assertEqual(evolucao.opiniao(p, pf)["recomendacao"], "recusar")
+        self.assertEqual(evolucao._ajuste(pf, "aviso_ruido"), -2)
+
+    def test_poucas_decisoes_nao_ajusta(self):
+        db = banco(); self._props(db, 2, "regra", "aprovada")
+        self.assertEqual(evolucao._ajuste(evolucao.perfil_decisoes(db), "regra"), 0)
+
+    def test_painel_traz_opiniao_e_fila_reordena(self):
+        db = banco(); self._props(db, 4, "revisao", "recusada")
+        for _ in range(2): perg(db, "algo xyz", 1, 0)
+        for _ in range(2): perg(db, "outra coisa qq")
+        evolucao.rodar_ciclo(db)
+        pr = evolucao.painel(db)["propostas"]
+        self.assertTrue(all("opiniao" in x for x in pr))
+        self.assertEqual(pr[0]["tipo"], "regra")  # revisão recusada 4x desce na fila
