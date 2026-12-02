@@ -325,6 +325,10 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .page-sub   { color: var(--text2); font-size: 14px; margin-top: 4px; }
 
 /* ═══ Botões ═══ */
+.ajuda-btn { margin-left: 10px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--border); background: transparent; color: var(--text3); font-size: 13px; font-weight: 600; cursor: pointer; vertical-align: middle; }
+.ajuda-btn:hover, .ajuda-btn:focus-visible { color: var(--text); border-color: var(--text3); }
+.ajuda-box { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--border); font-size: 14px; line-height: 1.5; max-width: 760px; }
+.ajuda-box b { font-weight: 600; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   background: #fff;
@@ -1690,6 +1694,7 @@ let _paginaAtual = '';
 let _subAtual    = '';
 
 function navegarPara(page, sub = '') {
+  try { iniciarAjuda(); } catch (e) {}
   _paginaAtual = page;
   _subAtual    = sub;
 
@@ -2285,6 +2290,38 @@ async function carregarObservacoes() {
       <div class="panel-sub">Ela olha os dados sozinha e aponta o que merece atenção.</div></div></div><div class="panel-body">` +
       lista.map((o, n) => `<div class="obs-item obs-${o.nivel}"><div class="obs-bar"></div><div><div class="obs-t">${esc(o.titulo)}</div><div class="obs-d">${esc(o.detalhe)}</div>${o.sugestao ? `<div class="obs-s"><b>Sugestão:</b> ${esc(o.sugestao)}</div>` : ''}</div><div class="obs-acoes">${o.pagina ? `<button class="btn obs-go" onclick="abrirObservacao(${n})">Abrir</button>` : ''}<button class="btn obs-fb" onclick="avisoFeedback(${n},true)">Útil</button><button class="btn obs-fb" onclick="avisoFeedback(${n},false)">Ignorar</button></div></div>`).join('') + '</div></div>';
   } catch (e) { box.innerHTML = ''; }
+}
+
+const AJUDA = {
+  dashboard: '<b>O que é:</b> o resumo do que precisa de você hoje. O card "A Morgana percebeu" aponta o que merece atenção: use <b>Útil</b> ou <b>Ignorar</b> para ela aprender o que importa. Você também pode perguntar algo a ela, por exemplo "resumo do dia".',
+  ssambalcao: '<b>O que é:</b> OS que já existem no SSAM mas ainda não têm entrada no GSPN. <b>O que fazer:</b> dê a entrada no GSPN. Na próxima leitura o sistema confere sozinho e tira a OS da lista. Só aparecem OS com até 30 dias; as mais antigas provavelmente não precisam de entrada.',
+  prazos: '<b>LP</b> é garantia: o limite é 3 dias (dia 2 é urgente, dia 3 é prioridade máxima, depois disso vira EXLTP). <b>OW</b> é orçamento: o cliente tem 7 dias para aprovar. O sistema só consulta e cria tarefas; nada é alterado no GSPN e nenhuma mensagem é enviada ao cliente.',
+  fila: '<b>O que é:</b> as OS do GSPN separadas por setor automaticamente. Se uma OS estiver no setor errado, o gerente pode mudar o setor dela.',
+  orcamentos: '<b>O que é:</b> OS aguardando a confirmação do custo de reparo. <b>O que fazer:</b> apresente o orçamento ao cliente e registre a resposta dele.',
+  indicadores: '<b>O que é:</b> os índices Samsung do seu setor, com a meta de cada um. Quando a meta é batida aparece um parabéns; quando não, uma dica de melhoria.',
+  descarte: '<b>O que é:</b> OS com 60 dias ou mais no sistema, contados desde a abertura. OS de troca não entram aqui.',
+  tarefas: '<b>O que é:</b> suas obrigações e pendências do dia. Conclua, peça novo prazo ou avise o gerente se não conseguir.',
+  ordens: '<b>O que é:</b> a lista de ordens de serviço. Use a busca para achar por número, cliente ou modelo.',
+  estoque: '<b>O que é:</b> as peças do estoque, com o tempo parado e o prazo de devolução. O que vem do GSPN fica separado do que a equipe conferiu fisicamente.',
+  sync: '<b>O que é:</b> a leitura diária do GSPN, somente consulta, de segunda a sexta às 09:40, exceto feriados. Mostra quando foi a última leitura e se deu certo.',
+  usuarios: '<b>O que é:</b> as pessoas com acesso ao sistema. O gerente cria logins, muda o setor de cada pessoa e redefine senhas.'
+};
+function iniciarAjuda() {
+  document.querySelectorAll('.page').forEach(pg => {
+    const chave = (pg.id || '').replace('page-', ''), txt = AJUDA[chave];
+    const tit = pg.querySelector('.page-title');
+    if (!txt || !tit || tit.querySelector('.ajuda-btn')) return;
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'ajuda-btn'; b.textContent = '?';
+    b.setAttribute('aria-label', 'Ajuda desta tela'); b.setAttribute('aria-expanded', 'false');
+    b.onclick = () => {
+      let box = pg.querySelector('.ajuda-box');
+      if (box) { box.remove(); b.setAttribute('aria-expanded', 'false'); return; }
+      box = document.createElement('div'); box.className = 'ajuda-box'; box.innerHTML = txt;
+      pg.querySelector('.page-header').insertAdjacentElement('afterend', box); b.setAttribute('aria-expanded', 'true');
+    };
+    tit.appendChild(b);
+  });
 }
 async function usarQuisDizer(escolhido) {
   const original = (window.__askUlt || {}).texto || '';
