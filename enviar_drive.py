@@ -5,12 +5,12 @@ Sem bibliotecas do Google: usa requests + PyJWT (+ cryptography), já presentes 
 Configuração (nada disso vai para o GitHub):
   - chave JSON da conta de serviço: ~/chave_drive.json  (ou env GOOGLE_KEY_PATH)
   - id da pasta do Drive:           ~/pasta_drive.txt   (ou env DRIVE_FOLDER_ID)
-Guarda no Drive os últimos 30 dias (apaga só arquivos operacional-*.db.gz da pasta).
+Guarda no Drive os últimos 7 dias (um arquivo por dia da semana, sobrescrito).
 """
 import json
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 
 import jwt
 import requests
@@ -18,7 +18,6 @@ import requests
 HOME = os.path.expanduser("~")
 CHAVE = os.environ.get("GOOGLE_KEY_PATH", os.path.join(HOME, "chave_drive.json"))
 PASTA_ARQ = os.path.join(HOME, "pasta_drive.txt")
-GUARDAR_DIAS = 30
 ESCOPO = "https://www.googleapis.com/auth/drive"
 
 
@@ -46,40 +45,38 @@ def _token():
     return r.json()["access_token"]
 
 
+def _checar(r):
+    if r.status_code >= 400:
+        raise RuntimeError("Drive %s: %s" % (r.status_code, r.text[:300].replace("\n", " ")))
+
+
 def enviar(caminho):
-    """Envia o arquivo e devolve (id, nome). Levanta exceção se falhar."""
-    tok = _token()
-    h = {"Authorization": "Bearer " + tok}
+    """Sobrescreve o arquivo do dia da semana (operacional-dia-N.db.gz) na pasta do Drive.
+
+    Conta de serviço não tem espaço próprio no Drive, então ela não cria arquivos:
+    os 7 arquivos (dia 1 a 7) são criados pelo dono da pasta e a conta só troca o conteúdo.
+    Resultado: sempre os últimos 7 dias de backup fora do servidor.
+    """
+    h = {"Authorization": "Bearer " + _token()}
     pasta = _pasta()
-    nome = os.path.basename(caminho)
-    meta = {"name": nome, "parents": [pasta]}
+    nome = "operacional-dia-%d.db.gz" % datetime.now().isoweekday()
+    r = requests.get("https://www.googleapis.com/drive/v3/files", headers=h, timeout=30,
+                     params={"q": "'%s' in parents and name = '%s' and trashed = false" % (pasta, nome),
+                             "fields": "files(id,name)", "supportsAllDrives": "true",
+                             "includeItemsFromAllDrives": "true"})
+    _checar(r)
+    achados = r.json().get("files", [])
+    if not achados:
+        raise RuntimeError("arquivo %s não existe na pasta do Drive" % nome)
+    fid = achados[0]["id"]
     with open(caminho, "rb") as f:
-        r = requests.post(
-            "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true",
-            headers=h, timeout=120,
-            files={"metadata": (None, json.dumps(meta), "application/json"),
-                   "file": (nome, f, "application/gzip")})
-    r.raise_for_status()
-    novo = r.json()
-    # confere que o arquivo existe no Drive com o tamanho certo
-    v = requests.get("https://www.googleapis.com/drive/v3/files/%s?fields=id,name,size&supportsAllDrives=true" % novo["id"],
+        r = requests.patch(
+            "https://www.googleapis.com/upload/drive/v3/files/%s?uploadType=media&supportsAllDrives=true" % fid,
+            headers=dict(h, **{"Content-Type": "application/gzip"}), data=f, timeout=180)
+    _checar(r)
+    v = requests.get("https://www.googleapis.com/drive/v3/files/%s?fields=size&supportsAllDrives=true" % fid,
                      headers=h, timeout=30)
-    v.raise_for_status()
+    _checar(v)
     if int(v.json().get("size", -1)) != os.path.getsize(caminho):
         raise RuntimeError("tamanho no Drive difere do arquivo local")
-    _limpar(h, pasta)
-    return novo["id"], nome
-
-
-def _limpar(h, pasta):
-    corte = (datetime.now(timezone.utc) - timedelta(days=GUARDAR_DIAS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    q = "'%s' in parents and name contains 'operacional-' and createdTime < '%s' and trashed = false" % (pasta, corte)
-    r = requests.get("https://www.googleapis.com/drive/v3/files", headers=h, timeout=30,
-                     params={"q": q, "fields": "files(id,name)", "supportsAllDrives": "true",
-                             "includeItemsFromAllDrives": "true"})
-    if r.status_code != 200:
-        return
-    for f in r.json().get("files", []):
-        if f["name"].endswith(".db.gz"):
-            requests.delete("https://www.googleapis.com/drive/v3/files/" + f["id"],
-                            headers=h, timeout=30, params={"supportsAllDrives": "true"})
+    return fid, nome
