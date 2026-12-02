@@ -84,3 +84,23 @@ class TestMemoriaValidada(unittest.TestCase):
         m = assistente.metricas(self.db)
         self.assertEqual((m["perguntas"], m["entendidas"], m["pct_entendidas"], m["avaliadas"], m["uteis"]), (2, 1, 50, 1, 0))
         self.assertEqual(m["mais_nao_entendidas"][0]["texto"], "blablabla")
+
+
+class TestMorganaV2(unittest.TestCase):
+    def test_corrige_digitacao(self):
+        import assistente
+        self.assertIn("vencidas", assistente._corrigir("quantas os vencdas"))
+        self.assertIn("aguardando", assistente._corrigir("os aguardnado peca"))
+
+    def test_nao_corrige_numero_nem_palavra_curta(self):
+        import assistente
+        self.assertEqual(assistente._corrigir("os 4176967395 mx"), "os 4176967395 mx")
+
+    def test_os_por_nome_do_cliente(self):
+        db = banco(); db.execute("INSERT INTO gspn_os (so_nro,cliente,modelo,status,app_data,ativa,area_auto) VALUES ('4170000009','Maria Souza','SM-A1','Pendente','2026-12-05',1,'mx')"); db.commit()
+        x = assistente.responder(db, "OS da maria", "mx", 1, "2026-12-02", "2026-12-02", "No GSPN")
+        self.assertTrue(x["ok"]); self.assertIn("Maria Souza", x["linhas"][0])
+    def test_vencidas_por_fila(self):
+        db = banco(); db.execute("INSERT INTO gspn_os (so_nro,cliente,modelo,status,app_data,ativa,area_auto) VALUES ('8','Z','SM-B','Pendente','2026-11-01',1,'mx')"); db.commit()
+        x = assistente.responder(db, "OS vencdas no MX", "admin", 1, "2026-12-02", "2026-12-02", "No GSPN")
+        self.assertIn("MX: 1 OS vencidas", x["resposta"])

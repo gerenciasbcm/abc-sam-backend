@@ -17,12 +17,32 @@ SUGESTOES = [
     "Quantas OS estão aguardando peça?",
     "O que o balcão ainda não abriu no GSPN?",
     "Quais tarefas estão atrasadas?",
+    "OS vencidas no MX",
+    "OS da Maria",
 ]
 
 
 def _norm(t):
     t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower()
     return re.sub(r"\s+", " ", t).strip()
+
+
+VOCAB = ["quantas", "quantos", "ordens", "ordem", "tarefas", "tarefa", "atrasadas", "atrasada", "vencidas", "vencidos",
+         "vencem", "hoje", "aguardando", "peca", "pecas", "balcao", "fechamento", "financeiro", "cliente", "modelo",
+         "prazo", "aparelho", "aparelhos", "fila", "inhome", "troca", "trocas", "estoque", "quais", "tem", "gspn"]
+
+
+def _corrigir(t):
+    """Corrige erros de digitação de palavras do vocabulário (ex.: 'vencdas' -> 'vencidas')."""
+    import difflib
+    saida = []
+    for w in t.split():
+        if len(w) >= 5 and w not in VOCAB and not w.isdigit():
+            c = difflib.get_close_matches(w, VOCAB, n=1, cutoff=0.82)
+            saida.append(c[0] if c else w)
+        else:
+            saida.append(w)
+    return " ".join(saida)
 
 
 def _tem(t, *palavras):
@@ -39,7 +59,7 @@ def _negado(o_que):
 
 
 def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const, setor_sql="o.area_auto"):
-    t = _norm(texto)
+    t = _corrigir(_norm(texto))
     if len(t) < 3:
         return {"ok": False, "resposta": "Escreva uma pergunta, por exemplo: " + SUGESTOES[0]}
 
@@ -88,6 +108,29 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
         nome = SETORES_NOME.get(r["setor"], r["setor"])
         txt = f"OS {r['so_nro']}: {r['cliente'] or '—'}, {r['modelo'] or '—'}. Fila: {nome}. Status {r['status'] or '—'}" + (f" ({r['motivo']})" if r["motivo"] else "") + f". Atendimento previsto: {r['app_data'] or 'sem data'}."
         return {"ok": True, "resposta": txt}
+
+    # OS pelo nome do cliente ou modelo: "OS da Maria", "cliente João", "modelo S911"
+    m = re.search(r"(?:\bos (?:do|da|de|dos|das) |\bcliente |\bmodelo |\bnome )([a-z0-9][a-z0-9 \-]{2,40})$", t)
+    if m:
+        if perfil not in PERFIS_OS:
+            return _negado("as ordens de serviço")
+        import busca
+        achados = busca.buscar(db, m.group(1).strip(), perfil, setor_sql)
+        if not achados:
+            return {"ok": True, "resposta": f"Não achei OS com \"{m.group(1).strip()}\"."}
+        return {"ok": True, "resposta": f"Achei {len(achados)} OS com \"{m.group(1).strip()}\"." + (" Mostrando as primeiras." if len(achados) >= 12 else ""),
+                "linhas": [f"{a['numero']} · {a['cliente']} · {a['modelo']} ({a['origem']})" for a in achados[:8]]}
+
+    # Fila + situação juntas: "OS vencidas no MX", "o que vence hoje no balcão"
+    for chave, slug in SETOR_PALAVRAS:
+        if chave in t and _tem(t, "vencid", "atrasad", "hoje", "vence") and not _tem(t, "quantas", "quantos"):
+            if perfil not in PERFIS_OS:
+                return _negado("as filas de OS")
+            cond, args = ("o.app_data < ?", [hoje_brt]) if _tem(t, "vencid", "atrasad") else ("o.app_data = ?", [hoje_brt])
+            rows = db.execute(f"SELECT o.so_nro, o.cliente, o.modelo, o.status, o.app_data FROM gspn_os o WHERE o.ativa=1 AND {setor_sql}=? AND o.app_data IS NOT NULL AND {cond} ORDER BY o.app_data LIMIT 8", [slug] + args).fetchall()
+            n = db.execute(f"SELECT COUNT(*) FROM gspn_os o WHERE o.ativa=1 AND {setor_sql}=? AND o.app_data IS NOT NULL AND {cond}", [slug] + args).fetchone()[0]
+            qual = "vencidas" if "<" in cond else "para hoje"
+            return {"ok": True, "resposta": f"Fila {SETORES_NOME[slug]}: {n} OS {qual}." + (" Mostrando as 8 primeiras." if n > 8 else ""), "itens": _itens(rows)}
 
     # Quantas OS por fila/setor
     if _tem(t, "quantas", "quantos", "total") and (_tem(t, " os", "ordem", "ordens", "aparelho", "fila") or True):
