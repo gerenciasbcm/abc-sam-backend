@@ -205,6 +205,11 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .bv-caixa p { margin:0 0 8px; color:var(--text2,#555); font-size:14px; }
 .bv-caixa ul { margin:0 0 16px; padding-left:18px; font-size:14px; line-height:1.5; }
 .bv-caixa li { margin-bottom:6px; }
+.faq { border-bottom:1px solid var(--border,#e5e7eb); padding:8px 0; }
+.faq summary { cursor:pointer; font-weight:600; font-size:14px; }
+.faq p { margin:6px 0 2px; font-size:14px; color:var(--text2,#555); }
+.gloss { display:grid; grid-template-columns:170px 1fr; gap:12px; padding:7px 0; border-bottom:1px solid var(--border,#eee); font-size:14px; }
+@media (max-width:600px){ .gloss { grid-template-columns:1fr; gap:2px; } }
 .beta-tag { display:inline-block; margin-left:4px; padding:0 6px; border-radius:8px; background:#d9822b; color:#fff; font-size:10px; font-weight:600; line-height:16px; vertical-align:1px; }
 .sb-toggle {
   margin-left: auto; width: 30px; height: 30px; flex: none;
@@ -943,6 +948,13 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div id="ssamb-stats" class="stats-row" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div>
         <div id="ssamb-box"></div>
         <div class="text-sm text-muted" style="margin-top:14px">São as OS abertas no SSAM que ainda não aparecem no GSPN (comparação pelo ASC Job). Depois de dar a entrada no GSPN, a OS sai desta lista sozinha na próxima leitura. Marcar a situação aqui é só uma anotação interna do ABC SAM e não altera o GSPN nem o SSAM.</div>
+      </div>
+
+      <!-- ── Central de ajuda ── -->
+      <div class="page" id="page-ajuda">
+        <div class="page-header"><div><div class="page-title">Central de ajuda</div>
+          <div class="page-sub">Significado dos termos, respostas rápidas e como pedir ajuda</div></div></div>
+        <div id="ajuda-central"></div>
       </div>
 
       <!-- ── Prazos LP x OW ── -->
@@ -1777,6 +1789,7 @@ function construirSidebar() {
   if (p === 'estoque') operacao.push({ icon:'tarefas', label:'Peças aguardando chegada', page:'fila', sub:'pecas_chegada' });
   if (['admin','inhome'].includes(p)) operacao.unshift({ icon:'money', label:'Mesa de orçamentos', page:'orcamentos' });
   operacao.push({ icon:'clock', label:'Prazos LP × OW', page:'prazos' });
+  operacao.push({ icon:'morgana', label:'Central de ajuda', page:'ajuda' });
   const admin = [], fechamento = [];
   if (p === 'admin') {
     admin.push({ icon:'clock', label:'Sincronização GSPN', page:'sync' });
@@ -1864,6 +1877,7 @@ function navegarPara(page, sub = '') {
   if (page === 'indicadores') carregarIndicadores();
   if (page === 'descarte') carregarDescarte();
   if (page === 'pecaspend') carregarPecasAntigas();
+  if (page === 'ajuda') carregarAjudaCentral();
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
 
@@ -2552,20 +2566,63 @@ async function carregarObservacoes() {
   } catch (e) { box.innerHTML = ''; }
 }
 
+
+const GLOSSARIO = [
+  ['LP', 'Garantia (Limited Period). O prazo é de 3 dias: no dia 2 é urgente, no dia 3 é prioridade máxima.'],
+  ['OW', 'Fora de garantia, com orçamento. O cliente tem 7 dias para aprovar.'],
+  ['EXLTP', 'OS de garantia que passou do limite de 3 dias.'],
+  ['OS', 'Ordem de serviço: o atendimento de um aparelho.'],
+  ['ASC Job / Nº SSAM', 'O número da OS no SSAM. É o mesmo que aparece como ASC Job no GSPN.'],
+  ['Pendente', 'OS aberta, esperando alguém começar.'],
+  ['Técnico designado', 'A OS já tem um técnico escolhido no GSPN.'],
+  ['Reconhecimento', 'A OS chegou e ainda precisa ser reconhecida (aceita) no GSPN pelo balcão.'],
+  ['Reparo completo', 'O produto está pronto. Avise o cliente, entregue e registre a entrega.'],
+  ['Aguardando peça', 'Falta peça para continuar. A OS aparece na fila do Estoque.'],
+  ['Aguardando cliente', 'Depende da resposta ou da retirada do cliente.'],
+  ['Agendado', 'Já tem data marcada com o cliente.'],
+  ['In-Home', 'Atendimento na casa do cliente.'],
+  ['DTV', 'Setor de televisores.'],
+  ['MX', 'Laboratório (celulares e outros aparelhos).'],
+  ['Trade Up', 'Troca de aparelho com abatimento de valor.'],
+  ['Estoque técnico', 'Peças que estão com um técnico, fora da prateleira da loja.'],
+  ['MAP', 'Custo médio da peça no GSPN.'],
+  ['MA / MIGU / PEDIDOMA', 'Finais usados em pedidos de peças que não têm OS ligada. Entram na lista de peças pendentes.']
+];
+const FAQ = [
+  ['Minha OS não aparece. E agora?', 'A leitura do GSPN roda uma vez por dia útil, às 09:40. OS abertas depois disso aparecem no dia seguinte. Se for urgente, avise o gerente.'],
+  ['A OS está no setor errado.', 'Avise o gerente. Ele pode mudar o setor da OS.'],
+  ['Esqueci a senha.', 'Peça ao gerente para redefinir. Você escolhe uma nova senha no próximo acesso.'],
+  ['O painel altera algo no GSPN?', 'Não. Ele só consulta. Toda ação no GSPN continua sendo feita por você.'],
+  ['O que significa a faixa amarela no Dashboard?', 'Os dados do GSPN foram lidos há mais de um dia. Confira no GSPN antes de decidir.'],
+  ['A Morgana não entendeu minha pergunta.', 'Tente com outras palavras e marque "Não ajudou". Você também pode escrever "sugestão: ..." para ensinar algo novo ao gerente.'],
+  ['Encontrei um erro.', 'Use "Reportar um problema" no fim do menu e conte o que aconteceu. A tela em que você está vai junto.']
+];
+function carregarAjudaCentral() {
+  const box = document.getElementById('ajuda-central'); if (!box) return;
+  box.innerHTML = `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div class="panel-title">Respostas rápidas</div></div><div class="panel-body">` +
+    FAQ.map(f => `<details class="faq"><summary>${esc(f[0])}</summary><p>${esc(f[1])}</p></details>`).join('') + `</div></div>
+    <div class="panel" style="margin-bottom:16px"><div class="panel-head"><div class="panel-title">Significado dos termos</div></div><div class="panel-body">` +
+    GLOSSARIO.map(t => `<div class="gloss"><b>${esc(t[0])}</b><span>${esc(t[1])}</span></div>`).join('') + `</div></div>
+    <div class="panel"><div class="panel-body"><div class="text-sm">Não achou o que procurava? Use <b>Reportar um problema</b> no fim do menu ou fale com o gerente. Este sistema está em versão beta e melhora com o seu retorno.</div></div></div>`;
+}
+
 const AJUDA = {
-  dashboard: '<b>O que é:</b> o resumo do que precisa de você hoje. O card "A Morgana percebeu" aponta o que merece atenção: use <b>Útil</b> ou <b>Ignorar</b> para ela aprender o que importa. Você também pode perguntar algo a ela, por exemplo "resumo do dia".',
-  ssambalcao: '<b>O que é:</b> OS que já existem no SSAM mas ainda não têm entrada no GSPN. <b>O que fazer:</b> dê a entrada no GSPN. Na próxima leitura o sistema confere sozinho e tira a OS da lista. Só aparecem OS com até 30 dias; as mais antigas provavelmente não precisam de entrada.',
-  prazos: '<b>LP</b> é garantia: o limite é 3 dias (dia 2 é urgente, dia 3 é prioridade máxima, depois disso vira EXLTP). <b>OW</b> é orçamento: o cliente tem 7 dias para aprovar. O sistema só consulta e cria tarefas; nada é alterado no GSPN e nenhuma mensagem é enviada ao cliente.',
-  fila: '<b>O que é:</b> as OS do GSPN separadas por setor automaticamente. Se uma OS estiver no setor errado, o gerente pode mudar o setor dela.',
-  orcamentos: '<b>O que é:</b> OS aguardando a confirmação do custo de reparo. <b>O que fazer:</b> apresente o orçamento ao cliente e registre a resposta dele.',
-  indicadores: '<b>O que é:</b> os índices Samsung do seu setor, com a meta de cada um. Quando a meta é batida aparece um parabéns; quando não, uma dica de melhoria.',
-  descarte: '<b>O que é:</b> OS com 60 dias ou mais no sistema, contados desde a abertura. OS de troca não entram aqui.',
-  pecaspend: '<b>O que é:</b> peças que você pediu ao GSPN e que continuam pendentes há 10 dias ou mais, sem OS vinculada ou com final tipo MA, MIGU, PEDIDOMA etc.. <b>O que fazer:</b> confira o pedido no GSPN e cobre ou cancele o que não vai chegar. Nada é alterado aqui.',
-  tarefas: '<b>O que é:</b> suas obrigações e pendências do dia. Conclua, peça novo prazo ou avise o gerente se não conseguir.',
-  ordens: '<b>O que é:</b> a lista de ordens de serviço. Use a busca para achar por número, cliente ou modelo.',
-  estoque: '<b>O que é:</b> as peças do estoque, com o tempo parado e o prazo de devolução. O que vem do GSPN fica separado do que a equipe conferiu fisicamente.',
-  sync: '<b>O que é:</b> a leitura diária do GSPN, somente consulta, de segunda a sexta às 09:40, exceto feriados. Mostra quando foi a última leitura e se deu certo.',
-  usuarios: '<b>O que é:</b> as pessoas com acesso ao sistema. O gerente cria logins, muda o setor de cada pessoa e redefine senhas.'
+  dashboard: '<b>O que é:</b> o resumo do que precisa de você hoje: prazos vencidos, o que vence hoje, peças esperando e OS paradas. <b>O que fazer:</b> comece pelo que está em vermelho. O card "A Morgana percebeu" aponta o que merece atenção: use <b>Útil</b> ou <b>Ignorar</b> para ela aprender o que importa. <b>Dica:</b> pergunte algo à Morgana, por exemplo "resumo do dia". Se aparecer uma faixa amarela no topo, os dados do GSPN estão velhos: confira no GSPN antes de decidir.',
+  morgana: '<b>O que é:</b> a assistente do sistema. Ela responde só com o que está no painel e não inventa. <b>O que fazer:</b> escreva a pergunta como falaria com um colega, por exemplo "quantas OS vencem hoje?". Depois marque se ajudou ou não: é assim que ela aprende. <b>Dica:</b> escreva "sugestão: ..." para enviar uma ideia ao gerente.',
+  ssambalcao: '<b>O que é:</b> OS que já existem no SSAM mas ainda não têm entrada no GSPN. <b>O que fazer:</b> dê a entrada no GSPN. Na próxima leitura o sistema confere sozinho e tira a OS da lista. <b>Dica:</b> só aparecem OS com até 30 dias; as mais antigas provavelmente não precisam de entrada.',
+  prazos: '<b>O que é:</b> o controle dos dois prazos que mais geram problema. <b>LP</b> é garantia: o limite é 3 dias (dia 2 é urgente, dia 3 é prioridade máxima, depois disso vira EXLTP). <b>OW</b> é orçamento: o cliente tem 7 dias para aprovar. <b>O que fazer:</b> resolva primeiro as mais urgentes. O sistema só consulta e cria tarefas; nada é alterado no GSPN e nenhuma mensagem é enviada ao cliente.',
+  fila: '<b>O que é:</b> as OS do GSPN separadas por setor automaticamente e distribuídas em rodízio entre as pessoas. Cada OS mostra a tarefa, o responsável, a situação e o prazo. <b>O que fazer:</b> trabalhe de cima para baixo e atualize a situação (aguardando peça, aguardando cliente, agendado). <b>Dica:</b> se uma OS estiver no setor errado, avise o gerente, que pode mudar o setor dela.',
+  orcamentos: '<b>O que é:</b> OS aguardando a confirmação do custo de reparo. <b>O que fazer:</b> apresente o orçamento ao cliente e registre a resposta dele. <b>Dica:</b> o cliente tem 7 dias para aprovar; depois disso a OS entra em emergência.',
+  indicadores: '<b>O que é:</b> os índices Samsung do seu setor, com a meta de cada um. <b>O que fazer:</b> veja quais estão abaixo da meta. Quando a meta é batida aparece um parabéns; quando não, uma dica de melhoria.',
+  descarte: '<b>O que é:</b> OS com 60 dias ou mais no sistema, contados desde a abertura. OS de troca não entram aqui. <b>O que fazer:</b> decida o destino de cada uma com o gerente. <b>Dica:</b> se aparecer zero, confira o aviso amarelo: a leitura do GSPN pode ainda não ter alcançado OS tão antigas.',
+  pecaspend: '<b>O que é:</b> peças que você pediu ao GSPN e que continuam pendentes há 10 dias ou mais, sem OS vinculada ou com final tipo MA, MIGU, PEDIDOMA ou nome de pessoa. <b>O que fazer:</b> confira o pedido no GSPN e cobre ou cancele o que não vai chegar. Nada é alterado aqui.',
+  tarefas: '<b>O que é:</b> suas obrigações e pendências do dia. <b>O que fazer:</b> conclua a tarefa, peça novo prazo ou avise o gerente se não conseguir. <b>Dica:</b> use "Nova tarefa" para anotar algo que não veio do GSPN.',
+  ordens: '<b>O que é:</b> a lista de ordens de serviço cadastradas aqui. <b>O que fazer:</b> use a busca para achar por número, cliente ou modelo, e abra a OS para ver ou atualizar. <b>Dica:</b> as OS que vêm do GSPN ficam nas Filas, não aqui.',
+  estoque: '<b>O que é:</b> as peças do estoque, com o tempo parado, o prazo de devolução e o custo real pago no GSPN. <b>O que fazer:</b> use os filtros: Loja, Técnico (com nome), Técnico sem nome e Todas. <b>Dica:</b> peças que estão com técnicos não aparecem na tela principal; as sem nome precisam de identificação.',
+  sync: '<b>O que é:</b> a leitura diária do GSPN, somente consulta, de segunda a sexta às 09:40, exceto feriados. Mostra quando foi a última leitura e se deu certo. <b>Se falhar:</b> o computador precisa estar ligado, com o Claude aberto e o GSPN logado no Chrome.',
+  usuarios: '<b>O que é:</b> as pessoas com acesso ao sistema. <b>O que fazer:</b> crie logins, mude o setor de cada pessoa e redefina senhas. No primeiro acesso a pessoa troca a senha provisória. <b>Dica:</b> o login é em minúsculas, sem espaços (exemplo: joao.silva).',
+  fechamento: '<b>O que é:</b> o fechamento financeiro do mês, só para o gerente. <b>O que fazer:</b> acompanhe receita, custos e lucro, e resolva o que estiver em "Para decidir". <b>Atenção:</b> esta área é restrita; nenhum funcionário tem acesso.',
+  ajuda: '<b>O que é:</b> a central de ajuda do sistema, com o significado dos termos, respostas rápidas e como pedir ajuda.'
 };
 function iniciarAjuda() {
   document.querySelectorAll('.page').forEach(pg => {
