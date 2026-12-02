@@ -140,6 +140,10 @@ CREATE TABLE IF NOT EXISTS gspn_trabalho (
 CREATE TABLE IF NOT EXISTS gspn_chaves (
     id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, criada_em TEXT, ativa INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS gspn_entradas (
+    so_nro TEXT PRIMARY KEY, asc_job TEXT, chave TEXT, criado TEXT, status TEXT, lida_em TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_gspn_ent_chave ON gspn_entradas (chave);
 CREATE TABLE IF NOT EXISTS ssam_os (
     numero TEXT PRIMARY KEY, chave TEXT NOT NULL, cliente TEXT, modelo TEXT, entrada TEXT, status_ssam TEXT,
     primeira_leitura TEXT, ultima_leitura TEXT, aberta INTEGER NOT NULL DEFAULT 1,
@@ -176,6 +180,15 @@ def _garantia(wty):
     if "garantia" in t or t.strip() in ("lp", "iw"):
         return "LP"
     return None
+
+
+def _data_gspn(v):
+    """Data do GSPN (mm.dd.yyyy) para yyyy-mm-dd; vazio/00.00.0000 -> None."""
+    t = str(v or "").strip()
+    m = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", t)
+    if m and m.group(3) != "0000" and m.group(1) != "00":
+        return f"{m.group(3)}-{m.group(1)}-{m.group(2)}"
+    return t if re.fullmatch(r"\d{4}-\d{2}-\d{2}", t) else None
 
 
 def _d(v):
@@ -388,6 +401,8 @@ def _ssam_cruzar(db, quando, usuario_id=None):
         k = _chave_job(r["asc_job"])
         if k:
             jobs.setdefault(k, r["so_nro"])
+    for r in db.execute("SELECT so_nro, chave FROM gspn_entradas WHERE chave IS NOT NULL AND chave<>''").fetchall():
+        jobs.setdefault(r["chave"], r["so_nro"])
     n = 0
     for r in db.execute("SELECT numero, chave FROM ssam_os WHERE situacao <> ?", (SSAM_NO_GSPN,)).fetchall():
         so = jobs.get(r["chave"])
@@ -493,30 +508,50 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                     evento("os_saiu_pendentes", row["so_nro"])
 
         pecas_atual = 0
+        pecas_vistas = set()
         for p in pecas_in:
             pedido, item = _txt(p.get("pedido")), _txt(p.get("item"))
             if not pedido or not item:
                 continue
             chave = f"{pedido}|{item}"
-            pn = {k: _txt(p.get(k)) for k in ("codigo", "descricao", "status", "previsao")}
+            pecas_vistas.add(chave)
+            pn = {k: _txt(p.get(k)) for k in ("codigo", "descricao", "status", "previsao", "status_pecas")}
+            dped = _data_gspn(p.get("data_pedido"))
+            pend = p.get("pendente")
+            dias_g = p.get("dias")
+            dias_g = int(dias_g) if str(dias_g or "").strip().isdigit() else None
             qtd = p.get("quantidade")
             old = db.execute("SELECT * FROM gspn_pecas WHERE chave=?", (chave,)).fetchone()
             if not old:
                 pecas_atual += 1
                 db.execute("""INSERT INTO gspn_pecas (chave, pedido, item, codigo, descricao, quantidade, status, previsao,
-                              primeira_execucao, ultima_execucao) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-                           (chave, pedido, item, pn["codigo"], pn["descricao"], qtd, pn["status"], pn["previsao"], ex, ex))
+                              primeira_execucao, ultima_execucao, data_pedido, pendente, status_pecas, ativa, dias_gspn, lida_em)
+                              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)""",
+                           (chave, pedido, item, pn["codigo"], pn["descricao"], qtd, pn["status"], pn["previsao"], ex, ex,
+                            dped, pend, pn["status_pecas"], dias_g, agora()))
                 evento("peca_nova", chave, {"codigo": pn["codigo"], "status": pn["status"], "previsao": pn["previsao"]})
             else:
                 if (old["status"] or "") != (pn["status"] or ""):
                     pecas_atual += 1
-                    s = (pn["status"] or "").lower()
-                    evento("peca_recebida" if ("receb" in s or "entreg" in s or "deliver" in s) else "peca_status",
+                    s_ = (pn["status"] or "").lower()
+                    evento("peca_recebida" if ("receb" in s_ or "entreg" in s_ or "deliver" in s_) else "peca_status",
                            chave, {"de": old["status"], "para": pn["status"]})
                 if (old["previsao"] or "") != (pn["previsao"] or ""):
                     evento("peca_prazo", chave, {"de": old["previsao"], "para": pn["previsao"]})
-                db.execute("""UPDATE gspn_pecas SET codigo=?, descricao=?, quantidade=?, status=?, previsao=?, ultima_execucao=?
-                              WHERE chave=?""", (pn["codigo"], pn["descricao"], qtd, pn["status"], pn["previsao"], ex, chave))
+                db.execute("""UPDATE gspn_pecas SET codigo=?, descricao=?, quantidade=?, status=?, previsao=?, ultima_execucao=?,
+                              data_pedido=COALESCE(?, data_pedido), pendente=COALESCE(?, pendente), status_pecas=COALESCE(?, status_pecas),
+                              ativa=1, dias_gspn=COALESCE(?, dias_gspn), lida_em=? WHERE chave=?""",
+                           (pn["codigo"], pn["descricao"], qtd, pn["status"], pn["previsao"], ex, dped, pend, pn["status_pecas"],
+                            dias_g, agora(), chave))
+        if body.get("pecas_escopo_completo") and pecas_vistas:
+            # só afirma "saiu dos pendentes" quando a leitura cobriu TODO o período e trouxe ao menos uma peça
+            for row in db.execute("SELECT chave FROM gspn_pecas WHERE ativa=1").fetchall():
+                if row["chave"] not in pecas_vistas:
+                    db.execute("UPDATE gspn_pecas SET ativa=0 WHERE chave=?", (row["chave"],))
+        if body.get("pecas_janela_de"):
+            db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('pecas_janela_de',?,?) "
+                       "ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em",
+                       (_txt(body.get("pecas_janela_de")), agora()))
 
         db.executemany("INSERT INTO gspn_eventos (execucao_id, tipo, referencia, detalhe) VALUES (?,?,?,?)", ev)
         total_os = db.execute("SELECT COUNT(*) c FROM gspn_os WHERE ativa=1").fetchone()["c"]
@@ -582,6 +617,29 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         return {"os_lidas": len(vistos), "novas": novas, "fechadas_no_ssam": saidas, "confirmadas_no_gspn": confirmadas,
                 "aguardando_entrada_no_gspn": sem_gspn}, 201
 
+    def _entradas_ingest(corpo):
+        """Índice de OS de QUALQUER status lido do GSPN (só para saber se a OS tem entrada).
+        Não cria tarefas nem mexe nas filas: as filas continuam vindo só da leitura das OS pendentes."""
+        db = get_db()
+        lista = corpo.get("os") or []
+        if not isinstance(lista, list) or not lista:
+            return {"erro": "Envie 'os' com as OS lidas do GSPN (lista vazia não é aceita)."}, 400
+        quando = agora()
+        n = 0
+        for r in lista:
+            so = _txt(r.get("so_nro"))
+            job = _txt(r.get("asc_job"))
+            if not so:
+                continue
+            db.execute("""INSERT INTO gspn_entradas (so_nro, asc_job, chave, criado, status, lida_em) VALUES (?,?,?,?,?,?)
+                          ON CONFLICT(so_nro) DO UPDATE SET asc_job=excluded.asc_job, chave=excluded.chave,
+                          criado=COALESCE(excluded.criado, criado), status=excluded.status, lida_em=excluded.lida_em""",
+                       (so, job, _chave_job(job) or None, _txt(r.get("criado")), _txt(r.get("status")), quando))
+            n += 1
+        confirmadas = _ssam_cruzar(db, quando, g.usuario_id)
+        db.commit()
+        return {"os_indexadas": n, "confirmadas_no_gspn": confirmadas}, 201
+
     def _verificar_entradas(corpo):
         """Recebe a conferência feita DIRETO no GSPN, OS por OS (só leitura).
         - encontrada: a OS tem entrada (nº da SO obrigatório) -> vira 'No GSPN'.
@@ -644,6 +702,12 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     @requer_auth("admin")
     def sync_verificar_entradas():
         r, cod = _verificar_entradas(request.get_json(silent=True) or {})
+        return jsonify(r), cod
+
+    @app.route("/api/sync/entradas", methods=["POST"])
+    @requer_auth("admin")
+    def sync_entradas():
+        r, cod = _entradas_ingest(request.get_json(silent=True) or {})
         return jsonify(r), cod
 
     @app.route("/api/sync/a-verificar", methods=["GET"])
@@ -757,6 +821,9 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             r = sync_ingest.__wrapped__()
         elif tipo == "estoque":
             r = app.view_functions["importar_pecas_gspn"].__wrapped__()
+        elif tipo == "entradas":
+            r = _entradas_ingest(corpo)
+            return json.dumps(r[0], ensure_ascii=False), r[1], {"Content-Type": "text/plain; charset=utf-8"}
         elif tipo == "verificar":
             r = _verificar_entradas(corpo)
             return json.dumps(r[0], ensure_ascii=False), r[1], {"Content-Type": "text/plain; charset=utf-8"}
@@ -922,6 +989,35 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                      "ultima_leitura": ex["iniciada_em"] if ex else None, "mais_antiga_lida": mais_antiga,
                      "dias_mais_antiga": (hoje_d - _d(mais_antiga)).days if _d(mais_antiga) else None}
         return jsonify({"itens": itens, "chegando": chegando, "hoje": hoje_d.isoformat(), "cobertura": cobertura})
+
+    @app.route("/api/gspn/pecas-antigas", methods=["GET"])
+    @requer_auth("admin", "estoque")
+    def gspn_pecas_antigas():
+        """Peças pedidas ao GSPN e ainda pendentes há 60 dias ou mais (contados desde a data do pedido)."""
+        db = get_db()
+        hoje_d = datetime.now(BRT).date()
+        itens, chegando = [], 0
+        for r in rows_to_list(db.execute("SELECT * FROM gspn_pecas WHERE ativa=1 AND data_pedido IS NOT NULL").fetchall()):
+            dp = _d(r["data_pedido"])
+            if not dp:
+                continue
+            dias = (hoje_d - dp).days
+            if dias < 50:
+                continue
+            if dias < 60:
+                chegando += 1
+                continue
+            est = db.execute("SELECT SUM(quantidade) q, MAX(status) s FROM pecas WHERE codigo=?", (r["codigo"],)).fetchone()
+            r["dias"] = dias
+            r["estoque"] = ({"quantidade": est["q"], "status": est["s"]} if est and est["q"] is not None else None)
+            itens.append(r)
+        itens.sort(key=lambda x: -x["dias"])
+        meta = db.execute("SELECT valor, atualizado_em FROM gspn_meta WHERE chave='pecas_janela_de'").fetchone()
+        ult = db.execute("SELECT MAX(lida_em) m FROM gspn_pecas").fetchone()["m"]
+        jan = _d(meta["valor"]) if meta else None
+        cobertura = {"completa": bool(jan and (hoje_d - jan).days >= 60), "janela_de": meta["valor"] if meta else None,
+                     "ultima_leitura": ult}
+        return jsonify({"itens": itens, "chegando": chegando, "cobertura": cobertura})
 
     @app.route("/api/gspn/reclassificar", methods=["POST"])
     @requer_auth("admin")

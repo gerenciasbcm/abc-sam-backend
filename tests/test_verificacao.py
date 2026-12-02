@@ -60,6 +60,32 @@ class Verificacao(unittest.TestCase):
         nums = {o["numero"] for o in self.c.get("/api/sync/a-verificar", headers=self.h).get_json()["os"]}
         self.assertEqual(nums, {"200002", "200003"})
 
+    def test_indice_de_entradas_confirma_sem_criar_fila(self):
+        r = self.c.post("/api/sync/entradas", headers=self.h, json={"os": [
+            {"so_nro": "4177167876", "asc_job": "200001", "criado": "2026-12-01", "status": "Técnico designado"},
+            {"so_nro": "4177169422", "asc_job": "0200002", "criado": "2026-12-01", "status": "Reparo Completo"}]})
+        self.assertEqual(r.get_json()["confirmadas_no_gspn"], 2)
+        self.assertEqual(set(self.balcao()), {"200003"})
+        with self.app.app.app_context():
+            self.assertEqual(self.app.get_db().execute("SELECT COUNT(*) FROM gspn_os").fetchone()[0], 0)
+
+    def test_indice_vazio_e_recusado(self):
+        self.assertEqual(self.c.post("/api/sync/entradas", headers=self.h, json={"os": []}).status_code, 400)
+
+    def test_pecas_antigas_60_dias(self):
+        antigo = (date.today() - timedelta(days=64)).strftime("%m.%d.%Y")
+        novo = (date.today() - timedelta(days=10)).strftime("%m.%d.%Y")
+        r = self.c.post("/api/sync/ingest", headers=self.h, json={"pecas": [
+            {"pedido": "P1", "item": "10", "codigo": "BN98-07936A", "descricao": "ASSY K/D", "quantidade": 50, "pendente": 50,
+             "status": "Pending", "data_pedido": antigo, "previsao": "12.03.2026"},
+            {"pedido": "P2", "item": "10", "codigo": "X1", "descricao": "novo", "quantidade": 1, "status": "Pending", "data_pedido": novo}],
+            "pecas_janela_de": (date.today() - timedelta(days=200)).isoformat()})
+        self.assertEqual(r.status_code, 201)
+        j = self.c.get("/api/gspn/pecas-antigas", headers=self.h).get_json()
+        self.assertEqual([i["codigo"] for i in j["itens"]], ["BN98-07936A"])
+        self.assertEqual(j["itens"][0]["dias"], 64)
+        self.assertTrue(j["cobertura"]["completa"])
+
     def test_descarte_avisa_cobertura_incompleta(self):
         with self.app.app.app_context():
             db = self.app.get_db()

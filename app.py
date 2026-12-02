@@ -260,6 +260,12 @@ def init_db():
     for _n, _t in (("gspn_checagem", "TEXT"), ("gspn_checada_em", "TEXT"), ("gspn_checagem_obs", "TEXT")):
         if _cs and _n not in _cs:
             db.execute(f"ALTER TABLE ssam_os ADD COLUMN {_n} {_t}")
+    _cp = {r[1] for r in db.execute("PRAGMA table_info(gspn_pecas)").fetchall()}
+    for _n, _t in (("data_pedido", "TEXT"), ("pendente", "REAL"), ("status_pecas", "TEXT"), ("ativa", "INTEGER NOT NULL DEFAULT 1"),
+                   ("dias_gspn", "INTEGER"), ("lida_em", "TEXT")):
+        if _cp and _n not in _cp:
+            db.execute(f"ALTER TABLE gspn_pecas ADD COLUMN {_n} {_t}")
+    db.execute("CREATE TABLE IF NOT EXISTS gspn_meta (chave TEXT PRIMARY KEY, valor TEXT, atualizado_em TEXT)")
     _ce = {r[1] for r in db.execute("PRAGMA table_info(gspn_execucoes)").fetchall()}
     if _ce and "janela_de" not in _ce:
         db.execute("ALTER TABLE gspn_execucoes ADD COLUMN janela_de TEXT")

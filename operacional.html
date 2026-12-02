@@ -965,7 +965,10 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
           <button class="btn" onclick="carregarDescarte()">Atualizar</button>
         </div>
         <div class="stats-row" id="desc-stats"></div>
-        <div class="table-wrap"><div id="desc-wrap"></div></div>
+        <div class="table-wrap"><div id="desc-wrap"></div>
+        <div class="page-title" style="font-size:18px;margin-top:28px">Peças pendentes há 60 dias ou mais</div>
+        <div class="page-sub">Pedidos de peças ao GSPN que continuam pendentes, contados desde a data do pedido</div>
+        <div id="desc-pecas" class="mt-16"></div></div>
         <div class="text-sm text-muted mt-16">Entram aqui as OS de qualquer setor (Balcão, In-Home, DTV, MX…) abertas há 60 dias ou mais no GSPN. Única exceção: OS de troca. Nada é alterado no GSPN.</div>
       </div>
 
@@ -1822,7 +1825,24 @@ async function carregarDescarte() {
           <td data-label="Aberta em">${esc(fmtData(x.criado))}</td><td data-label="Dias"><span class="ind-tag ruim">${x.dias} d</span></td>
           <td data-label="Tipo">${esc(x.tipo_servico || '')}</td><td data-label="Motivo" class="text-sm text-muted">${esc(x.motivo || x.status || '')}</td></tr>`).join('') + '</tbody></table>'
       : (cob.completa ? '<div class="text-muted" style="padding:24px">Nenhuma OS com 60 dias ou mais no sistema.</div>' : '<div class="text-muted" style="padding:24px">Nenhuma OS com 60 dias ou mais foi lida até agora.</div>'));
+    carregarPecasAntigas();
   } catch (e) { toast(e.message || 'Não foi possível carregar o descarte', 'erro'); }
+}
+async function carregarPecasAntigas() {
+  const box = document.getElementById('desc-pecas'); if (!box) return;
+  try {
+    const r = await api('GET', '/api/gspn/pecas-antigas'), it = r.itens || [], cob = r.cobertura || {};
+    const aviso = cob.completa ? '' : `<div style="padding:12px 14px;margin-bottom:12px;border-radius:10px;background:#fef3c7;color:#92400e">Esta lista pode estar incompleta: ${cob.ultima_leitura ? 'a última leitura dos pedidos pendentes do GSPN não cobriu todo o período.' : 'os pedidos pendentes do GSPN ainda não foram lidos pela rotina.'}</div>`;
+    box.innerHTML = aviso + (it.length
+      ? `<div style="overflow-x:auto;max-width:100%"><table><thead><tr><th>Código</th><th>Descrição</th><th>Pedido</th><th>OS relacionada</th><th>Data do pedido</th><th>Dias</th><th>Status</th><th>No estoque</th></tr></thead><tbody>` +
+        it.map(x => `<tr><td data-label="Código"><b>${esc(x.codigo || '—')}</b></td><td data-label="Descrição">${esc(x.descricao || '')}</td>
+          <td data-label="Pedido">${esc(x.pedido)}<div class="text-sm text-muted">item ${esc(x.item)} · pendente ${x.pendente != null ? esc(x.pendente) : '—'} de ${x.quantidade != null ? esc(x.quantidade) : '—'}</div></td>
+          <td data-label="OS" class="text-sm text-muted">Não informada no GSPN</td>
+          <td data-label="Data">${esc(fmtData(x.data_pedido))}</td><td data-label="Dias"><span class="ind-tag ruim">${x.dias} d</span></td>
+          <td data-label="Status">${esc(x.status || '')}${x.status_pecas ? '<div class="text-sm text-muted">' + esc(x.status_pecas) + '</div>' : ''}${x.previsao ? '<div class="text-sm text-muted">previsão ' + esc(x.previsao) + '</div>' : ''}</td>
+          <td data-label="Estoque">${x.estoque ? esc(x.estoque.quantidade) + ' un. no estoque' : 'Não está no estoque'}</td></tr>`).join('') + '</tbody></table></div>'
+      : '<div class="text-muted" style="padding:16px">' + (cob.completa ? 'Nenhum pedido de peça pendente há 60 dias ou mais.' : 'Nenhuma peça com 60 dias ou mais foi lida até agora.') + '</div>');
+  } catch (e) { box.innerHTML = '<div class="text-muted">Não foi possível carregar as peças: ' + esc(e.message) + '</div>'; }
 }
 
 // ── Mesa de orçamentos (In-Home) ─────────────────────────────────────────────
