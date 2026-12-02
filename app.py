@@ -1257,6 +1257,18 @@ def ia_observacoes():
     brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
     return jsonify(observador.observar(db, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL))
 
+@app.route("/api/ia/retornos", methods=["GET", "PATCH"])
+@requer_auth("admin")
+def ia_retornos():
+    """Elogios e sugestões dos usuários para a Morgana (só gerente lê)."""
+    db = get_db(); assistente.garantir_tabelas(db)
+    if request.method == "PATCH":
+        db.execute("UPDATE ia_retornos SET status='visto' WHERE status='novo'"); db.commit()
+        return jsonify({"ok": True})
+    rows = db.execute("""SELECT r.id, r.tipo, r.texto, r.status, r.em, COALESCE(u.nome,'—') nome FROM ia_retornos r
+        LEFT JOIN usuarios u ON u.id=r.usuario_id ORDER BY (r.status='novo') DESC, r.id DESC LIMIT 30""").fetchall()
+    return jsonify([dict(r) for r in rows])
+
 @app.route("/api/pergunta/<int:pid>/avaliar", methods=["POST"])
 @requer_auth()
 def pergunta_avaliar(pid):

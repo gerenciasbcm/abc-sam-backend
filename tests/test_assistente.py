@@ -104,3 +104,30 @@ class TestMorganaV2(unittest.TestCase):
         db = banco(); db.execute("INSERT INTO gspn_os (so_nro,cliente,modelo,status,app_data,ativa,area_auto) VALUES ('8','Z','SM-B','Pendente','2026-11-01',1,'mx')"); db.commit()
         x = assistente.responder(db, "OS vencdas no MX", "admin", 1, "2026-12-02", "2026-12-02", "No GSPN")
         self.assertIn("MX: 1 OS vencidas", x["resposta"])
+
+
+class TestRetornoEWeb(unittest.TestCase):
+    def test_elogio_e_guardado(self):
+        db = banco(); x = assistente.responder(db, "Parabéns, muito bom!", "balcao", 2, "2026-12-02", "2026-12-02", "No GSPN")
+        self.assertEqual(x["tipo"], "retorno"); self.assertIn("obrigada", x["resposta"].lower())
+        self.assertEqual(db.execute("SELECT tipo FROM ia_retornos").fetchone()["tipo"], "elogio")
+    def test_sugestao_e_guardada_para_o_gerente(self):
+        db = banco(); x = assistente.responder(db, "Sugestão: mostrar o telefone do cliente na fila", "mx", 3, "2026-12-02", "2026-12-02", "No GSPN")
+        self.assertIn("gerente", x["resposta"]); self.assertEqual(db.execute("SELECT tipo, perfil FROM ia_retornos").fetchone()["tipo"], "sugestao")
+    def test_pergunta_nao_vira_elogio(self):
+        db = banco(); x = assistente.responder(db, "quantas OS vencem hoje, obrigado?", "admin", 1, "2026-12-02", "2026-12-02", "No GSPN")
+        self.assertNotEqual(x.get("tipo"), "retorno")
+    def test_web_mostra_fonte_com_resultados(self):
+        db = banco()
+        falso = lambda q: {"ok": True, "resultados": [{"titulo": "T", "trecho": "x", "url": "https://exemplo.com"}], "fonte": "Google", "link": "https://www.google.com/search?q=" + q, "consulta": q}
+        x = assistente.responder(db, "pesquise no Google erro E-12 lavadora", "admin", 1, "2026-12-02", "2026-12-02", "No GSPN", buscar_web=falso)
+        self.assertEqual(x["tipo"], "web"); self.assertEqual(x["fonte"]["nome"], "Google"); self.assertEqual(x["fontes"][0]["url"], "https://exemplo.com")
+        self.assertIn("E-12", x["fonte"]["consulta"].upper())
+    def test_web_sem_chave_entrega_link_e_nao_inventa(self):
+        import os
+        os.environ.pop("GOOGLE_CSE_KEY", None)
+        x = assistente.responder(banco(), "pesquise na internet erro E-12", "admin", 1, "2026-12-02", "2026-12-02", "No GSPN")
+        self.assertEqual(x["fontes"], []); self.assertIn("google.com/search", x["fonte"]["link"])
+    def test_web_nao_envia_dado_de_cliente(self):
+        x = assistente.responder(banco(), "pesquise no google a OS 4176967395", "admin", 1, "2026-12-02", "2026-12-02", "No GSPN")
+        self.assertFalse(x["ok"]); self.assertNotIn("fonte", x)

@@ -58,10 +58,49 @@ def _negado(o_que):
     return {"ok": False, "resposta": f"Seu perfil não tem acesso a {o_que}."}
 
 
-def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const, setor_sql="o.area_auto"):
+ELOGIOS = ("parabens", "obrigad", "valeu", "muito bom", "muito boa", "otimo", "otima", "excelente", "gostei", "adorei",
+           "perfeito", "ajudou", "voce e demais", "show de bola", "mandou bem")
+SUGESTAO = ("sugestao", "sugiro", "sugerir", "seria bom", "seria interessante", "seria legal", "gostaria que", "queria que",
+            "falta uma", "falta um", "deveria ter", "podia ter", "poderia ter", "melhorar", "ideia:")
+
+
+def registrar_retorno(db, usuario_id, perfil, tipo, texto):
+    try:
+        db.executescript(TABELAS)
+        db.execute("INSERT INTO ia_retornos (usuario_id, perfil, tipo, texto) VALUES (?,?,?,?)", [usuario_id, perfil, tipo, texto[:500]])
+        return True
+    except Exception:
+        return False
+
+
+def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const, setor_sql="o.area_auto", buscar_web=None):
     t = _corrigir(_norm(texto))
     if len(t) < 3:
         return {"ok": False, "resposta": "Escreva uma pergunta, por exemplo: " + SUGESTOES[0]}
+
+    # Sugestões e elogios: ela agradece e guarda para o gerente ler
+    if _tem(t, *SUGESTAO) and "?" not in texto:
+        registrar_retorno(db, usuario_id, perfil, "sugestao", texto)
+        return {"ok": True, "tipo": "retorno", "resposta": "Obrigada pela sugestão! Já guardei para o gerente avaliar. Se virar regra ou melhoria, passo a usar."}
+    if _tem(t, *ELOGIOS) and "?" not in texto and len(t) < 90:
+        registrar_retorno(db, usuario_id, perfil, "elogio", texto)
+        return {"ok": True, "tipo": "retorno", "resposta": "Que bom saber disso, obrigada! Continuo por aqui. Se tiver uma ideia para eu ajudar melhor, é só escrever \"sugestão: ...\"."}
+
+    # Pesquisa na internet (Google), só quando pedirem, sempre com a fonte
+    import web
+    if web.pede_web(t):
+        q = web.limpar_consulta(t)
+        if q is None:
+            return {"ok": False, "resposta": "Não pesquiso na internet com número de OS, e-mail, CPF ou dados de cliente. Reescreva só com o assunto."}
+        if len(q) < 3:
+            return {"ok": False, "resposta": "O que você quer que eu pesquise? Ex.: pesquise no Google código de erro E-12 máquina de lavar."}
+        r = (buscar_web or web.pesquisar)(q)
+        fonte = {"nome": "Google", "link": r["link"], "consulta": q}
+        if r["ok"]:
+            return {"ok": True, "tipo": "web", "resposta": f"Pesquisei no Google por \"{q}\". Isto veio de fora do sistema; confira a fonte antes de usar.",
+                    "fontes": r["resultados"], "fonte": fonte}
+        motivo = "A pesquisa direta ainda não está ligada neste servidor." if r.get("motivo") == "sem_chave" else "Não consegui consultar o Google agora."
+        return {"ok": True, "tipo": "web", "resposta": f"{motivo} Abra a busca pronta no Google:", "fontes": [], "fonte": fonte}
 
     # Dados financeiros: só pelo menu Fechamento, nunca por aqui
     if _tem(t, "fechamento", "financeir", "lucro", "faturamento", "credito a receber", "quanto ganhamos"):
@@ -159,7 +198,7 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
             rows = db.execute(f"SELECT so_nro, cliente, modelo, status, app_data {base} AND app_data IS NOT NULL AND app_data < ? ORDER BY app_data LIMIT 8", [hoje_brt]).fetchall()
             return {"ok": True, "resposta": f"{n} OS estão com a data de atendimento vencida. Mostrando as 8 mais antigas.", "itens": _itens(rows)}
 
-    return {"ok": False, "resposta": "Ainda não entendi essa pergunta. Tente algo como: " + "; ".join(SUGESTOES[:3]) + "."}
+    return {"ok": False, "resposta": "Ainda não entendi essa pergunta. Tente algo como: " + "; ".join(SUGESTOES[:3]) + ". Se for assunto de fora do sistema, escreva \"pesquise no Google ...\"."}
 
 
 # ───────────────────────── Memória validada e métricas ─────────────────────────
@@ -172,6 +211,9 @@ CREATE TABLE IF NOT EXISTS ia_regras (
     status TEXT NOT NULL DEFAULT 'pendente',   -- pendente | aprovada | rejeitada | desativada | substituida
     versao INTEGER NOT NULL DEFAULT 1, proposta_por INTEGER, proposta_em TEXT DEFAULT (datetime('now')),
     decidido_por INTEGER, decidido_em TEXT, usos INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS ia_retornos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, usuario_id INTEGER, perfil TEXT, tipo TEXT NOT NULL,  -- elogio | sugestao
+    texto TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'novo', em TEXT DEFAULT (datetime('now')));
 CREATE INDEX IF NOT EXISTS ix_ia_regras_norm ON ia_regras (pergunta_norm, status);
 """
 

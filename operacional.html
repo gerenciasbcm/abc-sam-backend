@@ -2226,11 +2226,14 @@ async function perguntar(ev, idx) {
     const itens = (r.itens || []).map(i => `<li>OS ${esc(i.os)} · ${esc(i.cliente)} · ${esc(i.modelo)} · ${esc(i.status)} · ${esc(i.data)}</li>`).join('');
     const linhas = (r.linhas || []).map(l => `<li>${esc(l)}</li>`).join('');
     window.__askUlt = { id: r.id, texto };
-    out.innerHTML = `<div class="ask-txt ${r.ok ? '' : 'no'}">${esc(r.resposta)}${r.regra ? ' <span class="text-sm">(resposta aprovada pela gerência)</span>' : ''}</div>` + ((itens || linhas) ? `<ul>${itens}${linhas}</ul>` : '') +
-      `<div class="ask-fb" id="ask-fb"><span>Esta resposta ajudou?</span>
+    const seguro = u => /^https:\/\//.test(u || '') ? u : '#';
+    const web = r.tipo === 'web' ? ((r.fontes || []).map(f => `<li><a href="${esc(seguro(f.url))}" target="_blank" rel="noopener noreferrer">${esc(f.titulo)}</a><br><span class="text-sm">${esc(f.trecho)}</span></li>`).join('') ? `<ul>${(r.fontes || []).map(f => `<li><a href="${esc(seguro(f.url))}" target="_blank" rel="noopener noreferrer">${esc(f.titulo)}</a><br><span class="text-sm">${esc(f.trecho)}</span></li>`).join('')}</ul>` : '') +
+      `<div class="text-sm" style="margin-top:8px">Fonte: <a href="${esc(seguro(r.fonte.link))}" target="_blank" rel="noopener noreferrer">${esc(r.fonte.nome)} — pesquisa por “${esc(r.fonte.consulta)}”</a>. Informação de fora do sistema.</div>` : '';
+    const fb = r.tipo === 'retorno' ? '' : `<div class="ask-fb" id="ask-fb"><span>Esta resposta ajudou?</span>
          <button type="button" onclick="avaliarResposta(true)">Ajudou</button>
          <button type="button" onclick="avaliarResposta(false)">Não ajudou</button>
          <button type="button" onclick="abrirSugestao()">Sugerir a resposta certa</button></div><div id="ask-sug"></div>`;
+    out.innerHTML = `<div class="ask-txt ${r.ok ? '' : 'no'}">${esc(r.resposta)}${r.regra ? ' <span class="text-sm">(resposta aprovada pela gerência)</span>' : ''}</div>` + ((itens || linhas) ? `<ul>${itens}${linhas}</ul>` : '') + web + fb;
   } catch (e) {
     out.innerHTML = `<div class="ask-txt no">Não consegui responder agora. Tente de novo em instantes.</div>`;
   }
@@ -2267,16 +2270,19 @@ async function carregarObservacoes() {
   } catch (e) { box.innerHTML = ''; }
 }
 function abrirObservacao(n) { const o = (window.__obs || [])[n]; if (o && o.pagina) navegarPara(o.pagina, o.sub || ''); }
+async function marcarRetornosVistos() { try { await api('PATCH', '/api/ia/retornos'); carregarIaAdmin(); } catch (e) {} }
 async function carregarIaAdmin() {
   const box = document.getElementById('ia-admin'); if (!box) return;
   try {
-    const [m, rs] = await Promise.all([api('GET', '/api/ia/metricas'), api('GET', '/api/ia/regras')]);
+    const [m, rs, ret] = await Promise.all([api('GET', '/api/ia/metricas'), api('GET', '/api/ia/regras'), api('GET', '/api/ia/retornos')]);
     const pend = rs.filter(r => r.status === 'pendente'), apr = rs.filter(r => r.status === 'aprovada');
     box.innerHTML = `<div class="panel"><div class="panel-head"><div><div class="panel-title">Memória da Morgana</div>
       <div class="panel-sub">${m.perguntas} pergunta(s) feitas · ${m.pct_entendidas == null ? '—' : m.pct_entendidas + '%'} entendidas · ${m.pct_uteis == null ? 'sem avaliações ainda' : m.pct_uteis + '% úteis (' + m.avaliadas + ' avaliações)'} · ${m.regras_aprovadas} regra(s) aprovada(s)</div></div></div>
       <div class="panel-body">
       ${pend.length ? pend.map(r => `<div class="ia-regra"><div><b>${esc(r.pergunta)}</b><br><span class="text-sm">${esc(r.resposta)}</span><br><span class="text-sm" style="color:var(--text3)">sugerida por ${esc(r.proposta_por_nome || '—')}</span></div>
         <div class="ia-btns"><button class="btn btn-primary" onclick="decidirRegra(${r.id},'aprovar')">Aprovar</button><button class="btn" onclick="decidirRegra(${r.id},'rejeitar')">Rejeitar</button></div></div>`).join('') : '<div class="text-sm">Nenhuma sugestão esperando aprovação.</div>'}
+      ${ret.length ? `<div class="text-sm" style="margin-top:12px"><b>Elogios e sugestões dos usuários${ret.some(x => x.status === 'novo') ? ' (' + ret.filter(x => x.status === 'novo').length + ' nova(s))' : ''}:</b> <a href="#" onclick="marcarRetornosVistos();return false">marcar como vistas</a>
+        ${ret.slice(0, 8).map(x => `<div style="margin-top:4px">${x.tipo === 'elogio' ? 'Elogio' : 'Sugestão'} de ${esc(x.nome)}: ${esc(x.texto)}${x.status === 'novo' ? ' <b>(nova)</b>' : ''}</div>`).join('')}</div>` : ''}
       ${m.mais_nao_entendidas.length ? `<div class="text-sm" style="margin-top:12px"><b>Perguntas que ainda não entendo:</b> ${m.mais_nao_entendidas.map(x => esc(x.texto) + (x.vezes > 1 ? ' (' + x.vezes + 'x)' : '')).join(' · ')}</div>` : ''}
       ${apr.length ? `<div class="text-sm" style="margin-top:12px"><b>Regras em vigor:</b> ${apr.map(r => `${esc(r.pergunta)} <a href="#" onclick="decidirRegra(${r.id},'desativar');return false">(desativar)</a>`).join(' · ')}</div>` : ''}
       </div></div>`;
