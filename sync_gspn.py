@@ -1073,7 +1073,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     @app.route("/api/gspn/pecas-antigas", methods=["GET"])
     @requer_auth("admin", "estoque")
     def gspn_pecas_antigas():
-        """Peças pedidas ao GSPN e ainda pendentes há 60 dias ou mais (contados desde a data do pedido)."""
+        """Peças pedidas ao GSPN e ainda pendentes há 10 dias ou mais (contados desde a data do pedido); o painel filtra por atenção."""
         db = get_db()
         hoje_d = datetime.now(BRT).date()
         itens, chegando = [], 0
@@ -1082,15 +1082,18 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             if not dp:
                 continue
             dias = (hoje_d - dp).days
-            if dias < 50:
+            if dias < 10:
                 continue
             if dias < 60:
                 chegando += 1
-                continue
             est = db.execute("SELECT SUM(quantidade) q, MAX(status) s FROM pecas WHERE codigo=?", (r["codigo"],)).fetchone()
             r["dias"] = dias
             m_os = re.match(r"^(41\d{8})", r["pedido"] or "")
             r["os_relacionada"] = m_os.group(1) if m_os else None   # pedidos de OS levam o nº da SO no nome (ex.: 4177139868A)
+            suf = ((r["pedido"] or "")[10:] if m_os else "").strip().upper()
+            # aparece na lista de atenção: pedido sem OS no nome, ou com marcador no final (ex.: 41…MA, 41…MIGU)
+            r["atencao"] = ("Pedido sem OS informada" if not m_os else
+                            (f"Pedido de OS com final {suf}" if len(suf) >= 2 and suf.isalpha() else None))
             r["estoque"] = ({"quantidade": est["q"], "status": est["s"]} if est and est["q"] is not None else None)
             itens.append(r)
         itens.sort(key=lambda x: -x["dias"])

@@ -1042,13 +1042,14 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div class="page-header">
           <div>
             <div class="page-title">Peças pendentes (GSPN)</div>
-            <div class="page-sub">Pedidos de peças ao GSPN que continuam pendentes, contados desde a data do pedido</div>
+            <div class="page-sub">Pedidos de peças ao GSPN que continuam pendentes há 10 dias ou mais</div>
           </div>
           <button class="btn" onclick="carregarPecasAntigas()">Atualizar</button>
         </div>
         <div class="stats-row" id="pp-stats"></div>
+        <div class="orc-chips" id="pp-chips" style="margin-bottom:12px"></div>
         <div class="table-wrap"><div id="desc-pecas"></div></div>
-        <div class="text-sm text-muted mt-16">Mostra os pedidos pendentes há 60 dias ou mais. Nada é alterado no GSPN.</div>
+        <div class="text-sm text-muted mt-16">Mostra pedidos pendentes há 10 dias ou mais. Em “Para conferir” ficam os pedidos sem OS no nome ou com final como MA ou MIGU. Nada é alterado no GSPN.</div>
       </div>
 
       <!-- ── Tarefas ── -->
@@ -1917,26 +1918,37 @@ async function carregarDescarte() {
       : (cob.completa ? '<div class="text-muted" style="padding:24px">Nenhuma OS com 60 dias ou mais no sistema.</div>' : '<div class="text-muted" style="padding:24px">Nenhuma OS com 60 dias ou mais foi lida até agora.</div>'));
   } catch (e) { toast(e.message || 'Não foi possível carregar o descarte', 'erro'); }
 }
+let _pp = { itens: [], cob: {}, filtro: 'atencao' };
+function ppFiltro(f) { _pp.filtro = f; renderPecasAntigas(); }
 async function carregarPecasAntigas() {
   const box = document.getElementById('desc-pecas'); if (!box) return;
   try {
-    const r = await api('GET', '/api/gspn/pecas-antigas'), it = r.itens || [], cob = r.cobertura || {};
-    const aviso = cob.completa ? '' : `<div style="padding:12px 14px;margin-bottom:12px;border-radius:10px;background:#fef3c7;color:#92400e">Esta lista pode estar incompleta: ${cob.ultima_leitura ? 'a última leitura dos pedidos pendentes do GSPN não cobriu todo o período.' : 'os pedidos pendentes do GSPN ainda não foram lidos pela rotina.'}</div>`;
-    const pst = document.getElementById('pp-stats');
-    if (pst) { const maxd = it.reduce((m, x) => Math.max(m, x.dias || 0), 0), semOs = it.filter(x => !x.os_relacionada).length;
-      pst.innerHTML = `<div class="stat-card tone-red"><div class="stat-top"><span class="stat-label">Pendentes há 60+ dias</span></div><div class="stat-value">${it.length}</div><div class="stat-hint">linhas de pedido</div></div>` +
-        `<div class="stat-card tone-amber"><div class="stat-top"><span class="stat-label">Sem OS informada</span></div><div class="stat-value">${semOs}</div><div class="stat-hint">no pedido do GSPN</div></div>` +
-        `<div class="stat-card tone-blue"><div class="stat-top"><span class="stat-label">Mais antiga</span></div><div class="stat-value">${maxd ? maxd + ' d' : '—'}</div><div class="stat-hint">dias desde o pedido</div></div>`; }
-    box.innerHTML = aviso + (it.length
-      ? `<div style="overflow-x:auto;max-width:100%"><table><thead><tr><th>Código</th><th>Descrição</th><th>Pedido</th><th>OS relacionada</th><th>Data do pedido</th><th>Dias</th><th>Status</th><th>No estoque</th></tr></thead><tbody>` +
-        it.map(x => `<tr><td data-label="Código"><b>${esc(x.codigo || '—')}</b></td><td data-label="Descrição">${esc(x.descricao || '')}</td>
-          <td data-label="Pedido">${esc(x.pedido)}<div class="text-sm text-muted">item ${esc(x.item)} · pendente ${x.pendente != null ? esc(x.pendente) : '—'} de ${x.quantidade != null ? esc(x.quantidade) : '—'}</div></td>
-          <td data-label="OS">${x.os_relacionada ? '<b>' + esc(x.os_relacionada) + '</b>' : '<span class="text-sm text-muted">Não informada no GSPN</span>'}</td>
-          <td data-label="Data">${esc(fmtData(x.data_pedido))}</td><td data-label="Dias"><span class="ind-tag ruim">${x.dias} d</span></td>
-          <td data-label="Status">${esc(x.status || '')}${x.status_pecas ? '<div class="text-sm text-muted">' + esc(x.status_pecas) + '</div>' : ''}${x.previsao ? '<div class="text-sm text-muted">previsão ' + esc(x.previsao) + '</div>' : ''}</td>
-          <td data-label="Estoque">${x.estoque ? esc(x.estoque.quantidade) + ' un. no estoque' : 'Não está no estoque'}</td></tr>`).join('') + '</tbody></table></div>'
-      : '<div class="text-muted" style="padding:16px">' + (cob.completa ? 'Nenhum pedido de peça pendente há 60 dias ou mais.' : 'Nenhuma peça com 60 dias ou mais foi lida até agora.') + '</div>');
+    const r = await api('GET', '/api/gspn/pecas-antigas');
+    _pp.itens = r.itens || []; _pp.cob = r.cobertura || {};
+    renderPecasAntigas();
   } catch (e) { box.innerHTML = '<div class="text-muted">Não foi possível carregar as peças: ' + esc(e.message) + '</div>'; }
+}
+function renderPecasAntigas() {
+  const box = document.getElementById('desc-pecas'); if (!box) return;
+  const todos = _pp.itens, cob = _pp.cob;
+  const aten = todos.filter(x => x.atencao), velhas = todos.filter(x => x.dias >= 60);
+  const lista = _pp.filtro === 'atencao' ? aten : _pp.filtro === '60' ? velhas : todos;
+  const maxd = todos.reduce((m, x) => Math.max(m, x.dias || 0), 0);
+  const kpi = (rot, val, tom, dica) => `<div class="stat-card tone-${tom}"><div class="stat-top"><span class="stat-label">${rot}</span></div><div class="stat-value">${val}</div><div class="stat-hint">${dica}</div></div>`;
+  document.getElementById('pp-stats').innerHTML = kpi('Para conferir', aten.length, aten.length ? 'amber' : 'green', 'sem OS ou com final MA/MIGU') +
+    kpi('Há 60+ dias', velhas.length, velhas.length ? 'red' : 'green', 'pendentes desde o pedido') + kpi('Mais antiga', maxd ? maxd + ' d' : '—', 'blue', 'dias desde o pedido');
+  document.getElementById('pp-chips').innerHTML = [['atencao','Para conferir'],['60','Há 60+ dias'],['todas','Todas (10+ dias)']]
+    .map(([k, t]) => `<button class="orc-chip ${_pp.filtro === k ? 'on' : ''}" onclick="ppFiltro('${k}')">${t}</button>`).join('');
+  const aviso = cob.completa ? '' : `<div style="padding:12px 14px;margin-bottom:12px;border-radius:10px;background:#fef3c7;color:#92400e">Esta lista pode estar incompleta: ${cob.ultima_leitura ? 'a última leitura dos pedidos pendentes do GSPN não cobriu todo o período.' : 'os pedidos pendentes do GSPN ainda não foram lidos pela rotina.'}</div>`;
+  box.innerHTML = aviso + (lista.length
+    ? `<div style="overflow-x:auto;max-width:100%"><table><thead><tr><th>Código</th><th>Descrição</th><th>Pedido</th><th>Por que aparece</th><th>Data do pedido</th><th>Dias</th><th>Status</th><th>No estoque</th></tr></thead><tbody>` +
+      lista.map(x => `<tr><td data-label="Código"><b>${esc(x.codigo || '—')}</b></td><td data-label="Descrição">${esc(x.descricao || '')}</td>
+        <td data-label="Pedido">${esc(x.pedido)}<div class="text-sm text-muted">item ${esc(x.item)} · pendente ${x.pendente != null ? esc(x.pendente) : '—'} de ${x.quantidade != null ? esc(x.quantidade) : '—'}</div></td>
+        <td data-label="Motivo" class="text-sm">${x.atencao ? esc(x.atencao) : '<span class="text-muted">Pedido de OS ' + esc(x.os_relacionada) + '</span>'}</td>
+        <td data-label="Data">${esc(fmtData(x.data_pedido))}</td><td data-label="Dias"><span class="ind-tag ${x.dias >= 60 ? 'ruim' : ''}">${x.dias} d</span></td>
+        <td data-label="Status">${esc(x.status || '')}${x.status_pecas ? '<div class="text-sm text-muted">' + esc(x.status_pecas) + '</div>' : ''}${x.previsao ? '<div class="text-sm text-muted">previsão ' + esc(x.previsao) + '</div>' : ''}</td>
+        <td data-label="Estoque">${x.estoque ? esc(x.estoque.quantidade) + ' un. no estoque' : 'Não está no estoque'}</td></tr>`).join('') + '</tbody></table></div>'
+    : '<div class="text-muted" style="padding:16px">' + (cob.completa ? 'Nada para conferir nesta visão.' : 'Nenhuma peça lida até agora.') + '</div>');
 }
 
 // ── Mesa de orçamentos (In-Home) ─────────────────────────────────────────────

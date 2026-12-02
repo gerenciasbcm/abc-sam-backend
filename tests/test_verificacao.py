@@ -78,11 +78,17 @@ class Verificacao(unittest.TestCase):
         r = self.c.post("/api/sync/ingest", headers=self.h, json={"pecas": [
             {"pedido": "4177139868A", "item": "10", "codigo": "BN98-07936A", "descricao": "ASSY K/D", "quantidade": 50, "pendente": 50,
              "status": "Pending", "data_pedido": antigo, "previsao": "12.03.2026"},
-            {"pedido": "P2", "item": "10", "codigo": "X1", "descricao": "novo", "quantidade": 1, "status": "Pending", "data_pedido": novo}],
+            {"pedido": "P2", "item": "10", "codigo": "X1", "descricao": "novo", "quantidade": 1, "status": "Pending", "data_pedido": novo},
+            {"pedido": "4177139999MA", "item": "10", "codigo": "X2", "descricao": "ma", "quantidade": 1, "status": "Pending", "data_pedido": novo},
+            {"pedido": "P3", "item": "10", "codigo": "X3", "descricao": "recente", "quantidade": 1, "status": "Pending",
+             "data_pedido": (date.today() - timedelta(days=3)).strftime("%m.%d.%Y")}],
             "pecas_janela_de": (date.today() - timedelta(days=200)).isoformat()})
         self.assertEqual(r.status_code, 201)
         j = self.c.get("/api/gspn/pecas-antigas", headers=self.h).get_json()
-        self.assertEqual([i["codigo"] for i in j["itens"]], ["BN98-07936A"])
+        self.assertEqual(sorted(i["codigo"] for i in j["itens"]), ["BN98-07936A", "X1", "X2"])
+        por = {i["codigo"]: i for i in j["itens"]}
+        self.assertIsNone(por["BN98-07936A"]["atencao"])
+        self.assertTrue(por["X1"]["atencao"] and por["X2"]["atencao"])
         self.assertEqual(j["itens"][0]["dias"], 64)
         self.assertEqual(j["itens"][0]["os_relacionada"], "4177139868")
         self.assertTrue(j["cobertura"]["completa"])
