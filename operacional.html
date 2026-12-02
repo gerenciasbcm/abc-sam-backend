@@ -1837,7 +1837,7 @@ async function carregarPecasAntigas() {
       ? `<div style="overflow-x:auto;max-width:100%"><table><thead><tr><th>Código</th><th>Descrição</th><th>Pedido</th><th>OS relacionada</th><th>Data do pedido</th><th>Dias</th><th>Status</th><th>No estoque</th></tr></thead><tbody>` +
         it.map(x => `<tr><td data-label="Código"><b>${esc(x.codigo || '—')}</b></td><td data-label="Descrição">${esc(x.descricao || '')}</td>
           <td data-label="Pedido">${esc(x.pedido)}<div class="text-sm text-muted">item ${esc(x.item)} · pendente ${x.pendente != null ? esc(x.pendente) : '—'} de ${x.quantidade != null ? esc(x.quantidade) : '—'}</div></td>
-          <td data-label="OS" class="text-sm text-muted">Não informada no GSPN</td>
+          <td data-label="OS">${x.os_relacionada ? '<b>' + esc(x.os_relacionada) + '</b>' : '<span class="text-sm text-muted">Não informada no GSPN</span>'}</td>
           <td data-label="Data">${esc(fmtData(x.data_pedido))}</td><td data-label="Dias"><span class="ind-tag ruim">${x.dias} d</span></td>
           <td data-label="Status">${esc(x.status || '')}${x.status_pecas ? '<div class="text-sm text-muted">' + esc(x.status_pecas) + '</div>' : ''}${x.previsao ? '<div class="text-sm text-muted">previsão ' + esc(x.previsao) + '</div>' : ''}</td>
           <td data-label="Estoque">${x.estoque ? esc(x.estoque.quantidade) + ' un. no estoque' : 'Não está no estoque'}</td></tr>`).join('') + '</tbody></table></div>'

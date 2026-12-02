@@ -76,7 +76,7 @@ class Verificacao(unittest.TestCase):
         antigo = (date.today() - timedelta(days=64)).strftime("%m.%d.%Y")
         novo = (date.today() - timedelta(days=10)).strftime("%m.%d.%Y")
         r = self.c.post("/api/sync/ingest", headers=self.h, json={"pecas": [
-            {"pedido": "P1", "item": "10", "codigo": "BN98-07936A", "descricao": "ASSY K/D", "quantidade": 50, "pendente": 50,
+            {"pedido": "4177139868A", "item": "10", "codigo": "BN98-07936A", "descricao": "ASSY K/D", "quantidade": 50, "pendente": 50,
              "status": "Pending", "data_pedido": antigo, "previsao": "12.03.2026"},
             {"pedido": "P2", "item": "10", "codigo": "X1", "descricao": "novo", "quantidade": 1, "status": "Pending", "data_pedido": novo}],
             "pecas_janela_de": (date.today() - timedelta(days=200)).isoformat()})
@@ -84,6 +84,7 @@ class Verificacao(unittest.TestCase):
         j = self.c.get("/api/gspn/pecas-antigas", headers=self.h).get_json()
         self.assertEqual([i["codigo"] for i in j["itens"]], ["BN98-07936A"])
         self.assertEqual(j["itens"][0]["dias"], 64)
+        self.assertEqual(j["itens"][0]["os_relacionada"], "4177139868")
         self.assertTrue(j["cobertura"]["completa"])
 
     def test_descarte_avisa_cobertura_incompleta(self):

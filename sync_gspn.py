@@ -1009,6 +1009,8 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                 continue
             est = db.execute("SELECT SUM(quantidade) q, MAX(status) s FROM pecas WHERE codigo=?", (r["codigo"],)).fetchone()
             r["dias"] = dias
+            m_os = re.match(r"^(41\d{8})", r["pedido"] or "")
+            r["os_relacionada"] = m_os.group(1) if m_os else None   # pedidos de OS levam o nº da SO no nome (ex.: 4177139868A)
             r["estoque"] = ({"quantidade": est["q"], "status": est["s"]} if est and est["q"] is not None else None)
             itens.append(r)
         itens.sort(key=lambda x: -x["dias"])
