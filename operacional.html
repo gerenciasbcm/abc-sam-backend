@@ -854,6 +854,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
             <form class="ask-form" onsubmit="perguntar(event)">
               <input id="ask-input" type="text" maxlength="300" autocomplete="off" aria-label="Sua pergunta" placeholder="Ex.: quais OS vencem hoje?">
               <button class="btn btn-primary" type="submit">Perguntar</button>
+              <button class="btn" type="button" onclick="pesquisarGoogle()" title="Abre a pesquisa do Google em outra aba, já com o texto digitado">Pesquisar no Google</button>
             </form>
             <div class="ask-chips" id="ask-chips"></div>
             <div id="ask-resp" class="ask-resp" aria-live="polite"></div>
@@ -2213,6 +2214,15 @@ function iniciarPergunta() {
   const c = document.getElementById('ask-chips');
   if (!c) return;
   c.innerHTML = ASK_SUGESTOES.map((t, i) => `<button type="button" onclick="perguntar(null, ${i})">${esc(t)}</button>`).join('');
+}
+function pesquisarGoogle() {
+  const inp = document.getElementById('ask-input'), out = document.getElementById('ask-resp');
+  const q = inp.value.trim().replace(/^(pesquis\w*|busque|procure)( (no|na) (google|internet|web))?\s*/i, '').trim();
+  if (q.length < 3) { out.innerHTML = '<div class="ask-txt no">Digite o assunto e clique em Pesquisar no Google.</div>'; return; }
+  if (/\d{6,}|@/.test(q)) { out.innerHTML = '<div class="ask-txt no">Não pesquiso na internet com número de OS, e-mail ou dados de cliente. Escreva só o assunto.</div>'; return; }
+  const link = 'https://www.google.com/search?q=' + encodeURIComponent(q);
+  window.open(link, '_blank', 'noopener');
+  out.innerHTML = `<div class="ask-txt">Abri o Google em outra aba com “${esc(q)}”.</div><div class="text-sm" style="margin-top:8px">Fonte: Google — pesquisa por “${esc(q)}”. Informação de fora do sistema.</div>`;
 }
 async function perguntar(ev, idx) {
   if (ev) ev.preventDefault();
