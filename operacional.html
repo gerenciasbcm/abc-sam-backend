@@ -2121,7 +2121,7 @@ function renderSsamBalcao(soTabela, alvo) {
       <td data-label="Cliente">${esc(i.cliente || '—')}</td>
       <td data-label="Modelo">${esc(i.modelo || '—')}</td>
       <td data-label="Entrada">${i.entrada ? fmtData(i.entrada) : '—'}${i.dias != null ? `<div class="text-sm ${i.dias >= 3 ? 'alerta-critico' : 'text-muted'}">${i.dias} dia(s) sem entrada</div>` : ''}</td>
-      <td data-label="Situação"><select class="form-select" onchange="salvarSsamB('${esc(i.numero)}','situacao',this.value,this)">${_ssamb.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+      <td data-label="Situação"><select class="form-select" style="min-width:150px" onchange="salvarSsamB('${esc(i.numero)}','situacao',this.value,this)">${_ssamb.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
         ${i.atualizado_em ? `<div class="text-sm text-muted">${fmtDH(i.atualizado_em)}</div>` : ''}</td>
       <td data-label="Observação"><input type="text" class="form-input" maxlength="500" value="${esc(i.obs || '')}" placeholder="Anotação interna" onchange="salvarSsamB('${esc(i.numero)}','obs',this.value,this)"></td></tr>`).join('') +
     '</tbody></table></div>' : '<div class="text-muted" style="padding:16px">Nenhuma OS nesta faixa.</div>';
@@ -2272,7 +2272,7 @@ function celulaResp(i) {
   if (i.setor === 'pecas_chegada') return '<span class="text-sm text-muted">Ninguém — peça já pedida, aguardando chegada</span>';
   if (USUARIO.perfil === 'admin') {
     const pess = (_fila.responsaveis[i.setor] || []).filter(p => !i.subcat || !p.categorias || p.categorias.split(',').includes(i.subcat));
-    return `<select class="form-select" style="min-width:140px" onchange="salvarFila('${esc(i.so_nro)}','responsavel_id',this.value?parseInt(this.value):null,this)"><option value="">— sem responsável —</option>${pess.map(p => `<option value="${p.id}" ${p.id === i.responsavel_id ? 'selected' : ''}>${esc(p.nome)} (login: ${esc(p.usuario)})</option>`).join('')}</select>`;
+    return `<select class="form-select" style="min-width:160px" onchange="salvarFila('${esc(i.so_nro)}','responsavel_id',this.value?parseInt(this.value):null,this)"><option value="">Sem responsável</option>${pess.map(p => `<option value="${p.id}" title="login: ${esc(p.usuario)}" ${p.id === i.responsavel_id ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select>`;
   }
   if (!i.responsavel_id) return `<button class="btn" style="padding:5px 10px;font-size:12.5px" onclick="salvarFila('${esc(i.so_nro)}','responsavel_id',${eu})">Pegar para mim</button>`;
   if (i.responsavel_id === eu) return `<b>Você</b> <span class="text-sm text-muted">(login: ${esc(USUARIO.usuario || '')})</span><div><a href="#" class="text-sm" onclick="salvarFila('${esc(i.so_nro)}','responsavel_id',null);return false">Devolver</a></div>`;
@@ -2311,7 +2311,7 @@ function renderFila() {
       <td data-label="Atendimento"><span class="${i.atrasada ? 'alerta-critico' : ''}">${i.app_data ? fmtData(i.app_data) : '—'}</span></td>
       ${USUARIO.perfil === 'admin' ? `<td data-label="Setor"><select class="form-select" title="Dúvida de classificação? Escolha o setor" onchange="salvarFila('${esc(i.so_nro)}','setor',this.value,this)">${_fila.setores.length ? ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','tradeup','descarte','outros'].map(k => `<option value="${k}" ${k === i.setor ? 'selected' : ''}>${{balcao:'Balcão',inhome:'In-Home',dtv_inhome:'DTV In-Home',dtv:'DTV',mx:'MX',estoque:'Estoque (pedido de peça)',pecas_chegada:'Peças aguardando chegada',troca:'Trocas',tradeup:'Trade Up',descarte:'Descarte (+60 dias)',outros:'Outros (revisar)'}[k]}</option>`).join('') : ''}</select>${i.setor_manual ? '<div class="text-sm text-muted">escolhido por você</div>' : ''}</td>` : ''}
       <td data-label="Responsável">${celulaResp(i)}</td>
-      <td data-label="Situação"><select class="form-select" onchange="salvarFila('${esc(i.so_nro)}','situacao',this.value,this)">${_fila.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
+      <td data-label="Situação"><select class="form-select" style="min-width:150px" onchange="salvarFila('${esc(i.so_nro)}','situacao',this.value,this)">${_fila.situacoes.map(x => `<option ${x === i.situacao ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>
         ${i.atualizado_por ? `<div class="text-sm text-muted">${esc(i.atualizado_por)} · ${fmtDH(i.atualizado_em)}</div>` : ''}</td>
     </tr>
     <tr class="sug-row ${i.atrasada ? 'atrasada' : ''}"><td colspan="${USUARIO.perfil === 'admin' ? 7 : 6}">${celulaSugestao(i)}
