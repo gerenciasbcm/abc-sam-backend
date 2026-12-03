@@ -2049,14 +2049,16 @@ function construirSidebar() {
   const p = USUARIO.perfil;
   const principal = [
     { icon:'dashboard', label:'Dashboard',      page:'dashboard' },
-    { icon:'morgana',   label:'Morgana',        page:'morgana'   },
-    { icon:'alert',     label:'Dúvidas', page:'duvidas' },
-    { icon:'alert',     label:'Avisos', page:'mensagens' },
     { icon:'tarefas',   label:'Minhas Tarefas', page:'tarefas'   },
     { icon:'chart', label:'Indicadores',    page:'indicadores' },
   ];
-  if (['admin','estoque','balcao'].includes(p)) principal.splice(4, 0, { icon:'estoque', label:'Aparelhos e peças', page:'radar' });
-  if (p === 'admin') principal.splice(4, 0, { icon:'morgana', label:'Reflexões', page:'pensei' });
+  const morgana = [
+    { icon:'morgana',   label:'Conversa',       page:'morgana'   },
+    { icon:'alert',     label:'Dúvidas',        page:'duvidas' },
+    { icon:'alert',     label:'Avisos',         page:'mensagens' },
+  ];
+  if (p === 'admin') morgana.push({ icon:'morgana', label:'Reflexões', page:'pensei' });
+  if (['admin','estoque','balcao'].includes(p)) morgana.push({ icon:'estoque', label:'Aparelhos e peças', page:'radar' });
   const operacao = [];
   if (['admin','balcao'].includes(p)) operacao.push({ icon:'alert', label:'Entrada no GSPN (Balcão)', page:'ssambalcao' });
   if (['admin','balcao','inhome'].includes(p)) operacao.push({ icon:'os',  label:'OS cadastradas aqui', page:'ordens', sub:'todas' });
@@ -2115,7 +2117,7 @@ function construirSidebar() {
     return html;
   };
   document.getElementById('sb-nav').innerHTML =
-    grupo('Geral', principal) + grupo('Operação', operacao) + grupo('Fechamento financeiro', fechamento) + grupo('Administração', admin);
+    grupo('Geral', principal) + grupo('Morgana', morgana) + grupo('Operação', operacao) + grupo('Fechamento financeiro', fechamento) + grupo('Administração', admin);
 }
 
 // ── Navegação ────────────────────────────────────────────────────────────────
