@@ -217,6 +217,7 @@ class Previsao(unittest.TestCase):
         self.assertEqual(self.c.get("/manifest.webmanifest").get_json()["scope"], "/painel")
         self.assertIn(b"morgana-180.png", self.c.get("/morgana").data)
         self.assertIn(b"btn-instalar", self.c.get("/morgana").data)
+        self.assertIn(b"mg-instalar", self.c.get("/painel").data)
         self.assertEqual(self.c.get("/pwa/morgana-512.png").status_code, 200)
 
     def test_morgana_responde_fechamento_so_para_gerente(self):

@@ -822,6 +822,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 .eq-nums { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: #556; }
 .eq-nums b { color: #1f3a5f; font-size: 15px; }
 .eq-nums .eq-venc b { color: #b3261e; }
+.mg-instalar { margin: 12px 0 4px; width: 100%; background: #F2B84B; color: #1E1530; border: 0; border-radius: 12px; padding: 13px; font-weight: 700; font-size: 15px; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -1068,6 +1069,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
               <input id="mg-input" type="text" maxlength="300" autocomplete="off" aria-label="Escreva para a Morgana" placeholder="Pergunte do seu jeito…">
               <button type="submit">Enviar</button>
             </form>
+            <button type="button" id="mg-instalar" class="mg-instalar" onclick="location.href='/morgana/?instalar=1'" style="display:none">📲 Baixar só a Morgana no celular</button>
           </section>
           <aside class="mg-lado">
             <div class="panel"><div class="panel-head"><div><div class="panel-title">O que notei hoje</div>
@@ -2965,7 +2967,19 @@ async function botaoInstalar() {
     : 'Toque nos <b>três pontinhos</b> do Chrome (canto superior direito) e escolha <b>Instalar aplicativo</b> ou <b>Adicionar à tela inicial</b>. Se aparecer só o ABC SAM, saia da página, limpe os dados do site e abra de novo este endereço.') + `<br><button onclick="document.getElementById('instalar-ajuda').style.display='none'">Entendi</button></div>`;
   a.style.display = 'flex';
 }
-window.addEventListener('load', prepararBotaoInstalar);
+window.addEventListener('load', () => {
+  prepararBotaoInstalar();
+  const bm = document.getElementById('mg-instalar'); if (bm && !window.MODO_MORGANA && !_jaInstalado()) bm.style.display = 'block';
+  try { if (window.MODO_MORGANA && new URLSearchParams(location.search).get('instalar') === '1' && !_jaInstalado()) setTimeout(abrirInstalarAuto, 900); } catch (e) {}
+});
+function abrirInstalarAuto() {
+  let a = document.getElementById('instalar-ajuda');
+  if (!a) { a = document.createElement('div'); a.id = 'instalar-ajuda'; a.onclick = e => { if (e.target === a) a.style.display = 'none'; }; document.body.appendChild(a); }
+  if (_eventoInstalar) {
+    a.innerHTML = `<div class="caixa"><b>Instalar a Morgana</b><br>Toque no botão para colocar a Morgana na tela inicial do seu celular.<br><button onclick="document.getElementById('instalar-ajuda').style.display='none';instalarApp()">Instalar agora</button></div>`;
+    a.style.display = 'flex';
+  } else botaoInstalar();
+}
 window.addEventListener('appinstalled', () => { const b = document.getElementById('btn-instalar'); if (b) b.remove(); });
 function avisarNovas(msgs, pend, graves) {
   try { document.title = (pend ? `(${pend}) ` : '') + 'ABC SAM — Painel Operacional'; } catch (e) {}
