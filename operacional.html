@@ -5009,13 +5009,13 @@ function colSelo(L) {
   if (!L.length) return;
   let e = document.getElementById('col-selo');
   if (!e) { document.body.insertAdjacentHTML('beforeend', '<div id="col-selo" title="Leituras da Morgana no GSPN (clique para ver)"><span class="pt"></span><span id="col-selo-t"></span></div>'); e = document.getElementById('col-selo'); e.onclick = () => navegarPara('inteligencia'); }
-  const nomes = { os: 'OS', estoque: 'peças', tecnicos: 'com técnicos', pecas: 'pedidos pendentes', entradas: 'entregues/canceladas' }, maior = Math.max(...L.map(x => x.id));
+  const nomes = { os: 'OS', estoque: 'peças' }, maior = Math.max(...L.map(x => x.id));
   const ult = L.reduce((a, x) => (x.em > a.em ? x : a)), falhas = L.filter(x => x.erro);
   const min = Math.round((Date.now() - new Date(ult.em.replace(' ', 'T') + '-03:00').getTime()) / 60000);
   const d = new Date(), expediente = d.getDay() >= 1 && d.getDay() <= 6 && d.getHours() >= 8 && d.getHours() < 18;
   const quando = min < 1 ? 'agora' : min < 60 ? 'há ' + min + ' min' : 'às ' + ult.em.slice(11, 16) + (min > 1440 ? ' de ' + ult.em.slice(8, 10) + '/' + ult.em.slice(5, 7) : '');
-  const partes = L.filter(x => !x.erro).sort((a, b) => a.tipo < b.tipo ? 1 : -1).map(x => x.n + ' ' + (nomes[x.tipo] || x.tipo)).join(' · ');
-  document.getElementById('col-selo-t').textContent = falhas.length ? 'Morgana não conseguiu ler o GSPN (' + quando + '): ' + falhas[0].erro : 'GSPN lido pela Morgana ' + quando + (partes ? ' · ' + partes : '');
+  const boas = L.filter(x => !x.erro), partes = ['os', 'estoque'].map(t => boas.find(x => x.tipo === t)).filter(Boolean).map(x => x.n + ' ' + nomes[x.tipo]).concat(boas.length > 2 ? [boas.length + ' rotinas em dia'] : []).join(' · ');
+  document.getElementById('col-selo-t').textContent = falhas.length ? 'Morgana: ' + falhas.length + ' rotina(s) do GSPN com falha (' + quando + '): ' + falhas[0].erro : 'GSPN lido pela Morgana ' + quando + (partes ? ' · ' + partes : '');
   e.className = falhas.length ? 'erro' : (expediente && min > 80 ? 'velho' : ''); e.style.display = 'flex';
   if (COL_VISTO !== null && maior > COL_VISTO) {   // chegou leitura nova enquanto a pessoa está com o painel aberto
     e.classList.add('novo'); setTimeout(() => e.classList.remove('novo'), 6000);

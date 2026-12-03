@@ -1585,7 +1585,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     """
     COLETOR_TOLERANCIA = 2
 
-    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral", "tecnicos": "Estoque dos técnicos", "pecas": "Peças pendentes", "entradas": "Entregues e canceladas", "custos": "Custo real das peças"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
+    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral", "tecnicos": "Estoque dos técnicos", "pecas": "Peças pendentes", "entradas": "Entregues e canceladas", "custos": "Custo real das peças", "compat": "Compatibilidade de peças"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
 
     def _col_garantir(db):
         db.executescript(COLETOR_TABELAS)
@@ -1746,6 +1746,30 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                 db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar os custos", str(e)[:300], lid)); db.commit()
         return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
 
+    def _col_compat(db, body, versao):
+        """Compatibilidade: em quais modelos e versões a peça aparece na lista de peças do GSPN. Uma peça por leitura, em partes
+        (o GSPN exige uma consulta por versão); 'completa' só quando todas as versões de todos os modelos foram conferidas."""
+        modo = _col_modo(db, "compat"); cod = (_txt(body.get("codigo")) or "").upper()
+        mods, ver = body.get("modelos"), body.get("verificacoes")
+        if body.get("nada_pendente"):
+            _col_registrar(db, "compat", modo, 0, 0, 1 if modo == "oficial" else 0, "nenhuma peça do radar precisa de conferência agora", [], [], 0, versao)
+            return jsonify({"ok": True, "modo": modo, "aceita": modo == "oficial", "motivo": "nada pendente"})
+        if not cod or not isinstance(mods, list) or not isinstance(ver, list) or len(mods) > 2000 or len(ver) > 5000:
+            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao, tipo) VALUES (?,?,0,?,?, 'compat')", (agora(), modo, "leitura de compatibilidade inválida", versao)); db.commit()
+            return jsonify({"erro": "leitura de compatibilidade inválida"}), 400
+        sim = sorted(f"{cod}: {_txt(v.get('modelo_cod'))} versão {_txt(v.get('versao'))}" for v in ver if isinstance(v, dict) and v.get("compativel"))
+        aceita, motivo = (1, "aceita: conferência gravada" + (" (peça concluída)" if body.get("completa") else " (continua na próxima leitura)")) if modo == "oficial" else (0, "modo sombra: só comparei, não alterei nada")
+        lid = _col_registrar(db, "compat", modo, len(ver), len(ver), aceita, motivo, sim, [], 0, versao)
+        if aceita:
+            try:
+                import movimento
+                movimento.gravar_compat(db, {"codigo": cod, "modelos": mods, "verificacoes": ver, "completa": bool(body.get("completa")), "nota": body.get("nota")})
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar a compatibilidade", str(e)[:300], lid)); db.commit()
+        return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
+
     def _col_entradas(db, body, versao):
         """OS entregues e canceladas dos últimos dias (índice de OS que têm entrada no GSPN). Só acrescenta/atualiza o índice; nunca apaga."""
         os_in = body.get("os"); modo = _col_modo(db, "entradas")
@@ -1805,6 +1829,13 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         if body.get("consulta") == "custos_lidos":   # pedidos cujo custo ela já leu e gravou: não precisa abrir de novo
             db.commit()
             return jsonify({"ok": True, "lidos": [r["confirmacao"] for r in db.execute("SELECT confirmacao FROM coletor_pedidos_lidos ORDER BY lido_em DESC LIMIT 3000").fetchall()]})
+        if body.get("consulta") == "compat_pendente":   # a próxima peça do radar que ainda precisa da conferência de modelos (uma por leitura)
+            import movimento
+            db.commit()
+            r = movimento.pendentes_compat(db, datetime.now(BRT).strftime("%Y-%m-%d"), 1)
+            return jsonify({"ok": True, "total_pendentes": r["total_pendentes"], "peca": (r["pendentes"][0] if r["pendentes"] else None)})
+        if tipo == "compat":
+            return _col_compat(db, body, versao)
         if tipo == "custos":
             return _col_custos(db, body, versao)
         if tipo == "pecas":

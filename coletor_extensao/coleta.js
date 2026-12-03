@@ -57,7 +57,7 @@ window.__abcsamColetar = async function (op) {
         }
       }
     } catch (e) {}
-    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.4.0' };
+    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.5.0' };
   } catch (e) { return { erro: 'falha na leitura: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -89,7 +89,7 @@ window.__abcsamEstoque = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque incompleto: li ${lista.length} de ${n} peças` };
-    return { itens: lista, total: n, versao: '1.4.0' };
+    return { itens: lista, total: n, versao: '1.5.0' };
   } catch (e) { return { erro: 'falha na leitura do estoque: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -129,7 +129,7 @@ window.__abcsamTecnicos = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque dos técnicos incompleto: li ${lista.length} de ${n} linhas` };
-    return { itens: lista, total: n, versao: '1.4.0' };
+    return { itens: lista, total: n, versao: '1.5.0' };
   } catch (e) { return { erro: 'falha na leitura do estoque dos técnicos: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -165,7 +165,7 @@ window.__abcsamPecas = async function (op) {
       ok++; fim = new Date(ini); fim.setDate(fim.getDate() - 1); await dorme(op.pausa);
     }
     if (ok !== op.janelas) return { erro: `peças pendentes: só ${ok} de ${op.janelas} janelas do GSPN responderam` };
-    return { itens: Object.values(itens), total: Object.keys(itens).length, janelas: op.janelas, janelas_ok: ok, janela_de: iso(ini), versao: '1.4.0' };
+    return { itens: Object.values(itens), total: Object.keys(itens).length, janelas: op.janelas, janelas_ok: ok, janela_de: iso(ini), versao: '1.5.0' };
   } catch (e) { return { erro: 'falha na leitura das peças pendentes: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -202,7 +202,7 @@ window.__abcsamEntradas = async function (op) {
     }
     try { area().setTab('1'); } catch (e) {}
     if (ok !== consultas) return { erro: `entregues/canceladas: só ${ok} de ${consultas} consultas do GSPN responderam` };
-    return { os: Object.values(todas), total: Object.keys(todas).length, janelas: consultas, janelas_ok: ok, versao: '1.4.0' };
+    return { os: Object.values(todas), total: Object.keys(todas).length, janelas: consultas, janelas_ok: ok, versao: '1.5.0' };
   } catch (e) { return { erro: 'falha na leitura de entregues/canceladas: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -245,6 +245,57 @@ window.__abcsamCustos = async function (op) {
     }
     try { area().goList(); } catch (e) {}
     if (lidos.length !== fila.length) return { erro: `custo real: só ${lidos.length} de ${fila.length} pedidos responderam` };
-    return { itens, lidos, total: lidos.length, faltam: todos.filter(o => !ja.has(o.soNo)).length - lidos.length, versao: '1.4.0' };
+    return { itens, lidos, total: lidos.length, faltam: todos.filter(o => !ja.has(o.soNo)).length - lidos.length, versao: '1.5.0' };
   } catch (e) { return { erro: 'falha na leitura do custo real: ' + (e && e.message ? e.message : e) }; }
+};
+
+
+// Compatibilidade de peças (somente leitura): para UMA peça do radar por vez.
+// 1) "Lista de modelos por peça": quais modelos usam a peça. 2) "Lista de peças por Modelo": para cada modelo, as versões;
+// para cada versão, confere se a peça está na lista de peças daquela versão. No máximo `maximo` versões por leitura
+// (continua na leitura seguinte). NUNCA chama addToCart nem createPo (carrinho e pedido).
+window.__abcsamCompat = async function (op) {
+  op = Object.assign({ esperaMenu: 6000, esperaBusca: 30000, pausa: 500, maximo: 15, peca: null }, op || {});
+  const dorme = ms => new Promise(r => setTimeout(r, ms));
+  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const so = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  try {
+    if (!op.peca || !op.peca.codigo) return { nada_pendente: true, total: 0, itens: [], versao: '1.5.0' };
+    const cod = String(op.peca.codigo).trim().toUpperCase();
+    if (cod.replace(/\*/g, '').length < 5 || cod.includes('*')) return { erro: 'código de peça inválido para consulta: ' + cod };   // a tela abriria um aviso
+    if (!window.frames || window.frames.length < 2) return { erro: 'GSPN sem menu (deslogado ou em branco)' };
+    const abrir = async (caminho, pronto) => { const td = [...window.frames[0].frames[0].document.querySelectorAll('td[onclick]')].find(e => (e.getAttribute('onclick') || '').includes(caminho)); if (!td) return false; td.click(); await dorme(op.esperaMenu); return await ate(pronto, 20000); };
+    const area = () => window.frames[1]; const campo = n => area().document.getElementsByName(n)[0];
+    // 1) modelos que usam a peça
+    if (!(await abrir('/part/ModelByPartNo.jsp', () => area().location.pathname.includes('ModelByPartNo') && typeof area().displaySearch === 'function' && !!campo('material')))) return { erro: 'a Lista de modelos por peça não carregou' };
+    campo('material').value = cod; area().jsonObj = null; area().displaySearch(0, 0);
+    if (!(await ate(() => area().jsonObj && area().jsonObj.success !== undefined, op.esperaBusca))) return { erro: 'a busca de modelos da peça não respondeu' };
+    const visto = {}; const modelos = [];
+    for (const m of (area().jsonObj.ptModelList || [])) { const mc = String(m.modelCode || '').trim().toUpperCase(); if (!mc || visto[mc]) continue; visto[mc] = 1; modelos.push({ modelo_cod: mc, modelo: String(m.modelName || '').trim().toUpperCase() || null }); }
+    if (!modelos.length) return { codigo: cod, modelos: [], verificacoes: [], completa: true, nota: 'o GSPN não lista nenhum modelo para esta peça', total: 0, versao: '1.5.0' };
+    // 2) versões de cada modelo e conferência da peça em cada uma
+    if (!(await abrir('/part/PartListByModelVersion.jsp', () => area().location.pathname.includes('PartListByModelVersion') && typeof area().displayVersion === 'function' && typeof area().displayPart === 'function' && !!campo('Model')))) return { erro: 'a Lista de peças por Modelo não carregou' };
+    const feitos = new Set((op.peca.versoes_ja_conferidas || []).map(x => so(x.modelo_cod) + '|' + so(x.versao)));
+    const verificacoes = []; let completa = true, gasto = 0;
+    fora: for (const m of modelos) {
+      campo('Model').value = m.modelo_cod; campo('partNo').value = cod;
+      area().jsonObj = null; area().displayVersion(0, 0);
+      if (!(await ate(() => area().jsonObj && area().jsonObj.success !== undefined, op.esperaBusca))) { completa = false; break; }
+      await dorme(400);
+      const versoes = [...new Set((area().jsonObj.dataLists || []).map(v => String(v.version || '').trim().toUpperCase()).filter(Boolean))];
+      for (const ver of versoes) {
+        if (feitos.has(so(m.modelo_cod) + '|' + so(ver))) continue;
+        if (gasto >= op.maximo) { completa = false; break fora; }
+        area().jsonPartObj = null; area().displayPart(m.modelo_cod, ver, 0, 0);
+        if (!(await ate(() => area().jsonPartObj && area().jsonPartObj.success !== undefined, op.esperaBusca))) { completa = false; break fora; }
+        const pecas = area().jsonPartObj.dataLists;
+        if (!Array.isArray(pecas)) { completa = false; break fora; }
+        verificacoes.push({ modelo_cod: m.modelo_cod, versao: ver, compativel: pecas.some(x => so(x.matnr) === so(cod)) });
+        gasto++;
+        try { area().goBack(); } catch (e) {}
+        await dorme(op.pausa);
+      }
+    }
+    return { codigo: cod, modelos, verificacoes, completa, total: verificacoes.length, nota: completa ? null : 'conferência em partes: continua na próxima leitura', versao: '1.5.0' };
+  } catch (e) { return { erro: 'falha na leitura da compatibilidade: ' + (e && e.message ? e.message : e) }; }
 };

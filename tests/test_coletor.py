@@ -168,6 +168,25 @@ class Coletor(unittest.TestCase):
         self.assertEqual([(r[0], r[1]) for r in rows], [(1006.23, "2026-12-01")])
         self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "custos", "itens": [], "lidos": []}).get_json()["aceita"])   # nada novo é resposta válida
 
+    def test_compatibilidade(self):
+        c = self.c; hk = {"X-Coletor-Chave": c.post("/api/coletor/chave", headers=self.h).get_json()["chave"]}
+        self.assertIn("peca", c.post("/api/coletor/leitura", headers=hk, json={"consulta": "compat_pendente"}).get_json())
+        corpo = {"tipo": "compat", "codigo": "bn96-60364a", "modelos": [{"modelo_cod": "LS32H5000FGXZD", "modelo": "S32H5000FG"}],
+                 "verificacoes": [{"modelo_cod": "LS32H5000FGXZD", "versao": "DD06", "compativel": True}, {"modelo_cod": "LS32H5000FGXZD", "versao": "XC07", "compativel": False}], "completa": True}
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "compat", "codigo": "X"}).status_code, 400)
+        for _ in range(3):
+            self.assertFalse(c.post("/api/coletor/leitura", headers=hk, json=corpo).get_json()["aceita"])
+        with self.app.app.app_context():
+            import movimento; db = self.app.get_db(); movimento.garantir_compat(db)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM peca_compat").fetchone()[0], 0)
+        self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial", "tipo": "compat"}).status_code, 200)
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json=corpo).get_json()["aceita"])
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            self.assertEqual([(r[0], r[1]) for r in db.execute("SELECT versao, compativel FROM peca_compat WHERE codigo='BN96-60364A' ORDER BY versao")], [("DD06", 1), ("XC07", 0)])
+            self.assertEqual(db.execute("SELECT completa FROM peca_consulta WHERE codigo='BN96-60364A'").fetchone()[0], 1)
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "compat", "nada_pendente": True}).get_json()["aceita"])
+
     def test_selo_do_painel_recebe_a_ultima_leitura(self):
         """O painel mostra a todos 'GSPN lido às…': /api/chat/novas leva a última leitura de cada rotina."""
         r = self.c.get("/api/chat/novas", headers=self.h).get_json()

@@ -1,9 +1,9 @@
 // Coletor da Morgana: agenda as leituras de hora em hora e envia ao painel. Só leitura no GSPN.
 const PAINEL = 'https://abcsam.pythonanywhere.com/api/coletor/leitura';
-const VERSAO = '1.4.0', INTERVALO_MIN = 60, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const VERSAO = '1.5.0', INTERVALO_MIN = 60, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
 // rotinas que ela já aprendeu, na ordem em que roda: [tipo, função em coleta.js, nome]
 const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral'], ['tecnicos', '__abcsamTecnicos', 'Estoque dos técnicos'],
-  ['pecas', '__abcsamPecas', 'Peças pendentes'], ['entradas', '__abcsamEntradas', 'Entregues e canceladas'], ['custos', '__abcsamCustos', 'Custo real']];
+  ['pecas', '__abcsamPecas', 'Peças pendentes'], ['entradas', '__abcsamEntradas', 'Entregues e canceladas'], ['custos', '__abcsamCustos', 'Custo real'], ['compat', '__abcsamCompat', 'Compatibilidade']];
 
 chrome.runtime.onInstalled.addListener(agendar);
 chrome.runtime.onStartup.addListener(agendar);
@@ -31,7 +31,7 @@ async function enviar(corpo) {
     if (!r.ok) return { ok: false, texto: 'o painel recusou (' + (j.erro || r.status) + ')' };
     if (corpo.ping) return { ok: true, texto: 'Chave conferida pelo painel.' };
     if (corpo.erro) return { ok: true, texto: 'falha avisada ao painel: ' + corpo.erro };
-    return { ok: true, texto: (corpo.os || corpo.itens).length + (j.modo === 'oficial' ? (j.aceita ? ' (leitura oficial)' : ' (' + j.motivo + ')') : ' (modo sombra)') };
+    return { ok: true, texto: (corpo.os || corpo.itens || corpo.verificacoes || []).length + (j.modo === 'oficial' ? (j.aceita ? ' (leitura oficial)' : ' (' + j.motivo + ')') : ' (modo sombra)') };
   } catch (e) { return { ok: false, texto: 'sem conexão com o painel' }; }
 }
 
@@ -68,11 +68,12 @@ async function lerDeFato(manual, tentativa) {
         // custo real: pergunta ao painel quais pedidos ela já leu, para não abrir de novo
         let op = {};
         if (tipo === 'custos') { const c = await consultar({ consulta: 'custos_lidos', tipo }); op = { conhecidos: (c && c.lidos) || [] }; }
+        if (tipo === 'compat') { const c = await consultar({ consulta: 'compat_pendente', tipo }); op = { peca: (c && c.peca) || null }; }
         const out = await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: (f, o) => window[f](o), args: [fn, op] });
         res = out && out[0] && out[0].result;
       } catch (e) { res = { erro: 'não consegui ler a aba do GSPN: ' + (e && e.message ? e.message : e) }; }
       if (!res) res = { erro: 'a leitura não devolveu resultado' };
-      if (!res.erro && !((res.os || res.itens || []).length) && res.total !== 0 && tipo !== 'custos') res = { erro: 'nada lido' };
+      if (!res.erro && !((res.os || res.itens || []).length) && res.total !== 0 && tipo !== 'custos' && tipo !== 'compat') res = { erro: 'nada lido' };
       res.tipo = tipo; res.versao = VERSAO;
       const r = await enviar(res);
       if (!r.ok || res.erro) tudoOk = false;
