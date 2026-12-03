@@ -84,7 +84,7 @@ def add_cors(response):
         response.headers["Access-Control-Allow-Origin"]  = "https://abc-sam-app.netlify.app"
     response.headers["Access-Control-Allow-Credentials"] = "true"
     response.headers["Access-Control-Allow-Methods"]     = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-    response.headers["Access-Control-Allow-Headers"]     = "Content-Type, Authorization"
+    response.headers["Access-Control-Allow-Headers"]     = "Content-Type, Authorization, X-Fundo"
     return response
 
 @app.before_request
@@ -414,8 +414,9 @@ def requer_auth(*perfis_permitidos):
 
             g.usuario_id  = int(payload["sub"])
             g.perfil      = payload["perfil"]
-            try:   # marca o uso do sistema (para avisar o gerente de quem não abriu)
-                mensagens.registrar_atividade(get_db(), g.usuario_id)
+            try:   # marca o uso do sistema (para avisar o gerente de quem não abriu); consulta automática de fundo não conta como uso
+                if request.headers.get("X-Fundo") != "1":
+                    mensagens.registrar_atividade(get_db(), g.usuario_id)
             except Exception:
                 pass
             return f(*args, **kwargs)

@@ -103,3 +103,19 @@ class Intel(unittest.TestCase):
             p2 = sync_gspn._prazos({"so_nro": "9202", "status": "Pendente SAW", "motivo": "m", "criado": d(20), "garantia": "LP", "tipo_servico": "Balcão", "setor": "mx"}, None, h, rel)
             self.assertTrue([x for x in p2["sugestoes"] if "passou do limite de 4 horas" in x])
             db.execute("UPDATE gspn_os SET ativa=0 WHERE so_nro IN ('9201','9202')"); db.commit()
+
+    def test_fundo_nao_conta_atividade_tick_e_erros(self):
+        with self.app.app.app_context():
+            db = self.app.get_db(); db.execute("CREATE TABLE IF NOT EXISTS ia_atividade (usuario_id INTEGER, dia TEXT, primeira TEXT, ultima TEXT, PRIMARY KEY (usuario_id, dia))"); db.execute("DELETE FROM ia_atividade"); db.commit()
+        self.c.get("/api/chat/novas", headers={**self.h, "X-Fundo": "1"})
+        with self.app.app.app_context():
+            self.assertEqual(self.app.get_db().execute("SELECT COUNT(*) FROM ia_atividade").fetchone()[0], 0)
+        self.c.get("/api/chat/novas", headers=self.h)
+        with self.app.app.app_context():
+            self.assertEqual(self.app.get_db().execute("SELECT COUNT(*) FROM ia_atividade").fetchone()[0], 1)
+        r = self.c.get("/api/vigia/tick")
+        self.assertEqual(r.status_code, 200); self.assertEqual(r.get_json(), {"ok": True})
+        self.assertEqual(self.c.post("/api/erro-cliente", json={"mensagem": "x"}).status_code, 401)
+        self.c.post("/api/erro-cliente", headers=self.h, json={"onde": "tela", "mensagem": "boom"})
+        p = self.c.get("/api/morgana/inteligencia", headers=self.h).get_json()
+        self.assertTrue(any(e["mensagem"] == "boom" for e in p["erros"]))

@@ -1930,12 +1930,12 @@ let _editOS  = null;  // id da OS sendo editada (null = nova)
 let _editTarefa = null;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
-async function api(method, path, body) {
+async function api(method, path, body, fundo) {
   const opts = {
     method,
     headers: { 'Content-Type': 'application/json' },
   };
-  if (TOKEN) { opts.headers['Authorization'] = 'Bearer ' + TOKEN; try { marcarAtividade(); } catch (e) {} }
+  if (TOKEN) { opts.headers['Authorization'] = 'Bearer ' + TOKEN; if (fundo) opts.headers['X-Fundo'] = '1'; }   // quem marca atividade são os cliques e teclas da pessoa, não as consultas automáticas
   if (body)  opts.body = JSON.stringify(body);
   const r = await fetch(API + path, opts);
   const j = await r.json();
@@ -3576,7 +3576,7 @@ const MSG_COR = { grave:'var(--red-soft)', atencao:'var(--amber-soft)', info:'va
 const MSG_ROT = { grave:'Grave', atencao:'Atenção', info:'Para hoje' };
 async function checarMensagens(abrir) {
   try {
-    const r = await api('GET', '/api/morgana/mensagens');
+    const r = await api('GET', '/api/morgana/mensagens', null, !abrir);
     _msgs = r.mensagens || [];
     const el = document.querySelector('.nav-item[data-page="mensagens"] .nav-label');
     if (el) el.innerHTML = 'Avisos' + (r.pendentes ? ` <span class="badge ${r.graves ? 'badge-atrasado' : 'badge-pendente'}" style="margin-left:6px">${r.pendentes}</span>` : '');
@@ -4837,11 +4837,11 @@ async function chAbrir() {
   chParar();
   await chLista();
   clearInterval(CH.timer);
-  CH.timer = setInterval(() => { if (document.hidden) return; chLista(); if (CH.conv) chBuscar(false); }, 4000);
+  CH.timer = setInterval(() => { if (document.hidden) return; chLista(true); if (CH.conv) chBuscar(false, true); }, 4000);
 }
 function chParar() { clearInterval(CH.timer); CH.timer = null; }
-async function chLista() {
-  let r; try { r = await api('GET', '/api/chat/conversas'); } catch (e) { return; }
+async function chLista(fundo) {
+  let r; try { r = await api('GET', '/api/chat/conversas', null, fundo); } catch (e) { return; }
   CH.lista = r.conversas;
   const el = document.getElementById('ch-itens'); if (!el) return;
   el.innerHTML = r.conversas.length ? r.conversas.map(c => `<div class="ch-item ${CH.conv === c.id ? 'ativo' : ''}" onclick="chEntrar(${c.id})">
@@ -4885,9 +4885,9 @@ async function chEntrar(id) {
 }
 function chVoltar() { document.getElementById('ch-box').classList.remove('conv-aberta'); CH.conv = null; }
 async function chMorgana(on) { try { await api('POST', `/api/chat/conversas/${CH.conv}/morgana`, { ligar: on }); chBuscar(false); } catch (e) { toast(e.message, 'erro'); const x = document.getElementById('ch-mg'); if (x) x.checked = !on; } }
-async function chBuscar(tudo) {
+async function chBuscar(tudo, fundo) {
   if (!CH.conv || CH.bloqueio) return;
-  let r; try { r = await api('GET', `/api/chat/conversas/${CH.conv}/mensagens` + (tudo ? '' : '?depois=' + CH.ultimo)); } catch (e) { return; }
+  let r; try { r = await api('GET', `/api/chat/conversas/${CH.conv}/mensagens` + (tudo ? '' : '?depois=' + CH.ultimo), null, fundo); } catch (e) { return; }
   const box = document.getElementById('ch-msgs'); if (!box) return;
   const av = document.getElementById('ch-aviso');
   if (av) av.textContent = (CH.lista.find(x => x.id === CH.conv) || {}).tipo === 'morgana' ? '🤖 Aqui eu aviso o que encontrei nas suas OS. Responda ou pergunte o que quiser.' : r.morgana_acompanha ? '🤖 A Morgana acompanha esta conversa e só intervém quando achar algo importante.' : 'A Morgana não está acompanhando esta conversa.';
@@ -4903,7 +4903,7 @@ async function chBuscar(tudo) {
 function chMsgHtml(m, eu) {
   const cls = m.morgana ? 'mg' : (m.autor_id === eu ? 'eu' : '');
   const q = m.resposta ? `<div class="ch-q"><b>${esc(m.resposta.nome)}</b>: ${esc(m.resposta.texto)}</div>` : '';
-  const arq = m.tem_arquivo ? (m.arquivo_tipo === 'imagem' ? `<img id="chi-${m.id}" alt="${esc(m.arquivo_nome)}">` : `<div><a href="#" onclick="chBaixar(${m.id},'${esc(m.arquivo_nome).replace(/'/g, '')}');return false" style="color:inherit;text-decoration:underline">📎 ${esc(m.arquivo_nome)}</a></div>`) : '';
+  const arq = m.tem_arquivo ? (m.arquivo_tipo === 'imagem' ? `<img id="chi-${m.id}" alt="${esc(m.arquivo_nome)}">` : `<div><a href="#" data-nome="${esc(m.arquivo_nome)}" onclick="chBaixar(${m.id}, this.dataset.nome);return false" style="color:inherit;text-decoration:underline">📎 ${esc(m.arquivo_nome)}</a></div>`) : '';
   return `<div class="ch-m ${cls}" id="chm-${m.id}">${m.morgana ? '<div class="ch-aut">🤖 Morgana · intervenção da IA</div>' : (cls === 'eu' ? '' : `<div class="ch-aut">${esc(m.autor_nome || '')}</div>`)}${q}${arq}${m.texto ? esc(m.texto) : ''}<div class="ch-hr">${chHora(m.criada_em)} <span class="ch-resp" onclick="chResponder(${m.id})">↩ responder</span></div></div>`;
 }
 async function chBlob(id) { const r = await fetch(API + '/api/chat/arquivo/' + id, { headers: { Authorization: 'Bearer ' + TOKEN } }); if (!r.ok) throw new Error('Arquivo indisponível'); return await r.blob(); }
@@ -4963,7 +4963,9 @@ function chPiscar(n) {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) chPiscar(0); });
 async function chContar() {
-  let r; try { r = await api('GET', '/api/chat/novas'); } catch (e) { return; }
+  if (document.hidden && Date.now() - (CH.ultimaNovas || 0) < 30000) return;   // aba escondida: confere a cada 30 s, não a cada 5
+  CH.ultimaNovas = Date.now();
+  let r; try { r = await api('GET', '/api/chat/novas', null, true); } catch (e) { return; }
   const l = document.querySelector('.nav-item[data-page="chat"] .nav-label'); if (!l) return;
   let b = document.getElementById('nav-chat-n'); if (!b) { l.insertAdjacentHTML('afterend', '<span id="nav-chat-n" style="display:none;background:#ef4444;color:#fff;border-radius:10px;padding:0 7px;font-size:11px;font-weight:700;margin-left:6px"></span>'); b = document.getElementById('nav-chat-n'); }
   b.textContent = r.nao_lidas || ''; b.style.display = r.nao_lidas ? '' : 'none';
@@ -4992,7 +4994,7 @@ async function mgIntel(rodar) {
   const pc = n => Math.round(n * 100 / tot);
   const hero = document.getElementById('mgp-hero-intel');
   const quando = p.minutos_desde == null ? 'ainda não rodei' : (p.minutos_desde < 1 ? 'agora mesmo' : 'há ' + p.minutos_desde + ' min');
-  if (hero) hero.innerHTML = mgHero('Inteligência da Morgana', `Eu vigio as OS sozinha no servidor: a cada ${p.intervalo_min} min enquanto alguém usa o painel, e uma vez por dia quando não há ninguém. Última verificação: ${quando}.`,
+  if (hero) hero.innerHTML = mgHero('Inteligência da Morgana', `Eu vigio as OS sozinha no servidor, a cada ${p.intervalo_min} min, sempre que alguém usa o painel ou o despertador externo me chama. Última verificação: ${quando}.`,
     [{ n: p.achados_abertos, l: 'alertas abertos', alerta: p.achados_abertos > 0 }, { n: pc(c.conforme) + '%', l: 'OS conformes' }, { n: p.online, l: 'online agora' }], `<button class="mgp-ouro" onclick="mgIntel(true)">Verificar agora</button>`);
   const card = (n, l) => `<div class="panel" style="flex:1;min-width:150px;margin:0"><div class="panel-body" style="padding:12px 14px"><div style="font-size:22px;font-weight:700">${n}</div><div style="font-size:12px;color:var(--text2)">${l}</div></div></div>`;
   const cor = { grave: '#ef4444', atencao: '#f59e0b', info: '#3b82f6' };
@@ -5001,7 +5003,7 @@ async function mgIntel(rodar) {
   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
     ${card(esc(p.status), 'status da vigia')}${card(p.vigias_hoje, 'verificações hoje')}${card(p.os_analisadas, 'OS analisadas na última')}${card(c.divergencia, 'OS com possível divergência')}
     ${card(p.achados_resolvidos, 'alertas já resolvidos')}${card(p.pessoas_avisadas_hoje, 'pessoas avisadas hoje')}${card(p.chat_intervencoes, 'intervenções no chat')}${card(p.nao_soube_7d + ' de ' + p.perguntas_7d, 'perguntas sem resposta (7 dias)')}${card(p.tempo_medio_ms == null ? '—' : (p.tempo_medio_ms / 1000).toFixed(1) + ' s', 'tempo médio de resposta')}
-    ${card(p.falhas, 'falhas de processamento')}${card(p.ia_externa_hoje, 'chamadas de IA externa hoje')}${card(p.conhecimento.documentos + ' docs · ' + p.conhecimento.regras_aprendidas + ' regras', 'base de conhecimento')}
+    ${card(p.falhas, 'falhas de processamento')}${card(p.erros_7d, 'erros do sistema (7 dias)')}${card(p.ia_externa_hoje, 'chamadas de IA externa hoje')}${card(p.conhecimento.documentos + ' docs · ' + p.conhecimento.regras_aprendidas + ' regras', 'base de conhecimento')}
   </div>
   <div class="panel"><div class="panel-header"><div class="panel-title">Conformidade das OS com a Samsung</div></div><div class="panel-body">
     <div style="display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--surface3)"><div style="width:${pc(c.conforme)}%;background:#22c55e"></div><div style="width:${pc(c.pendente)}%;background:#94a3b8"></div><div style="width:${pc(c.divergencia)}%;background:#ef4444"></div></div>
@@ -5018,6 +5020,7 @@ async function mgIntel(rodar) {
     <div style="font-size:12px;color:var(--text2)">Cada alerta aparece uma vez só e fecha sozinho quando o problema some dos dados.</div></div></div>
   <div class="panel"><div class="panel-header"><div class="panel-title">Evolução da conformidade</div></div><div class="panel-body">${p.historico.length ? `<table class="table" style="width:100%;font-size:13px"><thead><tr><th>Dia</th><th>Conformes</th><th>Não validadas</th><th>Divergências</th></tr></thead><tbody>${p.historico.map(h => `<tr><td>${h.dia.slice(8, 10)}/${h.dia.slice(5, 7)}</td><td>${h.conforme}</td><td>${h.pendente}</td><td>${h.divergencia}</td></tr>`).join('')}</tbody></table>` : 'Começo a guardar um ponto por dia a partir de hoje.'}</div></div>
   <div class="panel"><div class="panel-header"><div class="panel-title">O que aprendi (com origem e data)</div></div><div class="panel-body">${p.aprendizados.length ? p.aprendizados.map(a => `<div style="font-size:13px;padding:6px 0;border-bottom:1px solid var(--border)"><span style="color:var(--text2)">${esc((a.em || '').slice(8, 10) + '/' + (a.em || '').slice(5, 7))} · ${esc(a.origem)} · confiança ${esc(a.confianca || '')}</span><br>${esc(a.texto)}</div>`).join('') : 'Ainda nada. Aprendo quando você decide um alerta (Vamos resolver / Não é problema) ou me ensina uma resposta.'}</div></div>
+  <div class="panel"><div class="panel-header"><div class="panel-title">Erros do sistema (nada fica escondido)</div></div><div class="panel-body">${p.erros.length ? p.erros.map(e => `<div style="font-size:13px;padding:5px 0;border-bottom:1px solid var(--border)"><span style="color:var(--text2)">${esc((e.em || '').slice(8, 10) + '/' + (e.em || '').slice(5, 7) + ' ' + (e.em || '').slice(11, 16))} · ${esc(e.origem)} · ${esc(e.onde || '')}</span><br>${esc(e.tipo)}: ${esc(e.mensagem || '')}</div>`).join('') : 'Nenhum erro registrado.'}</div></div>
   <div class="panel"><div class="panel-header"><div class="panel-title">O que eu ainda não consigo (sem enrolar)</div></div><div class="panel-body"><ul style="margin:0;padding-left:18px;font-size:13px">${p.limites.map(l => `<li style="margin-bottom:6px">${esc(l)}</li>`).join('')}</ul>
     ${p.nao_soube.length ? `<div style="font-size:13px;margin-top:10px"><b>Últimas perguntas que não soube responder:</b> ${p.nao_soube.map(esc).join(' · ')}</div>` : ''}</div></div>`;
 }
@@ -5026,6 +5029,12 @@ async function mgIntelOS(estado) {
   const el = document.getElementById('mg-intel-os'); let r; try { r = await api('GET', '/api/morgana/conformidade?estado=' + estado); } catch (e) { return; }
   el.innerHTML = `<div style="max-height:360px;overflow:auto;margin-top:10px"><table class="table" style="width:100%;font-size:13px"><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Status</th><th>O que encontrei</th></tr></thead><tbody>${r.itens.map(i => `<tr><td>${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td>${esc(i.status || '—')}</td><td>${i.itens.map(x => esc(x.texto)).join('<br>')}</td></tr>`).join('') || '<tr><td colspan="5">Nenhuma.</td></tr>'}</tbody></table></div>`;
 }
+
+// ── Erros da tela vão para o registro do sistema (no máximo 5 por sessão) ──
+let _errosTela = 0;
+function relatarErroTela(onde, mensagem, detalhe) { if (_errosTela++ >= 5 || !TOKEN) return; try { api('POST', '/api/erro-cliente', { onde, mensagem, detalhe }, true).catch(() => {}); } catch (e) {} }
+window.addEventListener('error', ev => relatarErroTela((ev.filename || '').split('/').pop() + ':' + ev.lineno, ev.message, ev.error && ev.error.stack));
+window.addEventListener('unhandledrejection', ev => { const r = ev.reason || {}; if (/Sessão expirada|Failed to fetch|NetworkError/i.test(r.message || '')) return; relatarErroTela(location.hash, r.message || String(r), r.stack); });
 </script>
 </body>
 </html>

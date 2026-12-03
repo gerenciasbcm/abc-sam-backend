@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS ia_cobrancas (usuario_id INTEGER, dia TEXT, total INT
 CREATE TABLE IF NOT EXISTS ia_resumos (dia TEXT PRIMARY KEY, enviado_em TEXT);
 CREATE TABLE IF NOT EXISTS ia_conf_hist (dia TEXT PRIMARY KEY, conforme INTEGER, pendente INTEGER, divergencia INTEGER);
 CREATE TABLE IF NOT EXISTS ia_aprendizados (id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT, origem TEXT, texto TEXT, confianca TEXT);
+CREATE TABLE IF NOT EXISTS sis_erros (id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT, origem TEXT, onde TEXT, tipo TEXT, mensagem TEXT, detalhe TEXT, usuario_id INTEGER);
 CREATE TABLE IF NOT EXISTS ia_tempos (id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT, ms INTEGER, ok INTEGER);
 """
 _trava = threading.Lock()
@@ -51,6 +52,18 @@ def garantir(db):
             db.execute("ALTER TABLE ia_alertas_vigia ADD COLUMN " + col)
         except Exception:
             pass
+
+
+def registrar_erro(db, origem, onde, exc=None, mensagem=None, detalhe=None, usuario_id=None):
+    """Nada de falha silenciosa: todo erro inesperado fica guardado e aparece no painel Inteligência."""
+    try:
+        import traceback
+        det = detalhe or ("".join(traceback.format_exception(type(exc), exc, exc.__traceback__))[-1500:] if exc else None)
+        db.execute("INSERT INTO sis_erros (em, origem, onde, tipo, mensagem, detalhe, usuario_id) VALUES (?,?,?,?,?,?,?)",
+                   (_s(agora()), origem, (onde or "")[:200], type(exc).__name__ if exc else "aviso", (mensagem or str(exc) or "")[:400], det, usuario_id))
+        db.commit()
+    except Exception:
+        pass
 
 
 def aprendi(db, origem, texto, confianca="alta"):
@@ -302,8 +315,11 @@ def vigiar(db, origem="manual"):
         if origem == "manual" or (8 <= agora().hour < 18 and agora().weekday() < 6):   # não incomoda fora do expediente
             try:
                 avisos = _avisar_pessoas(db, conf, hoje); resumos = _resumo_gerente(db, conf, hoje)
-            except Exception:
-                pass
+            except Exception as e:
+                registrar_erro(db, "vigia", "avisos e resumo", e)
+        lim = _s(agora() - dt.timedelta(days=30))
+        db.execute("DELETE FROM ia_vigia WHERE inicio < ?", (_s(agora() - dt.timedelta(days=14)),))
+        db.execute("DELETE FROM ia_tempos WHERE em < ?", (lim,)); db.execute("DELETE FROM sis_erros WHERE em < ?", (_s(agora() - dt.timedelta(days=60)),))
         db.execute("UPDATE ia_vigia SET fim=?, os_analisadas=?, divergencias=?, achados_novos=?, achados_resolvidos=?, ms=? WHERE id=?",
                    (_s(agora()), conf["total"], conf["divergencia"], novos, resolvidos, int((time.time() - t0) * 1000), vid))
         db.commit()
@@ -311,11 +327,12 @@ def vigiar(db, origem="manual"):
     except Exception as e:
         db.rollback()
         db.execute("UPDATE ia_vigia SET fim=?, erro=?, ms=? WHERE id=?", (_s(agora()), str(e)[:300], int((time.time() - t0) * 1000), vid)); db.commit()
+        registrar_erro(db, "vigia", "vigiar", e)
         return {"ok": False, "erro": str(e)}
 
 
-def talvez(db_path):
-    """Chamado a cada uso do painel: se há gente online e a última vigia tem mais de INTERVALO_MIN, roda em segundo plano."""
+def talvez(db_path, origem="automatico (há usuário online)"):
+    """Chamado a cada uso do painel (ou pelo despertador externo): se a última vigia tem mais de INTERVALO_MIN, roda em segundo plano."""
     global _ultima_checagem
     if time.time() - _ultima_checagem < 60:
         return
@@ -330,7 +347,7 @@ def talvez(db_path):
             u = db.execute("SELECT inicio FROM ia_vigia ORDER BY id DESC LIMIT 1").fetchone()
             if u and u["inicio"] and u["inicio"] > _s(agora() - dt.timedelta(minutes=INTERVALO_MIN)):
                 return
-            vigiar(db, "automatico (há usuário online)")
+            vigiar(db, origem)
             db.close()
         except Exception:
             pass
@@ -364,6 +381,7 @@ def painel(db):
     return {
         "status": status, "ultima_atividade": ult["inicio"] if ult else None, "minutos_desde": minutos, "intervalo_min": INTERVALO_MIN, "online": on,
         "vigias_hoje": um("SELECT COUNT(*) n FROM ia_vigia WHERE inicio >= ?", hoje), "vigias_total": um("SELECT COUNT(*) n FROM ia_vigia"),
+        "online_chat": um("SELECT COUNT(*) n FROM chat_presenca WHERE visto_em >= ?", _s(agora() - dt.timedelta(seconds=90))),
         "falhas": um("SELECT COUNT(*) n FROM ia_vigia WHERE erro IS NOT NULL"),
         "os_analisadas": (ult or {}).get("os_analisadas") or 0, "conformidade": {"conforme": conf.get("conforme", 0), "pendente": conf.get("pendente", 0), "divergencia": conf.get("divergencia", 0)},
         "achados": achados, "achados_abertos": sum(1 for a in achados if a["estado"] == "aberto"),
@@ -382,6 +400,9 @@ def painel(db):
         "aprendizados": sorted([dict(r) for r in _q(db, "SELECT em, origem, texto, confianca FROM ia_aprendizados ORDER BY id DESC LIMIT 12")] +
                                [dict(r) for r in _q(db, "SELECT decidido_em AS em, 'ensinada pelo gerente' AS origem, 'Pergunta: ' || pergunta || ' → ' || substr(resposta,1,120) AS texto, 'alta' AS confianca FROM ia_regras WHERE status='aprovada' AND decidido_em IS NOT NULL ORDER BY id DESC LIMIT 8")],
                                key=lambda x: x["em"] or "", reverse=True)[:15],
+        "erros_7d": um("SELECT COUNT(*) n FROM sis_erros WHERE em >= ?", _s(agora() - dt.timedelta(days=7))),
+        "erros": [dict(r) for r in _q(db, "SELECT em, origem, onde, tipo, mensagem FROM sis_erros ORDER BY id DESC LIMIT 8")],
+        "origens_hoje": {r["origem"]: r["n"] for r in _q(db, "SELECT origem, COUNT(*) n FROM ia_vigia WHERE inicio >= ? GROUP BY origem", hoje)},
         "ia_externa_hoje": llm_n, "custo": "R$ 0,00: as análises são regras e consultas ao banco; a IA gratuita só entra em pergunta que eu não entendi.",
         "limites": ["Validação técnica (defeito x diagnóstico x IT do modelo): ainda não consigo. O painel recebe do GSPN só status, motivo, modelo, série e datas; não recebe o defeito relatado, o diagnóstico nem o reparo feito.",
                     "A Biblioteca tem poucos documentos e nenhum IT de reparo por modelo. Sem o IT anexado eu digo que não validei, não invento.",
@@ -430,6 +451,33 @@ def registrar(app, get_db, requer_auth, db_path):
         rows = db.execute("""SELECT c.so_nro, c.estado, c.itens, c.setor, o.cliente, o.modelo, o.status, o.criado FROM ia_conformidade c
                              LEFT JOIN gspn_os o ON o.so_nro=c.so_nro WHERE c.estado=? ORDER BY o.criado LIMIT 300""", (est,)).fetchall()
         return jsonify({"itens": [{**dict(r), "itens": json.loads(r["itens"] or "[]")} for r in rows]})
+
+    @app.route("/api/vigia/tick", methods=["GET", "POST"])
+    def intel_tick():
+        """Despertador externo (sem login, sem dados): só acorda a vigia se já passou o intervalo. Não devolve nenhuma informação."""
+        talvez(db_path, "despertador externo")
+        return jsonify({"ok": True})
+
+    @app.route("/api/erro-cliente", methods=["POST"])
+    @requer_auth()
+    def intel_erro_cliente():
+        b = request.get_json(silent=True) or {}
+        db = get_db(); garantir(db)
+        if (_q(db, "SELECT COUNT(*) n FROM sis_erros WHERE origem='tela' AND em >= ?", _s(agora() - dt.timedelta(minutes=10))) or [{"n": 0}])[0]["n"] < 20:
+            registrar_erro(db, "tela", str(b.get("onde") or "")[:200], mensagem=str(b.get("mensagem") or "")[:400], detalhe=str(b.get("detalhe") or "")[:1500], usuario_id=g.usuario_id)
+        return jsonify({"ok": True})
+
+    @app.errorhandler(Exception)
+    def _intel_erro(e):
+        from werkzeug.exceptions import HTTPException
+        if isinstance(e, HTTPException):
+            return e
+        try:
+            db = sqlite3.connect(db_path, timeout=10)
+            registrar_erro(db, "servidor", f"{request.method} {request.path}", e, usuario_id=getattr(g, "usuario_id", None)); db.close()
+        except Exception:
+            pass
+        return jsonify({"erro": "Erro interno. Já ficou registrado para correção."}), 500
 
     @app.before_request
     def _intel_t0():
