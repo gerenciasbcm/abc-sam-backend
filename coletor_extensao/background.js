@@ -29,7 +29,14 @@ async function enviar(corpo) {
   } catch (e) { return { ok: false, texto: 'sem conexão com o painel' }; }
 }
 
+// uma leitura por vez: duas ao mesmo tempo na mesma aba se atropelam (em 03/12 chegaram duas no mesmo segundo)
+let lendoDesde = 0;
 async function ler(manual, tentativa) {
+  if (Date.now() - lendoDesde < 5 * 60000) return { em: new Date().toLocaleString('pt-BR'), texto: 'Já estou lendo; aguarde terminar.', ok: true };
+  lendoDesde = Date.now();
+  try { return await lerDeFato(manual, tentativa); } finally { lendoDesde = 0; }
+}
+async function lerDeFato(manual, tentativa) {
   if (!manual && !expediente()) return guardar('Fora do expediente: não li.');
   const abas = (await chrome.tabs.query({ url: 'https://biz6.samsungcsportal.com/*' })).filter(t => (t.url || '').includes('/gspn/'));
   if (!abas.length) { const r = await enviar({ erro: 'GSPN não está aberto no Chrome da loja', versao: VERSAO }); return guardar('GSPN não está aberto. ' + r.texto, false); }
