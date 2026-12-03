@@ -1492,7 +1492,7 @@ def _pergunta_um(texto):
             return jsonify(kb)
     # Previsão, equipe e "o que mudou": inteligência avançada
     try:
-        pv = previsao.responder(db, texto, g.perfil, g.usuario_id, brt)
+        pv = previsao.responder(db, texto, g.perfil, g.usuario_id, brt, sync_gspn.SETOR_SQL)
         if pv:
             pv["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False); db.commit()
             return jsonify(morgana_voz.temperar(pv, nome, brt))

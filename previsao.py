@@ -243,6 +243,9 @@ def _vocab():
             itens, idf = cerebro._indice()
             for _i, p, _ts in itens:
                 v.update(w for w in _n(p).split() if len(w) >= 5)
+            import cerebro_base as _cb
+            for _perg, _resp in _cb.BASE:
+                v.update(w for w in _n(_resp).split() if len(w) >= 5)
         except Exception:
             pass
         _VOCAB = sorted(v)
@@ -258,7 +261,8 @@ def corrigir(texto, nomes=()):
         w = m.group(0); wn = _n(w)
         if len(wn) < 5 or any(c.isdigit() for c in w) or wn in conhecidos or w[0].isupper() and m.start() > 0:
             return w
-        c = difflib.get_close_matches(wn, v, n=1, cutoff=0.84)
+        c = [x for x in difflib.get_close_matches(wn, v, n=3, cutoff=0.7) if x[0] == wn[0] and abs(len(x) - len(wn)) <= 1 and sorted(x) == sorted(wn) or
+             (x[0] == wn[0] and abs(len(x) - len(wn)) <= 1 and difflib.SequenceMatcher(None, x, wn).ratio() >= 0.9)]
         return c[0] if c else w
     return re.sub(r"[A-Za-zÀ-ÿ]+", troca, texto)
 
@@ -300,7 +304,121 @@ def _resp_pessoa(db, pes, hoje):
     return {"ok": True, "tipo": "previsao", "resposta": txt, "pagina": "usuarios" if False else None}
 
 
-def responder(db, texto, perfil, uid, hoje):
+
+_SETORES = [("in home", "inhome"), ("inhome", "inhome"), ("balcao", "balcao"), ("mx", "mx"), ("dtv", "dtv"), ("tv", "dtv"), ("estoque", "estoque"), ("trocas", "troca"), ("troca", "troca")]
+
+
+def _setor_da_frase(tn):
+    for k, v in _SETORES:
+        if re.search(rf"\b{k}\b", tn):
+            return v
+    return None
+
+
+def _periodo_exec_ids(db, hoje, dias):
+    ini = (_d(hoje) - dt.timedelta(days=dias - 1)).isoformat()
+    return [r["id"] for r in _q(db, "SELECT id FROM gspn_execucoes WHERE status='ok' AND substr(concluida_em,1,10) >= ?", ini)]
+
+
+def _dados(db, tn, perfil, uid, hoje, setor_sql):
+    """Perguntas sobre números e listas: setor pior, sem fazer nada, urgência, entradas/saídas, tempo médio, qualidade dos dados."""
+    adm = perfil == "admin"
+    R = lambda txt, linhas=None, pagina=None: {"ok": True, "tipo": "previsao", "resposta": txt, **({"linhas": linhas} if linhas else {}), **({"pagina": pagina} if pagina else {})}
+    if re.search(r"\b(qual|que) setor (esta|ta|anda) (pior|mais atrasado|com mais atraso)|setor (mais atrasado|pior)\b", tn):
+        if not adm:
+            return R("Essa comparação entre setores é do gerente. Posso mostrar o seu setor se você perguntar quantas OS estão vencidas.")
+        rows = _q(db, f"SELECT {setor_sql} AS setor, COUNT(*) n, SUM(CASE WHEN o.app_data IS NOT NULL AND o.app_data < ? THEN 1 ELSE 0 END) v FROM gspn_os o WHERE o.ativa=1 GROUP BY 1", hoje)
+        rows = [r for r in rows if r["setor"] and r["setor"] != "pecas_chegada" and r["n"]]
+        if not rows:
+            return R("Ainda não tenho OS por setor para comparar.")
+        rows.sort(key=lambda r: -(r["v"] or 0) / r["n"])
+        top = rows[0]
+        return R(f"O setor mais atrasado é {top['setor']}: {top['v'] or 0} de {top['n']} OS vencidas ({(top['v'] or 0) / top['n']:.0%}).",
+                 [f"{r['setor']}: {r['v'] or 0} de {r['n']} vencidas ({(r['v'] or 0) / r['n']:.0%})" for r in rows[:6]], "fila")
+    if adm and re.search(r"\b(quem (esta|ta) (sem fazer nada|parado|livre|sem os|ocioso)|quem pode (pegar|ajudar)|quem tem folga)\b", tn):
+        liv = [x for x in carga(db, hoje) if x["livre"]]
+        if not liv:
+            return R("Ninguém está claramente com folga agora.")
+        return R("Com folga agora: " + ", ".join(f"{x['nome'].split()[0]} ({x['abertas']} abertas)" for x in liv[:6]) + ". Dá para passar OS para eles.")
+    if re.search(r"\b(tem|existe|ha)\b.*\b(urgente|urgentes|critic[ao]s?|grave|graves)\b|\bo que (esta|ta) (mais )?(urgente|critico|grave)\b", tn):
+        q = "" if adm else " AND t.responsavel_id=?"
+        rows = _q(db, f"""SELECT o.so_nro, o.cliente, o.modelo, o.status, o.app_data FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro
+            WHERE o.ativa=1 AND o.app_data IS NOT NULL AND o.app_data < ?{q} ORDER BY o.app_data LIMIT 5""", hoje, *([] if adm else [uid]))
+        if not rows:
+            return R("Nada vencido" + ("" if adm else " com você") + " no momento. Veja o que vence nos próximos dias perguntando: o que vai vencer?")
+        return R("O mais urgente são as OS que venceram há mais tempo:", [f"{r['so_nro']} · {r['cliente'] or '—'} · vencida em {r['app_data'][8:10]}/{r['app_data'][5:7]} · {r['status']}" for r in rows], "fila")
+    if re.search(r"\b(o que (aconteceu|rolou|houve)|como (foi|esta) (o dia|hoje))\b", tn):
+        ids = _periodo_exec_ids(db, hoje, 1)
+        if ids:
+            ent = _q(db, f"SELECT COUNT(*) n FROM gspn_os WHERE primeira_execucao IN ({','.join('?' * len(ids))})", *ids)[0]["n"]
+            sai = _q(db, f"SELECT COUNT(*) n FROM gspn_os WHERE ativa=0 AND ultima_execucao IN ({','.join('?' * len(ids))})", *ids)[0]["n"]
+            return R(f"Na leitura de hoje: entraram {ent} OS e saíram {sai}. Para ver a tendência, pergunte: o que mudou desde ontem?")
+        return R("Ainda não houve leitura do GSPN hoje, então não tenho o movimento do dia. A rotina roda às 09:40.")
+    if re.search(r"\b(quantas|quantos)\b.*\b(os|ordens)\b.*\b(entraram|chegaram|abriram|novas|foram abertas)\b|\bos novas\b", tn) or re.search(r"\b(quantas|quantos)\b.*\b(fecharam|sairam|encerraram|foram (fechadas|encerradas|concluidas)|concluidas)\b", tn):
+        dias = 7 if re.search(r"semana", tn) else 30 if re.search(r"\bmes\b", tn) else 1
+        ids = _periodo_exec_ids(db, hoje, dias)
+        rot = "hoje" if dias == 1 else "nos últimos 7 dias" if dias == 7 else "nos últimos 30 dias"
+        if not ids:
+            return R(f"Não tenho leituras do GSPN {rot} para contar.")
+        marc = ",".join("?" * len(ids))
+        ent = _q(db, f"SELECT COUNT(*) n FROM gspn_os WHERE primeira_execucao IN ({marc})", *ids)[0]["n"]
+        sai = _q(db, f"SELECT COUNT(*) n FROM gspn_os WHERE ativa=0 AND ultima_execucao IN ({marc})", *ids)[0]["n"]
+        return R(f"Pelas leituras do GSPN {rot}: entraram {ent} OS e saíram {sai} (encerradas ou entregues).")
+    if re.search(r"\b(tempo medio|quanto tempo (leva|demora)|media de dias)\b.*\b(reparo|os|conserto|atendimento)\b", tn):
+        rows = _q(db, "SELECT criado, ultima_execucao FROM gspn_os WHERE ativa=0 AND criado IS NOT NULL")
+        ex = {r["id"]: _d(r["concluida_em"]) for r in _q(db, "SELECT id, concluida_em FROM gspn_execucoes WHERE status='ok'")}
+        v = [(ex[r["ultima_execucao"]] - _d(r["criado"])).days for r in rows if r["ultima_execucao"] in ex and ex[r["ultima_execucao"]] and _d(r["criado"])]
+        v = [x for x in v if 0 <= x < 400]
+        if len(v) < 5:
+            return R("Ainda não tenho OS encerradas suficientes para calcular um tempo médio confiável. Conforme as leituras diárias acumulam, eu passo a responder.")
+        return R(f"Pelas {len(v)} OS que já saíram, o tempo típico entre abrir e sair é de ~{int(_mediana(v))} dia(s) (mediana); 3 em cada 4 saem em até {int(_p75(v))} dia(s). Considera a data em que o GSPN deixou de listar a OS.")
+    if re.search(r"\bquando\b.*\b(painel|dados|sistema|gspn)\b.*\b(atualiz|leu|le|lido|sincroniz)", tn) or re.search(r"\bultima (leitura|atualizacao)\b", tn):
+        r = _q(db, "SELECT concluida_em FROM gspn_execucoes WHERE status='ok' AND concluida_em IS NOT NULL ORDER BY id DESC LIMIT 1")
+        if not r:
+            return R("Ainda não há leitura do GSPN registrada.")
+        c = r[0]["concluida_em"]
+        return R(f"A última leitura boa do GSPN foi em {c[8:10]}/{c[5:7]} às {c[11:16]}. A próxima roda no próximo dia útil, às 09:40.")
+    if re.search(r"\bos\b.*\bsem (modelo|cliente|data|serie|responsavel)\b|\b(sem (modelo|cliente|data)).*\bos\b", tn):
+        campo = "modelo" if "modelo" in tn else "cliente" if "cliente" in tn else "serie" if "serie" in tn else "app_data"
+        if "responsavel" in tn:
+            return None
+        n = _q(db, f"SELECT COUNT(*) n FROM gspn_os WHERE ativa=1 AND ({campo} IS NULL OR {campo}='')")[0]["n"]
+        return R(f"{_plural(n, 'OS aberta está', 'OS abertas estão')} sem {'data de atendimento' if campo == 'app_data' else campo} nos dados do GSPN." + (" Isso costuma ser falha de cadastro; vale conferir no GSPN." if n else ""))
+    if re.search(r"\b(minhas tarefas|tarefas minhas|o que tenho de tarefa|tarefas de hoje)\b", tn):
+        rows = _q(db, "SELECT titulo, data_vencimento FROM tarefas WHERE status!='Concluído' AND responsavel_id=? ORDER BY data_vencimento LIMIT 8", uid)
+        if not rows:
+            return R("Você não tem tarefas abertas. Aproveite para adiantar a fila.")
+        return R(f"Você tem {_plural(len(rows), 'tarefa aberta', 'tarefas abertas')}:", [f"{r['titulo']} — {('vence ' + r['data_vencimento'][8:10] + '/' + r['data_vencimento'][5:7]) if r['data_vencimento'] else 'sem prazo'}" + (" (ATRASADA)" if r["data_vencimento"] and r["data_vencimento"] < hoje else "") for r in rows], "tarefas")
+    if re.search(r"\b(qual|quais) (cliente|clientes)\b.*\b(mais|varias)\b.*\bos\b|\bcliente com mais os\b", tn):
+        rows = _q(db, "SELECT cliente, COUNT(*) n FROM gspn_os WHERE ativa=1 AND cliente IS NOT NULL AND cliente<>'' GROUP BY cliente HAVING n>=2 ORDER BY n DESC LIMIT 5")
+        if not rows:
+            return R("Nenhum cliente tem mais de uma OS aberta agora.")
+        return R("Clientes com mais de uma OS aberta:", [f"{r['cliente']}: {r['n']} OS" for r in rows])
+    ms = re.search(r"\b(aguardam|aguardando|esperam|esperando)\b.*\b(cliente|clientes|peca|pecas)\b", tn)
+    if ms and re.search(r"\b(quais|quantas|quantos|liste|mostre|mostra|ver|tem)\b", tn):
+        chave = "cliente" if "cliente" in ms.group(2) else "peca"
+        filtro = "" if adm else " AND t.responsavel_id=?"
+        rows = _q(db, f"""SELECT o.so_nro, o.cliente, o.modelo, o.app_data FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro
+            WHERE o.ativa=1 AND lower(o.status) LIKE ?{filtro} ORDER BY (o.app_data IS NULL), o.app_data""", f"%{'cliente' if chave == 'cliente' else 'pe'}%", *([] if adm else [uid]))
+        rows = [r for r in rows] if chave == "cliente" else [r for r in rows]
+        if not rows:
+            return R(f"Nenhuma OS aguardando {chave}" + ("" if adm else " com você") + " agora.")
+        return R(f"{_plural(len(rows), 'OS aguarda', 'OS aguardam')} {chave}. As de prazo mais curto:", [f"{r['so_nro']} · {r['cliente'] or '—'} · {r['modelo'] or '—'}" + (f" · prazo {r['app_data'][8:10]}/{r['app_data'][5:7]}" if r["app_data"] else "") for r in rows[:6]], "fila")
+    setor = _setor_da_frase(tn)
+    if setor and re.search(r"\b(os|ordens)\b", tn) and re.search(r"\b(quantas|quantos|quais|mostra|mostre|liste|lista|ver|tem)\b", tn) and not re.search(r"\b(vencidas?|atrasadas?|sem responsavel|aguardando)\b", tn):
+        if not adm and perfil != setor and setor not in ("troca",):
+            return R("Você vê só as OS do seu setor. Posso mostrar as suas se perguntar: minhas OS.")
+        rows = _q(db, f"""SELECT o.so_nro, o.cliente, o.modelo, o.status, o.app_data FROM gspn_os o WHERE o.ativa=1 AND {setor_sql}=? ORDER BY (o.app_data IS NULL), o.app_data LIMIT 8""", setor)
+        tot = _q(db, f"SELECT COUNT(*) n FROM gspn_os o WHERE o.ativa=1 AND {setor_sql}=?", setor)[0]["n"]
+        if not tot:
+            return R(f"Nenhuma OS aberta no setor {setor} agora.")
+        _salvar_ctx(db, uid, "lista_setor", setor)
+        return R(f"O setor {setor} tem {_plural(tot, 'OS aberta', 'OS abertas')}. As de prazo mais curto:",
+                 [f"{r['so_nro']} · {r['cliente'] or '—'} · {r['modelo'] or '—'} · {r['status']}" + (f" · prazo {r['app_data'][8:10]}/{r['app_data'][5:7]}" if r["app_data"] else "") for r in rows], "fila")
+    return None
+
+
+def responder(db, texto, perfil, uid, hoje, setor_sql="o.area_auto"):
     """Perguntas de equipe, previsão e 'o que mudou'. Devolve dict ou None."""
     tn = _n(texto)
     if not tn:
@@ -346,6 +464,18 @@ def responder(db, texto, perfil, uid, hoje):
             return {"ok": True, "tipo": "previsao", "resposta": "Nenhuma OS" + ("" if adm else " sua") + " vence nos próximos 2 dias. Bom momento para adiantar as já vencidas."}
         return {"ok": True, "tipo": "previsao", "resposta": f"{_plural(len(v), 'OS vence', 'OS vencem')} nos próximos 2 dias. Resolva antes para não virarem atraso:",
                 "linhas": [f"{r['so_nro']} · {r['cliente'] or '—'} · vence {r['app_data'][8:10]}/{r['app_data'][5:7]} · {r['status']}" for r in v[:8]]}
+    r = _dados(db, tn, perfil, uid, hoje, setor_sql)
+    if r:
+        return r
+    if re.search(r"\b(pecas?|pedidos?)\b", tn) and re.search(r"\b(parad[ao]s?|pendentes?|atrasad[ao]s?|sem atender)\b", tn):
+        rows = _q(db, """SELECT pedido, descricao, previsao FROM gspn_pecas WHERE ultima_execucao=(SELECT MAX(ultima_execucao) FROM gspn_pecas)
+                         AND previsao IS NOT NULL AND previsao < ? ORDER BY previsao LIMIT 6""", hoje)
+        tot = _q(db, "SELECT COUNT(*) n FROM gspn_pecas WHERE ultima_execucao=(SELECT MAX(ultima_execucao) FROM gspn_pecas) AND previsao IS NOT NULL AND previsao < ?", hoje)
+        n = tot[0]["n"] if tot else 0
+        if not n:
+            return {"ok": True, "tipo": "previsao", "resposta": "Nenhum pedido de peça passou da previsão de chegada nos dados da última leitura."}
+        return {"ok": True, "tipo": "previsao", "resposta": f"{_plural(n, 'pedido de peça passou', 'pedidos de peça passaram')} da previsão de chegada. Os mais antigos:",
+                "linhas": [f"{r['pedido'] or '—'} · {(r['descricao'] or '')[:40]} · previsão {r['previsao'][8:10]}/{r['previsao'][5:7]}" for r in rows], "pagina": "pecaspend"}
     if re.search(r"\b(parad[ao]s?|estagnad[ao]s?|esquecid[ao]s?|travad[ao]s?|empacad[ao]s?|demorando)\b", tn):
         e = estagnadas(db, hoje, None if adm else uid, 8)
         if not e:

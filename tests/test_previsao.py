@@ -95,6 +95,18 @@ class Previsao(unittest.TestCase):
         r7 = ask(self.h["carlos"], "como está o Carlos?")
         self.assertNotEqual(r7.get("tipo"), "previsao")
 
+    def test_novas_perguntas_sem_resposta_generica(self):
+        qs = ["qual setor esta pior", "quem esta sem fazer nada", "tem alguma os urgente", "o que aconteceu hoje", "quais os aguardam cliente", "quantas os de tv",
+              "qual o tempo medio de reparo", "quando o painel atualizou", "quantas pecas paradas", "minhas tarefas", "tem os sem modelo",
+              "quantas os fecharam esta semana", "quantas os entraram hoje", "qunatas os vencidas tem", "qual a garantia do galaxy", "me avisa quando acabar"]
+        for q in qs:
+            r = self.c.post("/api/pergunta", headers=self.h["admin"], json={"texto": q}).get_json()
+            self.assertNotIn("prefiro admitir", r.get("resposta", ""), q)
+        r = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "qual setor esta pior"}).get_json()
+        self.assertIn("gerente", r["resposta"])
+        r = self.c.post("/api/pergunta", headers=self.h["admin"], json={"texto": "quantas pecas paradas"}).get_json()
+        self.assertNotIn("parada além do normal", r["resposta"])
+
     def test_correcao_vai_para_aprovacao(self):
         self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "quantas OS vencidas tem"})
         r = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "errado, o certo é: confira também as agendadas para hoje"}).get_json()

@@ -120,3 +120,7 @@ BASE = [
  (["o que e a central de ajuda", "onde fica a ajuda", "onde vejo o glossario"],
   "A Central de ajuda fica no menu: tem respostas rápidas e o significado dos termos. Cada tela também tem o botão ? ao lado do título."),
 ]
+
+
+from cerebro_base2 import BASE2  # noqa: E402
+BASE = BASE + BASE2
