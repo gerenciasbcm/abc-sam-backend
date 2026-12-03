@@ -202,3 +202,16 @@ def test_biblioteca_regras_samsung_viram_propostas_pendentes():
     import biblioteca as b
     rs = b.regras_do_documento("Introdução curta.\nO técnico deve registrar o reparo no GSPN em até 3 dias após a conclusão do atendimento.\nTexto qualquer sem regra nenhuma aqui.")
     assert len(rs) == 1 and "3 dias" in rs[0]
+
+
+def test_reflexao_samsung_sugere_a_partir_dos_informativos():
+    import sqlite3, reflexao, biblioteca
+    db = sqlite3.connect(":memory:"); db.row_factory = sqlite3.Row
+    reflexao.garantir(db); biblioteca.garantir(db)
+    db.execute("INSERT INTO bib_docs (arquivo_nome, tipo, codigo, versao, titulo, texto, ativo, oficial) VALUES ('x.pdf','ESI','20240019','1','T',?,1,1)",
+               ("O técnico deve concluir o reparo em garantia em até 5 dias após a entrada do aparelho na loja.",))
+    n = reflexao._samsung(db, "2026-12-03")
+    assert len(n) == 1
+    r = db.execute("SELECT * FROM ia_reflexoes WHERE id=?", (n[0],)).fetchone()
+    assert r["tipo"] == "samsung" and "5 dias" in r["hipotese"]
+    assert reflexao._samsung(db, "2026-12-03") == []   # não repete

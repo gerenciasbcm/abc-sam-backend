@@ -124,6 +124,47 @@ def _candidatas(db, hoje, m):
     return c
 
 
+# ---------- O que a Samsung define (ESI/IT da Biblioteca) x o que o painel faz ----------
+SABE_DO_PAINEL = [
+    (r"garantia|\bLP\b|\bEXLTP\b", 3, "Hoje o painel trata garantia (LP) com limite de 3 dias: urgente no dia 2 e prioridade máxima no dia 3."),
+    (r"or[cç]amento|aprova[cç]", 7, "Hoje o painel dá 7 dias para o cliente aprovar o orçamento (OW)."),
+]
+
+
+def _samsung(db, hoje, limite=4):
+    """Lê as regras dos informativos oficiais e sugere conferir o painel. Só sugere: nada muda sem o gerente."""
+    import re
+    try:
+        import biblioteca
+        regras = biblioteca.regras_samsung(db)
+    except Exception:
+        return []
+    cand = []
+    for d in regras:
+        rot = f"{d['tipo']} {d['codigo']}" + (f" v{d['versao']}" if d.get("versao") else "")
+        for fr in d["regras"]:
+            titulo = f"Samsung ({rot}): {fr[:90]}"
+            if db.execute("SELECT 1 FROM ia_reflexoes WHERE tipo='samsung' AND titulo=?", (titulo,)).fetchone():
+                continue
+            dias = [int(x) for x in re.findall(r"(\d+)\s*dias", fr)]
+            hint, div = "Ainda não sei se o painel cobra isso; vale conferir.", False
+            for pad, dref, txt in SABE_DO_PAINEL:
+                if re.search(pad, fr, re.I):
+                    hint = txt
+                    if dias and dref not in dias:
+                        hint += f" O informativo fala em {dias[0]} dias: pode haver diferença."; div = True
+                    break
+            cand.append((2 if div else (1 if dias else 0), titulo, fr, hint, rot))
+    cand.sort(key=lambda x: -x[0])
+    novas = []
+    for _, titulo, fr, hint, rot in cand[:limite]:
+        cur = db.execute("INSERT INTO ia_reflexoes (data, tipo, titulo, observacao, hipotese, sugestao) VALUES (?,?,?,?,?,?)",
+                         (hoje, "samsung", titulo, f"O informativo {rot} define: “{fr}”", "Minha leitura: " + hint,
+                          "Conferir se o painel segue isso. Se não seguir, me diga o que ajustar. O que a Samsung define é inegociável."))
+        novas.append(cur.lastrowid)
+    return novas
+
+
 def refletir(db, hoje):
     garantir(db)
     m = _snapshot(db, hoje)
@@ -153,6 +194,10 @@ def refletir(db, hoje):
                          (hoje, x["tipo"], x["titulo"], x["observacao"], x["hipotese"], x["sugestao"], x["metrica"], m.get(x["metrica"]),
                           (_d(hoje) + dt.timedelta(days=3)).isoformat()))
         novas.append(cur.lastrowid)
+    try:
+        novas += _samsung(db, hoje)
+    except Exception:
+        pass
     try:   # uma análise a mais, com IA gratuita, só se estiver ligada (1 chamada por dia)
         import llm
         if novas and not _recente(db, "analise_ia", hoje, 0):
@@ -217,7 +262,7 @@ def decidir(db, rid, acao, resposta=None, uid=None):
     if not r:
         return False
     if acao == "aceitar":
-        db.execute("UPDATE ia_reflexoes SET status='aceita' WHERE id=?", (rid,))
+        db.execute("UPDATE ia_reflexoes SET status=? WHERE id=?", ("feita" if r["tipo"] == "samsung" else "aceita", rid))
     elif acao == "descartar":
         db.execute("UPDATE ia_reflexoes SET status='descartada' WHERE id=?", (rid,))
     elif acao == "responder" and (resposta or "").strip():
