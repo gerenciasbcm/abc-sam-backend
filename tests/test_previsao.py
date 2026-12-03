@@ -413,6 +413,48 @@ class Previsao(unittest.TestCase):
         rr = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "o que fazer quando a tela do S23 tem linhas verdes?"}).get_json()
         self.assertIn("30000A", rr["resposta"])
 
+    def test_vida_ciclo_objetivos_e_diario(self):
+        H = self.h["admin"]
+        self.assertEqual(self.c.get("/api/morgana/vida", headers=self.h["carlos"]).status_code, 403)
+        p = self.c.get("/api/morgana/vida", headers=H).get_json()
+        self.assertTrue(p["ciclos"]); self.assertEqual(p["ciclos"][0]["notas"][0]["etapa"], "observar")
+        n = p["total_ciclos"]
+        # nada mudou: abrir de novo não cria ciclo (sem atividade artificial)
+        self.assertEqual(self.c.get("/api/morgana/vida", headers=H).get_json()["total_ciclos"], n)
+        # objetivo do gerente com número: nasce ativo, com valor inicial medido
+        r = self.c.post("/api/morgana/objetivos", headers=H, json={"titulo": "Zerar OS vencidas", "metrica": "vencidas", "alvo": 0, "prazo": dia(30)})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        o = next(x for x in r.get_json()["objetivos"]["ativos"] if x["titulo"] == "Zerar OS vencidas")
+        self.assertIsNotNone(o["inicial"]); self.assertIn("pct", o)
+        self.assertEqual(self.c.post("/api/morgana/objetivos", headers=H, json={"titulo": "x"}).status_code, 400)
+        with self.app.app.app_context():
+            import vida
+            db = self.app.get_db()
+            # sugestão dela nasce como proposta e só vale aprovada
+            oid = vida.criar_objetivo(db, HOJE, "Entender 85% das perguntas", "pct_entendidas", 85, dia(45), origem="morgana"); db.commit()
+            self.assertEqual(db.execute("SELECT status FROM ia_objetivos WHERE id=?", (oid,)).fetchone()[0], "proposto")
+            # achado: dúvidas velhas -> vira prioridade, vai para Reflexões e, quando some, é dado como resolvido e vira lição
+            import saber
+            saber.garantir(db)
+            for i in range(3):
+                db.execute("INSERT INTO ia_duvidas (chave, origem, pergunta, criada_em) VALUES (?,?,?,?)", (f"tv{i}", "teste", "Como faço X?", dia(-6) + " 10:00:00"))
+            db.commit()
+            r1 = vida.ciclo(db, HOJE, "teste")
+            self.assertTrue(r1 and r1["achados"] >= 1)
+            a = db.execute("SELECT * FROM ia_achados WHERE chave='duvidas_paradas'").fetchone()
+            self.assertEqual(a["status"], "aberto")
+            self.assertTrue(db.execute("SELECT 1 FROM ia_reflexoes WHERE tipo='vida_duvidas_paradas'").fetchone())
+            db.execute("UPDATE ia_duvidas SET status='respondida', respondida_em=? WHERE chave LIKE 'tv%'", (HOJE,)); db.commit()
+            r2 = vida.ciclo(db, HOJE, "teste")
+            self.assertEqual(db.execute("SELECT status FROM ia_achados WHERE chave='duvidas_paradas'").fetchone()[0], "resolvido")
+            self.assertTrue(db.execute("SELECT 1 FROM ia_experiencias WHERE chave='achado:duvidas_paradas'").fetchone())
+            self.assertIsNone(vida.ciclo(db, HOJE, "teste"))
+        self.assertEqual(self.c.post(f"/api/morgana/objetivos/{oid}", headers=H, json={"acao": "aprovar"}).status_code, 200)
+        rr = self.c.post("/api/pergunta", headers=H, json={"texto": "o que você fez hoje?"}).get_json()
+        self.assertEqual(rr.get("tipo"), "vida"); self.assertTrue(rr["linhas"])
+        rr = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "quais são suas limitações?"}).get_json()
+        self.assertEqual(rr.get("tipo"), "vida")
+
     def test_compat_peca_modelo(self):
         H = self.h["admin"]
         r = self.c.post("/api/pecas/compat", headers=H, json={"codigo": "bn98-07936a", "modelos": [{"modelo_cod": "UN43RU7100GXZD", "modelo": "UN43RU7100G"}, {"modelo_cod": "UN49RU7100GXZD", "modelo": "UN49RU7100G"}],

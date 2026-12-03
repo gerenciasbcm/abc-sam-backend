@@ -1487,6 +1487,15 @@ def _pergunta_um(texto):
             return jsonify(sb)
     except Exception:
         pass
+    try:   # ela conta do próprio diário, lições, objetivos, limitações e história
+        import vida
+        vv = vida.responder(db, texto, g.perfil, brt)
+        if vv:
+            vv["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
+            db.commit()
+            return jsonify(vv)
+    except Exception:
+        pass
     if g.perfil == "admin":
         try:
             import reflexao
@@ -1655,6 +1664,58 @@ def morgana_carinho():
 
 def _hoje_brt():
     return (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+
+@app.route("/api/morgana/vida", methods=["GET"])
+@requer_auth("admin")
+def morgana_vida():
+    """Diário, objetivos, lições e limitações da Morgana. Se algo mudou desde o último ciclo, ela roda um agora."""
+    import vida
+    db = get_db(); hoje = _hoje_brt()
+    try:
+        vida.ciclo(db, hoje, "painel")
+    except Exception:
+        pass
+    return jsonify(vida.painel(db, hoje))
+
+@app.route("/api/morgana/vida/pensar", methods=["POST"])
+@requer_auth("admin")
+def morgana_vida_pensar():
+    import vida
+    db = get_db(); hoje = _hoje_brt()
+    r = vida.ciclo(db, hoje, "pedido", forcar=True)
+    return jsonify({"ok": True, "ciclo": r, **vida.painel(db, hoje)})
+
+@app.route("/api/morgana/objetivos", methods=["POST"])
+@requer_auth("admin")
+def morgana_objetivo_criar():
+    import vida
+    b = request.get_json(silent=True) or {}
+    db = get_db(); hoje = _hoje_brt(); vida.garantir(db)
+    oid = vida.criar_objetivo(db, hoje, b.get("titulo"), b.get("metrica") or None, b.get("alvo"), b.get("prazo") or None, b.get("descricao"), uid=g.usuario_id)
+    if not oid:
+        return jsonify({"erro": "Preencha o objetivo. Se escolher um número, informe um alvo diferente do valor de hoje (se já está no alvo, não precisa de objetivo)."}), 400
+    db.commit()
+    return jsonify({"ok": True, "id": oid, **vida.painel(db, hoje)})
+
+@app.route("/api/morgana/objetivos/<int:oid>", methods=["POST"])
+@requer_auth("admin")
+def morgana_objetivo_decidir(oid):
+    import vida
+    db = get_db(); hoje = _hoje_brt(); vida.garantir(db)
+    if not vida.decidir_objetivo(db, oid, (request.get_json(silent=True) or {}).get("acao"), g.usuario_id, hoje):
+        return jsonify({"erro": "Objetivo ou ação inválida"}), 400
+    db.commit()
+    return jsonify({"ok": True, **vida.painel(db, hoje)})
+
+@app.route("/api/morgana/achados/<int:aid>", methods=["POST"])
+@requer_auth("admin")
+def morgana_achado_silenciar(aid):
+    import vida
+    db = get_db(); hoje = _hoje_brt(); vida.garantir(db)
+    if not vida.silenciar_achado(db, aid, hoje):
+        return jsonify({"erro": "Não encontrado"}), 404
+    db.commit()
+    return jsonify({"ok": True, **vida.painel(db, hoje)})
 
 @app.route("/api/morgana/reflexoes", methods=["GET"])
 @requer_auth("admin")

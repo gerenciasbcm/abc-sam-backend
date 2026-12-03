@@ -861,6 +861,18 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 .mgp-tip .li { padding:2px 0; } .mgp-tip .li span { color:#B9A6E0; }
 .mgp-tip .fim { margin-top:6px; padding-top:6px; border-top:1px solid rgba(185,166,224,.25); color:#A596C9; font-size:11.5px; }
 
+.vd-linha { display:grid; grid-template-columns:92px minmax(0,1fr); gap:12px; padding:8px 0; border-top:1px solid var(--border); font-size:13.5px; line-height:1.5; color:var(--text2); }
+.vd-linha:first-child { border-top:0; } .vd-linha b { color:var(--purple-ink); font-weight:700; }
+.vd-ciclo { background:var(--surface1); border:1px solid var(--border); border-radius:14px; padding:14px 18px; margin-bottom:12px; }
+.vd-ciclo h4 { margin:0 0 6px; font-size:14px; color:var(--text); display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.vd-ciclo h4 span { font-weight:500; font-size:12px; color:var(--text3); }
+.vd-passos { margin:6px 0 0; padding-left:20px; font-size:13.5px; color:var(--text2); line-height:1.55; }
+.vd-op { border-top:1px dashed var(--border2); margin-top:9px; padding-top:8px; font-size:13px; color:var(--text2); }
+.vd-prog { height:9px; border-radius:99px; background:var(--surface3); overflow:hidden; margin:10px 0 6px; position:relative; }
+.vd-prog i { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,#7C5CE6,#12A370); }
+.vd-form { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1.4fr) 90px 150px auto; gap:8px; align-items:center; }
+.vd-form input, .vd-form select { border:1px solid var(--border2); border-radius:10px; padding:9px 11px; background:var(--surface2); color:var(--text); font:inherit; font-size:13.5px; min-width:0; }
+@media (max-width:900px) { .vd-form { grid-template-columns:1fr 1fr; } .vd-linha { grid-template-columns:1fr; gap:2px; } }
 .bib-drop { display:block; text-align:center; padding:26px 20px; border:2px dashed var(--border2); border-radius:16px; background:var(--surface2); color:var(--text2); cursor:pointer; transition:border-color .15s, background .15s; }
 .bib-drop:hover, .bib-drop.over { border-color:var(--purple); background:var(--purple-soft); }
 .bib-drop b { display:block; color:var(--text); font-size:15px; margin-bottom:3px; }
@@ -1319,6 +1331,12 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
         <div id="mgp-hero-pensei"></div>
         <div id="mg-refl-painel" style="max-width:1040px"><div id="mg-refl"></div></div>
       </div>
+      <!-- ── Diário da Morgana (ciclo de vida, objetivos, lições) ── -->
+      <div class="page" id="page-diario">
+        <div id="mgp-hero-dia"></div>
+        <div id="mg-dia" style="max-width:1180px"></div>
+      </div>
+
       <!-- ── Biblioteca Samsung ── -->
       <div class="page" id="page-biblioteca">
         <div id="mgp-hero-bib"></div>
@@ -2165,6 +2183,7 @@ function construirSidebar() {
   ];
   morgana.push({ icon:'os', label:'Biblioteca', page:'biblioteca' });
   if (p === 'admin') morgana.push({ icon:'morgana', label:'Reflexões', page:'pensei' });
+  if (p === 'admin') morgana.push({ icon:'tarefas', label:'Diário', page:'diario' });
   if (['admin','estoque','balcao'].includes(p)) morgana.push({ icon:'estoque', label:'Aparelhos e peças', page:'radar' });
   const operacao = [];
   if (['admin','balcao'].includes(p)) operacao.push({ icon:'alert', label:'Entrada no GSPN (Balcão)', page:'ssambalcao' });
@@ -2271,6 +2290,7 @@ function navegarPara(page, sub = '') {
   if (page === 'duvidas')   mgDuvidas();
   if (page === 'radar')     mgTop();
   if (page === 'biblioteca') mgBib();
+  if (page === 'diario')    mgDiario();
   if (page === 'pensei')    mgReflexoes();
   if (page === 'tarefas')   carregarTarefas();
   if (page === 'ordens')    carregarOrdens(sub);
@@ -3005,6 +3025,64 @@ async function mgDuvidas() {
 }
 
 
+let VD = null;
+async function mgDiario(pensar) {
+  const box = document.getElementById('mg-dia'); if (!box) return;
+  let r; try { r = pensar ? await api('POST', '/api/morgana/vida/pensar') : await api('GET', '/api/morgana/vida'); } catch (e) { toast(e.message, 'erro'); return; }
+  VD = r; vdDesenhar(); if (pensar) toast('Pensei de novo. Veja o diário.');
+}
+function vdData(d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) : ''; }
+function vdDesenhar() {
+  const r = VD, box = document.getElementById('mg-dia'), o = r.objetivos, h = r.historia;
+  document.getElementById('mgp-hero-dia').innerHTML = mgHero('Diário da Morgana', 'O que eu observei, pensei, aprendi e planejei. Eu sugiro e anoto; quem decide é você.',
+    [{ n: h.dias, l: 'dias no painel' }, { n: r.total_ciclos, l: 'ciclos' }, { n: r.achados.length, l: 'prioridades', alerta: r.achados.some(a => a.gravidade >= 4) }, { n: o.ativos.length, l: 'objetivos' }, { n: r.licoes.length, l: 'lições' }],
+    `<button class="mgp-ouro" onclick="mgDiario(true)">Pensar agora</button>`);
+  const ach = r.achados.map(a => {
+    const op = a.opcoes[a.escolhida] || a.opcoes[0] || {}, outras = a.opcoes.filter((x, i) => i !== a.escolhida);
+    const acc = a.gravidade >= 4 ? '#E5484D' : a.gravidade === 3 ? '#E2A12B' : '#3b82f6';
+    return `<div class="mgp-card" style="--acc:${acc}"><div class="mgp-top"><span class="mgp-pill">${a.gravidade >= 4 ? 'Importante' : a.gravidade === 3 ? 'Atenção' : 'Para saber'}</span><span class="mgp-tempo" style="animation:none">${a.dias_vistos > 1 ? 'há ' + a.dias_vistos + ' dias' : 'novo'}</span></div>
+      <p class="mgp-q">${esc(a.titulo)}</p><div class="mgp-texto">${esc(a.detalhe)}</div>
+      <div class="mgp-texto"><i>O que eu sugiro:</i> <b>${esc(op.acao || '')}</b></div>
+      <div class="mgp-texto"><i>Benefício:</i> ${esc(op.beneficio || '')}. <i>Risco:</i> ${esc(op.risco || '')}.</div>
+      ${(op.passos || []).length ? `<ol class="vd-passos">${op.passos.map(p => `<li>${esc(p)}</li>`).join('')}</ol>` : ''}
+      ${a.trocas ? `<div class="bib-aviso">${esc(a.motivo || '')}</div>` : ''}
+      ${outras.length ? `<div class="vd-op"><i>Também comparei:</i> ${outras.map(x => `${esc(x.acao)} (risco: ${esc(x.risco.toLowerCase())})`).join('; ')}.</div>` : ''}
+      <div class="mgp-bot"><button class="mgp-ghost" onclick="vdSilenciar(${a.id})">Não me avise disso por 30 dias</button></div></div>`;
+  }).join('');
+  const objCard = x => {
+    const temN = x.pct !== undefined && x.pct !== null, prop = x.status === 'proposto';
+    return `<div class="mgp-card" style="--acc:${prop ? '#E2A12B' : x.ritmo === 'atrasado' ? '#E5484D' : '#12A370'}"><div class="mgp-top"><span class="mgp-pill">${prop ? 'Sugestão minha' : x.status === 'pausado' ? 'Pausado' : x.status === 'concluido' ? 'Cumprido' : x.origem === 'morgana' ? 'Aprovado por você' : 'Definido por você'}</span>${x.prazo ? `<span class="mgp-tempo" style="animation:none">até ${vdData(x.prazo)}</span>` : ''}</div>
+      <p class="mgp-q">${esc(x.titulo)}</p>
+      ${prop ? `<div class="mgp-texto"><i>Por quê:</i> ${esc(x.motivo || '')}</div><div class="mgp-texto"><i>Risco:</i> ${esc(x.risco || '')}</div>` : ''}
+      ${temN && !prop ? `<div class="vd-prog"><i style="width:${x.pct}%"></i></div><div class="mgp-sub">Começou em ${x.inicial}, está em <b>${x.atual}</b>, alvo ${x.alvo}. ${x.pct}% do caminho${x.ritmo && x.ritmo !== 'sem prazo' ? ', ' + x.ritmo : ''}.${x.pct < 100 ? ' Próximo marco: ' + x.marco + '.' : ''}</div>` : ''}
+      ${!temN && !prop && x.descricao ? `<div class="mgp-texto">${esc(x.descricao)}</div>` : ''}
+      <div class="mgp-bot">${prop ? `<button class="mgp-ouro" onclick="vdObj(${x.id},'aprovar')">Aprovar</button><button class="mgp-ghost" onclick="vdObj(${x.id},'recusar')">Recusar</button>`
+        : x.status === 'concluido' ? '' : `<button class="mgp-ghost" onclick="vdObj(${x.id},'concluir')">Dar como cumprido</button><button class="mgp-ghost" onclick="vdObj(${x.id},'${x.status === 'pausado' ? 'retomar' : 'pausar'}')">${x.status === 'pausado' ? 'Retomar' : 'Pausar'}</button><button class="mgp-ghost" onclick="vdObj(${x.id},'arquivar')">Tirar</button>`}</div></div>`;
+  };
+  const objs = [...o.propostos, ...o.ativos, ...o.concluidos];
+  const form = `<div class="mgp-card" style="--acc:#7C5CE6;margin-bottom:14px"><div class="mgp-texto" style="margin-bottom:9px">Crie um objetivo e eu acompanho todo dia. Se escolher um número, eu meço sozinha e aviso quando sair do ritmo.</div>
+    <div class="vd-form"><input id="vd-t" placeholder="Objetivo (ex.: zerar OS vencidas)" maxlength="160"><select id="vd-m"><option value="">Sem número (eu só lembro)</option>${r.metricas.map(m => `<option value="${m.chave}">${esc(m.nome)}${m.atual !== null && m.atual !== undefined ? ' (hoje ' + m.atual + ')' : ''}</option>`).join('')}</select><input id="vd-a" type="number" placeholder="Alvo"><input id="vd-p" type="date"><button class="mgp-ouro" onclick="vdCriar()">Criar</button></div></div>`;
+  const nomes = Object.fromEntries(r.etapas);
+  const diario = r.ciclos.map(c => `<div class="vd-ciclo"><h4>${vdData(c.data)} às ${c.hora} <span>${{ leitura: 'depois da leitura do GSPN', painel: 'quando você abriu esta página', pedido: 'porque você pediu', agendado: 'tarefa diária', automatico: 'sozinha' }[c.origem] || c.origem}${c.tipo === 'leve' ? ' · ciclo leve' : ''}</span></h4>${c.notas.map(n => `<div class="vd-linha"><b>${nomes[n.etapa] || n.etapa}</b><span>${esc(n.texto)}</span></div>`).join('')}</div>`).join('');
+  const lic = r.licoes.map(l => `<div class="mgp-linha">${esc(l.licao)}</div>`).join('');
+  const marcos = h.marcos.map(m => `<div class="mgp-linha"><b>${vdData(m.data)}/${m.data.slice(0, 4)}</b> ${esc(m.texto)}</div>`).join('');
+  const niv = { sozinha: 'Faço sozinha', aprovacao: 'Só com sua aprovação', proibida: 'Nunca faço' };
+  box.innerHTML = `<div class="mgp-sec">Prioridades <em>${r.achados.length}</em></div>` + (ach ? `<div class="mgp-grid" style="grid-template-columns:repeat(auto-fill,minmax(380px,1fr))">${ach}</div>` : mgVazio('Nada pedindo atenção', 'Olhei o que consigo ver e não achei problema. Quando achar, aparece aqui com benefício e risco.'))
+    + (r.resolvidos.length ? `<div class="mgp-nota-fim" style="text-align:left">Deixou de ser problema: ${r.resolvidos.map(x => esc(x.titulo) + ' (' + vdData(x.resolvido_em) + ')').join('; ')}.</div>` : '')
+    + `<div class="mgp-sec">Objetivos <em>${o.ativos.length}</em></div>` + form + (objs.length ? `<div class="mgp-grid">${objs.map(objCard).join('')}</div>` : '')
+    + `<div class="mgp-sec">Diário</div>` + (diario || mgVazio('Diário em branco', 'Meu primeiro ciclo roda na próxima leitura do GSPN.'))
+    + `<div class="mgp-sec">Quem eu sou</div><div class="mgp-grid">
+      <div class="mgp-card" style="--acc:#12A370"><div class="mgp-top"><b style="font-size:16px">O que a experiência me ensinou</b></div>${lic || '<div class="mgp-texto">Ainda não tenho resultado medido suficiente. Eu só chamo de lição o que os números confirmam.</div>'}</div>
+      <div class="mgp-card" style="--acc:#7C5CE6"><div class="mgp-top"><b style="font-size:16px">Minha história</b></div>${marcos || '<div class="mgp-texto">Começa agora.</div>'}</div>
+      <div class="mgp-card" style="--acc:#E2A12B"><div class="mgp-top"><b style="font-size:16px">Minhas limitações</b></div>${r.limitacoes.map(l => `<div class="mgp-linha">${esc(l)}</div>`).join('')}</div>
+      <div class="mgp-card" style="--acc:#3b82f6"><div class="mgp-top"><b style="font-size:16px">Regras que eu sigo</b></div>${r.regras.map(x => `<div class="mgp-linha"><b>${niv[x.nivel] || x.nivel}:</b> ${esc(x.descricao)}</div>`).join('')}</div></div>`;
+}
+async function vdCriar() {
+  const g = k => document.getElementById('vd-' + k).value.trim();
+  try { VD = await api('POST', '/api/morgana/objetivos', { titulo: g('t'), metrica: g('m'), alvo: g('a'), prazo: g('p') }); vdDesenhar(); toast('Objetivo criado. Eu acompanho daqui.'); } catch (e) { toast(e.message, 'erro'); }
+}
+async function vdObj(id, acao) { try { VD = await api('POST', '/api/morgana/objetivos/' + id, { acao }); vdDesenhar(); } catch (e) { toast(e.message, 'erro'); } }
+async function vdSilenciar(id) { try { VD = await api('POST', '/api/morgana/achados/' + id, {}); vdDesenhar(); toast('Combinado. Volto a olhar isso em 30 dias.'); } catch (e) { toast(e.message, 'erro'); } }
 let BIB_DOCS = [];
 async function mgBib() {
   const adm = USUARIO && USUARIO.perfil === 'admin';

@@ -660,6 +660,11 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             reflexao.rotina(db, datetime.now(BRT).strftime("%Y-%m-%d")); db.commit()
         except Exception:
             pass
+        try:   # ciclo de vida da Morgana: observa o que mudou, planeja, anota no diário (só sugere)
+            import vida
+            vida.ciclo(db, datetime.now(BRT).strftime("%Y-%m-%d"), "leitura")
+        except Exception:
+            pass
         return jsonify({"execucao_id": ex, "total_os_consultadas": len(os_in), "novas_os": novas, "os_atualizadas": atual,
                         "os_saidas_pendentes": saidas, "os_atrasadas": atrasadas, "pecas_atualizadas": pecas_atual,
                         "os_ativas_no_abc_sam": total_os}), 201
