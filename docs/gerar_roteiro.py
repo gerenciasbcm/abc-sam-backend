@@ -17,6 +17,7 @@ passos = [
  ("2:15", "Prazos LP x OW", "Prazos LP x OW", "LP: 3 dias. OW: 7 dias para o cliente aprovar. O sistema avisa antes de vencer."),
  ("2:45", "Estoque e peças paradas", "Estoque e Peças pendentes (GSPN)", "Custo real pago no GSPN, filtros Loja / Técnico / Técnico sem nome. Peças pendentes há 10+ dias sem OS vinculada."),
  ("3:30", "Perguntar à Morgana", "Morgana", "Ex.: \"resumo do dia\". Ela responde só com dados do painel e aceita sugestões."),
+ ("3:45", "Morgana como gestora", "Avisos da Morgana + registro de contato", "Ela avisa cada pessoa do que é dela, sugere o próximo passo e dicas, e o gerente recebe o resumo da manhã no Teams. Frise: hipóteses, não certezas."),
  ("4:00", "Segurança e perfis", "Usuários", "Cada pessoa vê só o seu setor. Financeiro e administração só com o gerente. Testado por perfil."),
  ("4:30", "Fechamento e próximos passos", "Central de ajuda + Reportar um problema", "Versão beta: manual em PDF e guias por setor já prontos. O retorno dos funcionários entra pelo botão Reportar um problema."),
 ]

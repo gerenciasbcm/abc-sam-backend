@@ -14,6 +14,8 @@ B = ParagraphStyle("b", parent=P, leftIndent=14, bulletIndent=2)
 COMUM = ["Entre em abcsam.pythonanywhere.com/painel com seu usuário. No primeiro acesso, troque a senha provisória.",
          "Comece pelo <b>Dashboard</b> e por <b>Minhas Tarefas</b>: é o que precisa de você hoje.",
          "Se a OS estiver no setor errado ou sem responsável, avise o gerente.",
+         "Abra <b>Avisos da Morgana</b>: ela diz o que é seu, o próximo passo e dicas. Marque Feito, Adiar ou Pedir ajuda.",
+         "Na fila, registre cada contato com o cliente (atendeu, não atendeu, recado).",
          "O painel só consulta o GSPN. Toda ação no GSPN continua sendo sua."]
 SETORES = [
  ("Balcão", "Sua fila: <b>Minha fila GSPN</b>, <b>Fila - Trocas</b> e <b>Trade Up</b>",

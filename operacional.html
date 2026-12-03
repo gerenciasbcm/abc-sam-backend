@@ -2604,6 +2604,9 @@ const GLOSSARIO = [
   ['Trade Up', 'Troca de aparelho com abatimento de valor.'],
   ['Estoque técnico', 'Peças que estão com um técnico, fora da prateleira da loja.'],
   ['MAP', 'Custo médio da peça no GSPN.'],
+  ['Avisos da Morgana', 'Mensagens da Morgana com o que precisa de você, o próximo passo e dicas. Você marca feito, adia ou pede ajuda.'],
+  ['Contato com cliente', 'Registro de ligação ou mensagem feita na OS (atendeu, não atendeu, recado). Evita cobrança repetida.'],
+  ['Resumo da manhã', 'Mensagem diária no Teams com o panorama da operação, enviada após a leitura do GSPN.'],
   ['MA / MIGU / PEDIDOMA', 'Finais usados em pedidos de peças que não têm OS ligada. Entram na lista de peças pendentes.']
 ];
 const FAQ = [
@@ -2613,6 +2616,10 @@ const FAQ = [
   ['O painel altera algo no GSPN?', 'Não. Ele só consulta. Toda ação no GSPN continua sendo feita por você.'],
   ['O que significa a faixa amarela no Dashboard?', 'Os dados do GSPN foram lidos há mais de um dia. Confira no GSPN antes de decidir.'],
   ['A Morgana não entendeu minha pergunta.', 'Tente com outras palavras e marque "Não ajudou". Você também pode escrever "sugestão: ..." para ensinar algo novo ao gerente.'],
+  ['O que são os Avisos da Morgana?', 'Mensagens da Morgana sobre o que é seu: OS vencidas, tarefas atrasadas, reparo completo sem aviso ao cliente e dicas. Abra em "Avisos da Morgana", siga o passo sugerido e marque como feito. Pode adiar ou pedir ajuda ao gerente.'],
+  ['Como registro que falei com o cliente?', 'Na fila, use os botões de contato da OS (atendeu, não atendeu, deixei recado etc.). A Morgana usa esse registro para não cobrar de novo e para avisar quando o cliente não responde.'],
+  ['Como recebo os avisos fora do painel?', 'Em Avisos, ative as notificações do navegador (funcionam com o painel aberto). O gerente também pode ligar o resumo da manhã no Teams em Sincronização GSPN.'],
+  ['O que posso perguntar à Morgana?', 'Resumo do dia, quem está sobrecarregado, o que vence em uma data, o que mudou desde ontem, por que uma OS atrasa, feriados e prioridades. Se ela errar, escreva "errado, o certo é ..." e o gerente aprova.'],
   ['Encontrei um erro.', 'Use "Reportar um problema" no fim do menu e conte o que aconteceu. A tela em que você está vai junto.']
 ];
 function carregarAjudaCentral() {
@@ -2626,6 +2633,7 @@ function carregarAjudaCentral() {
 
 const AJUDA = {
   dashboard: '<b>O que é:</b> o resumo do que precisa de você hoje: prazos vencidos, o que vence hoje, peças esperando e OS paradas. <b>O que fazer:</b> comece pelo que está em vermelho. O card "A Morgana percebeu" aponta o que merece atenção: use <b>Útil</b> ou <b>Ignorar</b> para ela aprender o que importa. <b>Dica:</b> pergunte algo à Morgana, por exemplo "resumo do dia". Se aparecer uma faixa amarela no topo, os dados do GSPN estão velhos: confira no GSPN antes de decidir.',
+  mensagens: '<b>O que é:</b> os avisos da Morgana sobre o que é seu: vencidas, tarefas, reparo completo sem aviso ao cliente e dicas. <b>O que fazer:</b> siga o passo sugerido e marque Feito; use Adiar se não der agora ou Pedir ajuda para chamar o gerente. <b>Dica:</b> ative as notificações do navegador para ser avisado com o painel aberto.',
   morgana: '<b>O que é:</b> a assistente do sistema. Ela responde só com o que está no painel e não inventa. <b>O que fazer:</b> escreva a pergunta como falaria com um colega, por exemplo "quantas OS vencem hoje?". Depois marque se ajudou ou não: é assim que ela aprende. <b>Dica:</b> escreva "sugestão: ..." para enviar uma ideia ao gerente.',
   ssambalcao: '<b>O que é:</b> OS que já existem no SSAM mas ainda não têm entrada no GSPN. <b>O que fazer:</b> dê a entrada no GSPN. Na próxima leitura o sistema confere sozinho e tira a OS da lista. <b>Dica:</b> só aparecem OS com até 30 dias; as mais antigas provavelmente não precisam de entrada.',
   prazos: '<b>O que é:</b> o controle dos dois prazos que mais geram problema. <b>LP</b> é garantia: o limite é 3 dias (dia 2 é urgente, dia 3 é prioridade máxima, depois disso vira EXLTP). <b>OW</b> é orçamento: o cliente tem 7 dias para aprovar. <b>O que fazer:</b> resolva primeiro as mais urgentes. O sistema só consulta e cria tarefas; nada é alterado no GSPN e nenhuma mensagem é enviada ao cliente.',
