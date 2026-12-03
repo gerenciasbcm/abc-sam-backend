@@ -1681,7 +1681,7 @@ function finGeralHtml(f) {
     + finCard('Aportes realizados', f.aportes_total, 'Dinheiro depositado para cobrir peças.', 'neutro')
     + finCard('Custos totais das peças', f.custo_total, 'Soma dos custos de todos os meses.', 'neutro')
     + finCard('Falta aportar', f.pendente, Number(f.excedente_aportes) > 0 ? `Aportes passam dos custos em ${fmtBRLPlain(Number(f.excedente_aportes))}.` : 'Só acompanhamento: custos das peças − aportes. Não reduz o lucro real.', Number(f.pendente) > 0.005 ? 'alerta' : 'bom')
-    + finCard('Lucro real total do ano', disp, 'Lucro líquido − aportes efetivamente realizados. O que falta aportar não é descontado.', disp < 0 ? 'ruim' : 'bom')
+    + finCard('Lucro real total do ano', disp, 'Lucro líquido + custo total das peças − aportes realizados. O custo só é descontado quando aportado.', disp < 0 ? 'ruim' : 'bom')
     + `</div>` + finBarra(f)
     + `<div style="font-size:11px;color:var(--text3);margin:-6px 0 18px">Situação: <b>${{ prejuizo: 'prejuízo', lucro_com_pendencia: 'lucro, com custos pendentes', lucro_coberto: 'lucro, custos cobertos', zerado: 'resultado zerado' }[f.situacao] || ''}</b> · posição em ${dataBR(f.ate)}</div>`;
 }
