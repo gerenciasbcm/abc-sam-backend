@@ -129,7 +129,7 @@ REGRAS = [("pago", _regra_pago), ("lucro_aporte", _regra_lucro_aporte), ("valore
           ("cliente_espera", _regra_cliente_espera), ("orcamento_7dias", _regra_orcamento_7dias), ("peca", _regra_peca)]
 
 
-def _dados_da_os(db, msgs):
+def _dados_da_os(msgs, db):
     """Confere no painel as OS citadas. Só fatos que existem."""
     for m in reversed(msgs):
         for num in RE_OS.findall(m["texto"] or ""):
@@ -141,6 +141,42 @@ def _dados_da_os(db, msgs):
             if r:
                 return m, (f"Conferi no painel a OS {num}: status {r['status'] or '—'}, motivo {r['motivo'] or '—'}"
                            + (f", prazo do atendimento {r['app_data'][:10]}" if r["app_data"] else "") + ". (Dado do GSPN lido na última atualização.)"), "os_" + n
+    return None
+
+
+RE_PEDE_DOC = re.compile(r"(algu[eé]m (tem|sabe|viu)|\btem (o|a|um|uma)\b|onde (est[aá]|fica|acho|encontro)|cad[eê]|preciso d[oa]|procurando|qual (o|a|[eé] o|[eé] a)|manda(r)? (o|a))[^.!?]{0,30}\b(it|esi|manual|guia|informativo|documento)\b", re.I)
+RE_NOME_DOC = re.compile(r"\b(?:it|esi|manual|guia|informativo|documento)\s+(?:d[eoa]s?\s+)?([\w\-./]{2,40})", re.I)
+
+
+def _norm(t):
+    import unicodedata
+    return unicodedata.normalize("NFKD", (t or "").lower()).encode("ascii", "ignore").decode()
+
+
+def _dado_documento(msgs, db):
+    """Alguém procura um IT/ESI/manual: confere na Biblioteca da Morgana (só fatos que existem)."""
+    for m in reversed(msgs):
+        t = m["texto"] or ""
+        if not RE_PEDE_DOC.search(t):
+            continue
+        mm = RE_NOME_DOC.search(t)
+        kw = _norm(mm.group(1)) if mm else ""
+        if len(kw) < 3 or kw in ("que", "para", "com", "uma", "isso", "esse", "essa", "aqui"):
+            continue
+        try:
+            docs = db.execute("SELECT tipo, codigo, versao, titulo, resumo, texto FROM bib_docs WHERE ativo=1").fetchall()
+        except Exception:
+            return None
+        achados = [d for d in docs if kw in _norm(f"{d['tipo']} {d['codigo']} {d['titulo']}") or kw in _norm((d["texto"] or "")[:3000])]
+        achados.sort(key=lambda d: 0 if kw in _norm(f"{d['codigo']} {d['titulo']}") else 1)
+        if achados:
+            d = achados[0]
+            resumo = (d["resumo"] or "").strip().replace("\n", " ")[:260]
+            extra = f" Resumo: {resumo}" if resumo else ""
+            return m, (f"Tenho sim! Na Biblioteca está {d['tipo']} {d['codigo']}" + (f" (versão {d['versao']})" if d["versao"] else "") + f" — {d['titulo'] or 'sem título'}."
+                       f"{extra} Para ler, abra Morgana > Biblioteca; para tirar dúvida do conteúdo, pergunte aqui com @Morgana."), "doc_" + kw
+        return m, (f"Procurei na Biblioteca por “{mm.group(1)}” e não achei nenhum documento com esse nome ou código. "
+                   "Se você tem o arquivo, anexe em Morgana > Biblioteca que eu passo a conhecer."), "doc_" + kw
     return None
 
 
@@ -169,9 +205,13 @@ def analisar(db, conversa_id):
             r = None
         if r:
             candidatos.append((chave, r[0], r[1]))
-    d = _dados_da_os(db, novas)
-    if d:
-        candidatos.append((d[2], d[0], d[1]))
+    for f in (_dados_da_os, _dado_documento):
+        try:
+            d = f(novas, db)
+        except Exception:
+            d = None
+        if d:
+            candidatos.append((d[2], d[0], d[1]))
     for chave, gatilho, texto in candidatos:
         ja = db.execute("SELECT id, estado, resolvido_msg FROM chat_avisos WHERE conversa_id=? AND chave=? ORDER BY id DESC LIMIT 1", (conversa_id, chave)).fetchone()
         if ja and (ja["estado"] == "aberto" or gatilho["id"] <= (ja["resolvido_msg"] or 0)):

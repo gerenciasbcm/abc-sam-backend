@@ -116,6 +116,20 @@ class Chat(unittest.TestCase):
         self.enviar("a", cid, "@Morgana quanto é 2 + 2?")
         self.assertTrue(len([m for m in self.msgs("a", cid) if m["morgana"]]) >= 3)
 
+    def test_morgana_acha_documento_na_biblioteca(self):
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            import biblioteca; biblioteca.garantir(db)
+            db.execute("INSERT INTO bib_docs (arquivo_nome, tipo, codigo, versao, titulo, texto, ativo, oficial) VALUES ('g.pdf','DOC','DOC-GUIA-DO-STCM','1.5','Guia de utilização do STCM','texto sobre stcm',1,1)")
+            db.commit()
+        cid = self._grupo()
+        self.enviar("a", cid, "alguem tem o it de stcm ?")
+        t = [m["texto"] for m in self.msgs("b", cid) if m["morgana"]]
+        self.assertTrue(t and "Tenho sim" in t[0] and "STCM" in t[0])
+        cid2 = self._grupo()
+        self.enviar("a", cid2, "alguem tem o manual de zzqwx ?")
+        self.assertTrue(any("não achei" in m["texto"] for m in self.msgs("b", cid2) if m["morgana"]))
+
     def test_orcamento_7_dias_cita_samsung(self):
         cid = self._grupo()
         self.enviar("a", cid, "O orçamento tem 7 dias para o cliente aprovar")
