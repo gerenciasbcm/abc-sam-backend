@@ -830,6 +830,8 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 .eq-nums b { color: #1f3a5f; font-size: 15px; }
 .eq-nums .eq-venc b { color: #b3261e; }
 .mg-instalar { margin: 12px 0 4px; width: 100%; background: #F2B84B; color: #1E1530; border: 0; border-radius: 12px; padding: 13px; font-weight: 700; font-size: 15px; cursor: pointer; }
+.modo-morgana #mm-voltar { display: none; }
+.modo-morgana.mm-fora #mm-voltar { display: block; position: sticky; top: 0; z-index: 9990; width: 100%; background: #1E1530; color: #F2B84B; border: 0; padding: 14px 16px; font-weight: 700; font-size: 15px; text-align: left; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -1888,6 +1890,14 @@ let _subAtual    = '';
 
 function navegarPara(page, sub = '') {
   try { iniciarAjuda(); } catch (e) {}
+  if (window.MODO_MORGANA) {   // aplicativo só da Morgana: botão e tecla Voltar levam de volta a ela
+    let v = document.getElementById('mm-voltar');
+    if (!v) { v = document.createElement('button'); v.id = 'mm-voltar'; v.type = 'button'; v.textContent = '← Voltar para a Morgana'; v.onclick = () => navegarPara('morgana'); document.body.appendChild(v); }
+    const fora = page !== 'morgana';
+    document.body.classList.toggle('mm-fora', fora);
+    if (fora && !window.__mmPush) { try { history.pushState({ mm: 1 }, ''); window.__mmPush = true; } catch (e) {} }
+    if (!fora) window.__mmPush = false;
+  }
   _paginaAtual = page;
   _subAtual    = sub;
 
@@ -2979,6 +2989,7 @@ window.addEventListener('load', () => {
   const bm = document.getElementById('mg-instalar'); if (bm && !window.MODO_MORGANA && !_jaInstalado()) bm.style.display = 'block';
   try { if (window.MODO_MORGANA && new URLSearchParams(location.search).get('instalar') === '1' && !_jaInstalado()) setTimeout(abrirInstalarAuto, 900); } catch (e) {}
 });
+window.addEventListener('popstate', () => { if (window.MODO_MORGANA && document.body.classList.contains('mm-fora')) { window.__mmPush = false; navegarPara('morgana'); } });
 function abrirInstalarAuto() {
   let a = document.getElementById('instalar-ajuda');
   if (!a) { a = document.createElement('div'); a.id = 'instalar-ajuda'; a.onclick = e => { if (e.target === a) a.style.display = 'none'; }; document.body.appendChild(a); }
