@@ -22,6 +22,24 @@ STOP = set("para como qual quais quando onde esta este essa esse isso aqui sobre
 
 def garantir(db):
     db.executescript(DDL)
+    _reanalisar(db)
+
+
+def _reanalisar(db):
+    """Documentos enviados antes sem código: tenta de novo (agora também lê o ESI da Samsung e dá código interno aos manuais)."""
+    rows = db.execute("SELECT id, arquivo_nome, texto, tipo, titulo FROM bib_docs WHERE ativo=1 AND (codigo IS NULL OR codigo='')").fetchall()
+    grupos = set()
+    for r in rows:
+        a = identificar(r["arquivo_nome"], r["texto"])
+        if not a["codigo"]:
+            continue
+        db.execute("UPDATE bib_docs SET tipo=?, codigo=?, versao=COALESCE(versao, ?), titulo=?, revisar=0 WHERE id=?",
+                   (a["tipo"], a["codigo"], a["versao"], a["titulo"] or r["titulo"], r["id"]))
+        grupos.add((a["tipo"], a["codigo"]))
+    for t, c in grupos:
+        _recalcular(db, t, c)
+    if grupos:
+        db.commit()
 
 
 # ── leitura dos arquivos ─────────────────────────────────────────────────────
@@ -57,28 +75,51 @@ RE_COD = re.compile(r"\b(ESI|IT)\b[\s\-_#:.nº°]*([A-Z0-9]{1,6}(?:[\-_/.][A-Z0-
 RE_VER = re.compile(r"(?:vers[aã]o|version|ver\.?|rev\.?|revis[aã]o|(?<![A-Za-z0-9])v)[\s.:_\-]*([0-9]+(?:\.[0-9]+){0,3})", re.I)
 
 
+RE_ESI_SEDA = re.compile(r"SEDA\s*CS\s*[-_ ]*ESI\s*[-_ ]*(\d{5,10})", re.I)
+RE_TITULO = re.compile(r"T[íi]tulo\s*:\s*([^\n]{6,160})", re.I)
+
+
+def _slug(t):
+    return re.sub(r"[^A-Z0-9]+", "-", assistente._norm(t or "").upper()).strip("-")
+
+
 def identificar(nome, texto):
-    """Tenta achar tipo, código, versão e título. O que não achar fica vazio para o gerente corrigir."""
+    """Acha tipo, código, versão e título. Documento sem código oficial (manual, guia) ganha um código interno
+    pelo nome do arquivo: assim ele vale nas respostas e as versões novas se agrupam."""
     base = re.sub(r"\.[A-Za-z0-9]{2,4}$", "", nome or "")
     cab = (texto or "")[:3000]
     tipo = codigo = versao = None
-    for fonte in (RE_VER.sub(" ", base), RE_VER.sub(" ", cab)):
-        m = RE_COD.search(fonte)
-        if m and (m.group(2) or "").upper() not in ("", "DE", "DO", "DA", "EM", "NO", "NA"):
-            tipo = m.group(1).upper(); codigo = re.sub(r"[\s_]+", "-", m.group(2).upper()).strip("-._/")
-            if re.search(r"\d", codigo):
-                break
-            codigo = None
+    for fonte in (base, cab):          # ESI da Samsung do Brasil: "SEDA CS-ESI-20240019"
+        m = RE_ESI_SEDA.search(fonte)
+        if m:
+            tipo, codigo = "ESI", m.group(1); break
+    if not codigo:
+        for fonte in (RE_VER.sub(" ", base), RE_VER.sub(" ", cab)):
+            m = RE_COD.search(fonte)
+            if m and (m.group(2) or "").upper() not in ("", "DE", "DO", "DA", "EM", "NO", "NA"):
+                tipo = m.group(1).upper(); codigo = re.sub(r"[\s_]+", "-", m.group(2).upper()).strip("-._/")
+                if re.search(r"\d", codigo):
+                    break
+                codigo = None
     for fonte in (base, cab):
         m = RE_VER.search(fonte)
         if m:
             versao = m.group(1); break
     titulo = None
-    for ln in (texto or "").split("\n"):
-        ln = ln.strip()
-        if 8 <= len(ln) <= 140 and not ln.isdigit():
-            titulo = ln; break
-    return {"tipo": tipo or "OUTRO", "codigo": codigo, "versao": versao, "titulo": titulo or base[:120]}
+    mt = RE_TITULO.search(cab)
+    if mt:
+        titulo = mt.group(1).strip()
+    if not titulo:
+        for ln in (texto or "").split("\n"):
+            ln = ln.strip()
+            if 8 <= len(ln) <= 140 and not ln.isdigit() and not RE_VER.fullmatch(ln.strip()) and not re.match(r'(ESI|IT)\b', ln, re.I) and not re.fullmatch(r"(vers[aã]o|version)\s*[0-9.]*", ln, re.I):
+                titulo = ln; break
+    auto = False
+    if not codigo:
+        chave = _slug(RE_VER.sub(" ", base)) or _slug(titulo)
+        if chave:
+            codigo, auto = "DOC-" + chave[:48], True
+    return {"tipo": tipo or "OUTRO", "codigo": codigo, "versao": versao, "titulo": titulo or base[:120], "codigo_auto": auto}
 
 
 def _chave_versao(v):
@@ -127,7 +168,7 @@ def adicionar(db, nome, dados, usuario_id, tipo=None, codigo=None, versao=None, 
     versao = (versao or auto["versao"] or "").strip() or None
     titulo = (titulo or auto["titulo"] or nome or "")[:160]
     sem_texto = 1 if len(texto) < 40 else 0
-    revisar = 1 if not codigo else 0
+    revisar = 0   # sem código Samsung ele ganha um código interno e já vale nas respostas
     cur = db.execute("""INSERT INTO bib_docs (tipo, codigo, versao, titulo, arquivo_nome, texto, resumo, sem_texto, revisar, enviado_por, tamanho)
                         VALUES (?,?,?,?,?,?,?,?,?,?,?)""", (tipo, codigo, versao, titulo, (nome or "")[:200], texto, _resumo(texto), sem_texto, revisar, usuario_id, len(dados)))
     did = cur.lastrowid
@@ -188,7 +229,12 @@ def listar(db, admin):
 
 # ── perguntas ────────────────────────────────────────────────────────────────
 def _tokens(t):
-    return [w for w in re.findall(r"[a-z0-9]{4,}", assistente._norm(t)) if w not in STOP]
+    out = []
+    for w in re.findall(r"[a-z0-9]{4,}", assistente._norm(t)):
+        if w in STOP:
+            continue
+        out.append(w[:-1] if len(w) > 5 and w.endswith("s") else w)   # plural simples: prazos -> prazo
+    return out
 
 
 def _trechos(texto, tam=520):

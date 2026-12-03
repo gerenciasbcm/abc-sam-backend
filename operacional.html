@@ -3108,11 +3108,11 @@ function bibDesenhar() {
     const o = d.oficial, outras = d.versoes.filter(v => !v.oficial);
     const dt = (o.enviado_em || '').slice(0, 10).split('-').reverse().join('/');
     return `<div class="mgp-card" style="--acc:${d.tipo === 'IT' ? '#2563EB' : d.tipo === 'ESI' ? '#EA7A12' : '#64748B'}" id="bib-${o.id}">
-      <div class="mgp-top"><span><span class="bib-tipo ${d.tipo}">${d.tipo}</span> <span class="bib-cod">${esc(d.codigo || 'sem código')}</span></span><span class="bib-ver">${o.versao ? 'Versão ' + esc(o.versao) : 'Oficial'}</span></div>
+      <div class="mgp-top"><span><span class="bib-tipo ${d.tipo}">${d.tipo}</span> <span class="bib-cod">${esc((d.codigo || '').startsWith('DOC-') ? 'documento' : (d.codigo || 'sem código'))}</span></span><span class="bib-ver">${o.versao ? 'Versão ' + esc(o.versao) : 'Oficial'}</span></div>
       <p class="mgp-q">${esc(o.titulo || d.titulo || o.arquivo)}</p>
       <div class="mgp-texto">${o.sem_texto ? 'Não consegui ler o texto deste arquivo (parece imagem escaneada). Envie uma versão com texto para eu poder responder por ele.' : esc((o.resumo || '').slice(0, 240))}</div>
       ${o.resumo_mudanca ? `<div class="bib-aviso">${esc(o.resumo_mudanca)}</div>` : ''}
-      ${o.revisar ? '<div class="bib-aviso">Não achei o código. Corrija abaixo para eu usar este documento nas respostas.</div>' : ''}
+      ${(d.codigo || '').startsWith('DOC-') ? '<div class="bib-aviso" style="background:#eef5ff;color:#27466f">Já li este documento e uso nas respostas. Ele não tem código IT/ESI; se tiver, use "Corrigir" para eu organizar as versões.</div>' : ''}
       <div class="mgp-sub" style="margin-top:8px">Enviado em ${dt}</div>
       <div class="mgp-bot"><button class="mgp-ghost" onclick="bibBaixar(${o.id})">Baixar</button>${adm ? `<button class="mgp-ghost" onclick="bibForm(${o.id})">Corrigir</button>${outras.length ? `<button class="mgp-ghost" onclick="bibHist(${o.id})">Versões (${d.versoes.length})</button>` : ''}<button class="mgp-ghost" onclick="bibRemover(${o.id})">Tirar</button>` : ''}</div>
       <div id="bib-f-${o.id}"></div>

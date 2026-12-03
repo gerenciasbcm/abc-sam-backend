@@ -188,3 +188,11 @@ def test_cruzar_por_cliente():
     assert S._cruzar_por_cliente(db, "2026-12-02 10:00:00") == 1   # só a única candidata; Ana (2 candidatas) e Fulano ficam de fora
     assert db.execute("SELECT so_gspn FROM ssam_os WHERE numero='1'").fetchone()[0] == "4177000001"
     assert db.execute("SELECT gspn_checagem FROM ssam_os WHERE numero='2'").fetchone()[0] is None
+
+
+def test_biblioteca_identifica_esi_seda_e_manual_sem_codigo():
+    import biblioteca as b
+    a = b.identificar("ESI 20240019.pdf", "ESI Nº: SEDA CS-ESI-20240019 Este comunicado\nTítulo: Q&A sobre peças\n")
+    assert a["tipo"] == "ESI" and a["codigo"] == "20240019"
+    m = b.identificar("Manual Atendimento IH versão 1.5.docx", "VERSÃO 1.5\n1.2 BENEFÍCIOS DO USO DA FERRAMENTA")
+    assert m["codigo"].startswith("DOC-") and m["versao"] == "1.5"
