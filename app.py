@@ -2128,6 +2128,18 @@ def ia_proposta_decidir(pid):
     db.commit()
     return jsonify({"ok": True, "estado": novo})
 
+@app.route("/api/biblioteca/<int:did>/texto", methods=["GET"])
+@requer_auth("admin")
+def biblioteca_texto(did):
+    import biblioteca
+    db = get_db(); biblioteca.garantir(db)
+    r = db.execute("SELECT id, tipo, codigo, versao, titulo, texto FROM bib_docs WHERE id=?", (did,)).fetchone()
+    if not r:
+        return jsonify({"erro": "Não encontrado"}), 404
+    ini = max(int(request.args.get("ini", 0) or 0), 0); n = min(int(request.args.get("n", 6000) or 6000), 12000)
+    t = r["texto"] or ""
+    return jsonify({"id": r["id"], "tipo": r["tipo"], "codigo": r["codigo"], "versao": r["versao"], "titulo": r["titulo"], "total": len(t), "ini": ini, "texto": t[ini:ini + n]})
+
 @app.route("/api/biblioteca/regras", methods=["GET"])
 @requer_auth("admin")
 def biblioteca_regras():
