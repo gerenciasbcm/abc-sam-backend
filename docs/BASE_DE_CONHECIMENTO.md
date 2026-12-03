@@ -70,3 +70,29 @@ Decisões: não usar banco vetorial nem vários agentes de IA enquanto houver 3 
 - Envia para `POST /api/coletor/leitura` com a chave do coletor (`X-Coletor-Chave`), que não abre nenhuma outra rota e pode ser cancelada no painel.
 - **Sombra** (padrão): só compara com `gspn_os` e grava em `coletor_leituras`. **Oficial**: só com aprovação do gerente e 3 leituras seguidas em sombra com diferença de até 2 OS; cada leitura oficial ainda é recusada se não bater com o total do Monitoramento do GSPN.
 - Testes: `tests/test_coletor.py` (fluxo no servidor e `coleta.js` rodando num GSPN simulado). Não testado ainda contra o GSPN real: a primeira leitura em sombra é o teste.
+
+## Coletor da Morgana — as 8 rotinas (03/12/2026, extensão 1.6.0)
+
+Cada rotina foi escrita, rodada no site real com o código da própria extensão e conferida antes de entrar. Todas começam em
+sombra (só comparam) e o gerente aprova uma a uma no painel depois de 3 leituras boas.
+
+| Rotina (tipo) | Onde lê | Como sabe que leu tudo | Medido em 03/12 |
+|---|---|---|---|
+| OS abertas (`os`) | GSPN `ServiceOrderListLite.jsp`, 6 buscas por status | total do Monitoramento (tolerância 2) | 339 = 339, 29 s |
+| Estoque geral (`estoque`) | GSPN `StockOverview.jsp`, opção Estoque | "Total Search" | 222 = 222, 8 s |
+| Estoque dos técnicos (`tecnicos`) | mesma tela, opção "Estoque do técnico", técnico "-- All --" | "Total Search" | 11 = 11, 9 s |
+| Peças pendentes (`pecas`) | GSPN `POPendingList.jsp`, 12 janelas de 30 dias | 12 de 12 janelas responderam | 18 pedidos, 30 s |
+| Entregues e canceladas (`entradas`) | GSPN Service Orders, aba secundária (`setTab('2')`), ST040/ST051/ST052, 5 janelas de 7 dias | 15 de 15 consultas | 484 OS, 28 s |
+| Custo real (`custos`) | GSPN `POStatus.jsp` → `displayDetail(nº de confirmação)`; preço de dentro do pedido | detalhe devolvido é do pedido pedido | 12 pedidos, 31 s |
+| Compatibilidade (`compat`) | GSPN `ModelByPartNo.jsp` + `PartListByModelVersion.jsp`, 1 peça e até 15 versões por leitura | peça `completa` só com todas as versões | 10 versões, 49 s |
+| OSs abertas do SSAM (`ssam`) | SSAM `/lista-cs-oss-abertas`: pede a página e o arquivo do botão "Exportar para CSV" (não mexe na tela) | linhas do arquivo = total do rodapé | 2379 = 2379, 3,5 s |
+
+Armadilhas já pagas (não repetir):
+- Esperar a tela CERTA pelo endereço do frame; várias telas do GSPN têm `displaySearch` e a anterior engana a leitura.
+- Nunca passar do limite de dias de cada tela (31 pedidos pendentes, 7 aba secundária, 60 Visualizar Pedido): a tela abre um aviso que trava a aba. Data final sempre antes da inicial.
+- Funções proibidas (alteram): `goChange`, `poChange`, `poChangeVerify`, `addToCart`, `createPo`. A extensão só chama as de consulta.
+- Peças pendentes NÃO podem criar uma "consulta" nova em `gspn_execucoes`: o relógio das OS usa a última consulta (por isso `_pecas_gravar`).
+- No SSAM, paginar a grade são 238 pedidos; o arquivo exportado traz tudo em um.
+- Achado de auditoria: em `pecas_custo` há custos com o valor certo mas o nº do pedido trocado (ex.: GH82-37134A R$ 1.006,23 está no pedido 4177157927 no GSPN e gravado como 4177169025). A leitura da extensão confere pedido e confirmação antes de gravar.
+
+Continuam com as rotinas do Claude: fechamento financeiro (Supabase) e o Cérebro.
