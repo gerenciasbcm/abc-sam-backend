@@ -1,9 +1,9 @@
 // Coletor da Morgana: agenda as leituras de hora em hora e envia ao painel. Só leitura no GSPN.
 const PAINEL = 'https://abcsam.pythonanywhere.com/api/coletor/leitura';
-const VERSAO = '1.3.0', INTERVALO_MIN = 60, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const VERSAO = '1.4.0', INTERVALO_MIN = 60, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
 // rotinas que ela já aprendeu, na ordem em que roda: [tipo, função em coleta.js, nome]
 const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral'], ['tecnicos', '__abcsamTecnicos', 'Estoque dos técnicos'],
-  ['pecas', '__abcsamPecas', 'Peças pendentes'], ['entradas', '__abcsamEntradas', 'Entregues e canceladas']];
+  ['pecas', '__abcsamPecas', 'Peças pendentes'], ['entradas', '__abcsamEntradas', 'Entregues e canceladas'], ['custos', '__abcsamCustos', 'Custo real']];
 
 chrome.runtime.onInstalled.addListener(agendar);
 chrome.runtime.onStartup.addListener(agendar);
@@ -16,6 +16,11 @@ chrome.runtime.onMessage.addListener((m, _s, resp) => {
 
 function expediente() { const d = new Date(); return d.getDay() >= 1 && d.getDay() <= 6 && d.getHours() >= 8 && d.getHours() < 18; }
 async function guardar(texto, ok) { const e = { em: new Date().toLocaleString('pt-BR'), texto, ok: ok !== false }; await chrome.storage.local.set({ ultimo: e }); return e; }
+
+async function consultar(corpo) {
+  const { chave } = await chrome.storage.local.get('chave');
+  try { const r = await fetch(PAINEL, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Coletor-Chave': chave || '' }, body: JSON.stringify(corpo) }); return r.ok ? await r.json() : null; } catch (e) { return null; }
+}
 
 async function enviar(corpo) {
   const { chave } = await chrome.storage.local.get('chave');
@@ -60,11 +65,14 @@ async function lerDeFato(manual, tentativa) {
       await guardar('Lendo ' + nome + ' no GSPN…');
       let res;
       try {
-        const out = await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: f => window[f](), args: [fn] });
+        // custo real: pergunta ao painel quais pedidos ela já leu, para não abrir de novo
+        let op = {};
+        if (tipo === 'custos') { const c = await consultar({ consulta: 'custos_lidos', tipo }); op = { conhecidos: (c && c.lidos) || [] }; }
+        const out = await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: (f, o) => window[f](o), args: [fn, op] });
         res = out && out[0] && out[0].result;
       } catch (e) { res = { erro: 'não consegui ler a aba do GSPN: ' + (e && e.message ? e.message : e) }; }
       if (!res) res = { erro: 'a leitura não devolveu resultado' };
-      if (!res.erro && !((res.os || res.itens || []).length) && res.total !== 0) res = { erro: 'nada lido' };
+      if (!res.erro && !((res.os || res.itens || []).length) && res.total !== 0 && tipo !== 'custos') res = { erro: 'nada lido' };
       res.tipo = tipo; res.versao = VERSAO;
       const r = await enviar(res);
       if (!r.ok || res.erro) tudoOk = false;

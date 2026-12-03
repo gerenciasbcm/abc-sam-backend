@@ -1579,12 +1579,13 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     # as últimas 3 leituras em sombra bateram com a oficial. A chave do coletor serve apenas para este envio.
     COLETOR_TABELAS = """
     CREATE TABLE IF NOT EXISTS coletor_chaves (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, criada_em TEXT, criada_por INTEGER, revogada_em TEXT, ultimo_uso TEXT);
+    CREATE TABLE IF NOT EXISTS coletor_pedidos_lidos (confirmacao TEXT PRIMARY KEY, pedido TEXT, lido_em TEXT);
     CREATE TABLE IF NOT EXISTS coletor_leituras (id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT, modo TEXT, n INTEGER, total_monitor INTEGER, aceita INTEGER DEFAULT 0,
         motivo TEXT, so_coletor INTEGER, so_oficial INTEGER, iguais INTEGER, status_diferentes INTEGER, exemplos TEXT, versao TEXT, erro TEXT);
     """
     COLETOR_TOLERANCIA = 2
 
-    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral", "tecnicos": "Estoque dos técnicos", "pecas": "Peças pendentes", "entradas": "Entregues e canceladas"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
+    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral", "tecnicos": "Estoque dos técnicos", "pecas": "Peças pendentes", "entradas": "Entregues e canceladas", "custos": "Custo real das peças"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
 
     def _col_garantir(db):
         db.executescript(COLETOR_TABELAS)
@@ -1718,6 +1719,33 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                 db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar as peças pendentes", str(e)[:300], lid)); db.commit()
         return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
 
+    def _col_custos(db, body, versao):
+        """Custo real: preço lido DENTRO de cada pedido (Visualizar Pedido > nº de confirmação), com imposto. Só acrescenta: custo já gravado nunca muda.
+        'lidos' = pedidos abertos nesta leitura; em modo oficial ficam marcados para não serem abertos de novo."""
+        itens, lidos = body.get("itens"), body.get("lidos"); modo = _col_modo(db, "custos")
+        if not isinstance(itens, list) or not isinstance(lidos, list) or len(itens) > 20000 or len(lidos) > 5000 or (itens and not lidos):
+            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao, tipo) VALUES (?,?,0,?,?, 'custos')", (agora(), modo, "lista de custos inválida", versao)); db.commit()
+            return jsonify({"erro": "lista de custos inválida"}), 400
+        chave = lambda c, p_: f"{_txt(c)} no pedido {_txt(p_)}"
+        lido = {chave(i.get("codigo"), i.get("pedido")) for i in itens if _txt(i.get("codigo")) and _txt(i.get("pedido"))}
+        atual = {chave(r["codigo"], r["pedido"]) for r in db.execute("SELECT codigo, pedido FROM pecas_custo").fetchall()}
+        aceita, motivo = (1, "aceita: custos novos gravados (os que já existiam não mudam)") if modo == "oficial" else (0, "modo sombra: só comparei, não alterei nada")
+        lid = _col_registrar(db, "custos", modo, len(itens), len(itens), aceita, motivo, sorted(lido - atual), [], len(lido & atual), versao)
+        if aceita:
+            _col_admin(db)
+            try:
+                if itens:
+                    g._corpo = {"itens": itens}
+                    app.view_functions["importar_custos_pecas"].__wrapped__()
+                for x in lidos:
+                    if isinstance(x, dict) and _txt(x.get("confirmacao")):
+                        db.execute("INSERT OR IGNORE INTO coletor_pedidos_lidos (confirmacao, pedido, lido_em) VALUES (?,?,?)", (_txt(x.get("confirmacao")), _txt(x.get("pedido")), agora()))
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar os custos", str(e)[:300], lid)); db.commit()
+        return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
+
     def _col_entradas(db, body, versao):
         """OS entregues e canceladas dos últimos dias (índice de OS que têm entrada no GSPN). Só acrescenta/atualiza o índice; nunca apaga."""
         os_in = body.get("os"); modo = _col_modo(db, "entradas")
@@ -1774,6 +1802,11 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             return _col_estoque(db, body, versao)
         if tipo == "tecnicos":
             return _col_tecnicos(db, body, versao)
+        if body.get("consulta") == "custos_lidos":   # pedidos cujo custo ela já leu e gravou: não precisa abrir de novo
+            db.commit()
+            return jsonify({"ok": True, "lidos": [r["confirmacao"] for r in db.execute("SELECT confirmacao FROM coletor_pedidos_lidos ORDER BY lido_em DESC LIMIT 3000").fetchall()]})
+        if tipo == "custos":
+            return _col_custos(db, body, versao)
         if tipo == "pecas":
             return _col_pecas(db, body, versao)
         if tipo == "entradas":

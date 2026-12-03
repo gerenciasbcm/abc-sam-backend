@@ -149,6 +149,25 @@ class Coletor(unittest.TestCase):
             self.assertEqual(self.app.get_db().execute("SELECT status FROM gspn_entradas WHERE so_nro='4199000001'").fetchone()[0], "Produto Entregue")
         self.assertEqual(n_exec(), ex0)                                                        # nenhuma consulta de OS a mais
 
+    def test_custo_real(self):
+        """Custo real: só acrescenta; custo já gravado não muda; em oficial os pedidos lidos ficam marcados para não reabrir."""
+        c = self.c; hk = {"X-Coletor-Chave": c.post("/api/coletor/chave", headers=self.h).get_json()["chave"]}
+        its = [{"codigo": "GH82-37134A", "pedido": "4177157927", "valor_unit": 1006.23, "quantidade": 1, "data_pedido": "2026-12-01", "confirmacao": "1378638079"}]
+        lidos = [{"confirmacao": "1378638079", "pedido": "4177157927"}]
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "custos", "itens": its}).status_code, 400)
+        for _ in range(3):
+            self.assertFalse(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "custos", "itens": its, "lidos": lidos}).get_json()["aceita"])
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"consulta": "custos_lidos"}).get_json()["lidos"], [])     # sombra não marca
+        self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial", "tipo": "custos"}).status_code, 200)
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "custos", "itens": its, "lidos": lidos}).get_json()["aceita"])
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"consulta": "custos_lidos"}).get_json()["lidos"], ["1378638079"])
+        its[0]["valor_unit"] = 5.0   # mesmo código e pedido com outro valor: o gravado não muda
+        c.post("/api/coletor/leitura", headers=hk, json={"tipo": "custos", "itens": its, "lidos": lidos})
+        with self.app.app.app_context():
+            rows = self.app.get_db().execute("SELECT valor_unit, data_pedido FROM pecas_custo WHERE codigo='GH82-37134A' AND pedido='4177157927'").fetchall()
+        self.assertEqual([(r[0], r[1]) for r in rows], [(1006.23, "2026-12-01")])
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "custos", "itens": [], "lidos": []}).get_json()["aceita"])   # nada novo é resposta válida
+
     def test_selo_do_painel_recebe_a_ultima_leitura(self):
         """O painel mostra a todos 'GSPN lido às…': /api/chat/novas leva a última leitura de cada rotina."""
         r = self.c.get("/api/chat/novas", headers=self.h).get_json()

@@ -57,7 +57,7 @@ window.__abcsamColetar = async function (op) {
         }
       }
     } catch (e) {}
-    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.3.0' };
+    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.4.0' };
   } catch (e) { return { erro: 'falha na leitura: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -89,7 +89,7 @@ window.__abcsamEstoque = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque incompleto: li ${lista.length} de ${n} peças` };
-    return { itens: lista, total: n, versao: '1.3.0' };
+    return { itens: lista, total: n, versao: '1.4.0' };
   } catch (e) { return { erro: 'falha na leitura do estoque: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -129,7 +129,7 @@ window.__abcsamTecnicos = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque dos técnicos incompleto: li ${lista.length} de ${n} linhas` };
-    return { itens: lista, total: n, versao: '1.3.0' };
+    return { itens: lista, total: n, versao: '1.4.0' };
   } catch (e) { return { erro: 'falha na leitura do estoque dos técnicos: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -165,7 +165,7 @@ window.__abcsamPecas = async function (op) {
       ok++; fim = new Date(ini); fim.setDate(fim.getDate() - 1); await dorme(op.pausa);
     }
     if (ok !== op.janelas) return { erro: `peças pendentes: só ${ok} de ${op.janelas} janelas do GSPN responderam` };
-    return { itens: Object.values(itens), total: Object.keys(itens).length, janelas: op.janelas, janelas_ok: ok, janela_de: iso(ini), versao: '1.3.0' };
+    return { itens: Object.values(itens), total: Object.keys(itens).length, janelas: op.janelas, janelas_ok: ok, janela_de: iso(ini), versao: '1.4.0' };
   } catch (e) { return { erro: 'falha na leitura das peças pendentes: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -202,6 +202,49 @@ window.__abcsamEntradas = async function (op) {
     }
     try { area().setTab('1'); } catch (e) {}
     if (ok !== consultas) return { erro: `entregues/canceladas: só ${ok} de ${consultas} consultas do GSPN responderam` };
-    return { os: Object.values(todas), total: Object.keys(todas).length, janelas: consultas, janelas_ok: ok, versao: '1.3.0' };
+    return { os: Object.values(todas), total: Object.keys(todas).length, janelas: consultas, janelas_ok: ok, versao: '1.4.0' };
   } catch (e) { return { erro: 'falha na leitura de entregues/canceladas: ' + (e && e.message ? e.message : e) }; }
+};
+
+
+// Custo real das peças (somente leitura): "Visualizar/Alterar Pedido", últimos 20 dias. Para cada pedido ainda não lido, abre o
+// nº de confirmação (displayDetail = só consulta) e lê o preço de dentro do pedido, que é o valor com imposto.
+// NUNCA chama goChange, poChange nem poChangeVerify (são as funções de alterar pedido).
+window.__abcsamCustos = async function (op) {
+  op = Object.assign({ esperaMenu: 6000, esperaBusca: 30000, pausa: 700, dias: 20, maximo: 25, conhecidos: [] }, op || {});
+  const dorme = ms => new Promise(r => setTimeout(r, ms));
+  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const f = x => String(x.getMonth() + 1).padStart(2, '0') + '.' + String(x.getDate()).padStart(2, '0') + '.' + x.getFullYear();
+  const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(n) ? null : n; };
+  const dataISO = v => { v = String(v || '').trim(); let m = /^(\d{4})(\d{2})(\d{2})$/.exec(v); if (m) return `${m[1]}-${m[2]}-${m[3]}`; m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(v); return m ? `${m[3]}-${m[1]}-${m[2]}` : null; };
+  try {
+    if (!window.frames || window.frames.length < 2) return { erro: 'GSPN sem menu (deslogado ou em branco)' };
+    const td = [...window.frames[0].frames[0].document.querySelectorAll('td[onclick]')].find(e => (e.getAttribute('onclick') || '').includes('/po/POStatus.jsp'));
+    if (!td) return { erro: 'não achei a tela Visualizar Pedido no menu do GSPN' };
+    td.click(); await dorme(op.esperaMenu);
+    const area = () => window.frames[1]; const campo = n => area().document.getElementsByName(n)[0];
+    if (!(await ate(() => area().location.pathname.includes('POStatus') && typeof area().displaySearch === 'function' && typeof area().displayDetail === 'function' && !!campo('fromDate'), 20000))) return { erro: 'a tela Visualizar Pedido não carregou' };
+    const fim = new Date(), ini = new Date(); ini.setDate(ini.getDate() - Math.min(op.dias, 55));
+    campo('toDate').value = f(fim); campo('fromDate').value = f(ini);
+    area().jsonObj = null; area().displaySearch(0, 0);
+    if (!(await ate(() => area().jsonObj && (area().jsonObj.soList !== undefined || area().jsonObj.success !== undefined), op.esperaBusca))) return { erro: 'a busca de pedidos não respondeu' };
+    const ja = new Set(op.conhecidos || []);
+    const todos = (area().jsonObj.soList || []).filter(o => o.soNo && o.poNo && num(o.amount) > 0);
+    const fila = todos.filter(o => !ja.has(o.soNo)).slice(0, op.maximo);
+    const itens = [], lidos = [];
+    for (const o of fila) {
+      area().jsonDetailObj = null; area().displayDetail(o.soNo);
+      if (!(await ate(() => area().jsonDetailObj && area().jsonDetailObj.success !== undefined, op.esperaBusca))) break;
+      await dorme(300);
+      const L = area().jsonDetailObj.soList || [];
+      if (L.some(x => x.soNo !== o.soNo || x.poNo !== o.poNo)) return { erro: 'o GSPN devolveu o detalhe de outro pedido; parei para não gravar custo errado' };
+      for (const x of L) { const v = num(x.price), cod = String(x.soPart || x.poPart || '').trim(); if (!cod || !(v > 0)) continue;
+        itens.push({ codigo: cod, pedido: o.poNo, valor_unit: v, quantidade: num(x.poQty), data_pedido: dataISO(x.poDate) || dataISO(o.poDate), confirmacao: o.soNo }); }
+      lidos.push({ confirmacao: o.soNo, pedido: o.poNo });
+      await dorme(op.pausa);
+    }
+    try { area().goList(); } catch (e) {}
+    if (lidos.length !== fila.length) return { erro: `custo real: só ${lidos.length} de ${fila.length} pedidos responderam` };
+    return { itens, lidos, total: lidos.length, faltam: todos.filter(o => !ja.has(o.soNo)).length - lidos.length, versao: '1.4.0' };
+  } catch (e) { return { erro: 'falha na leitura do custo real: ' + (e && e.message ? e.message : e) }; }
 };
