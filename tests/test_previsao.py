@@ -389,6 +389,16 @@ class Previsao(unittest.TestCase):
             self.assertEqual(db.execute("SELECT resultado FROM ia_acompanha WHERE so_nro='P1'").fetchone()["resultado"], "destravou")
             db.rollback()
 
+    def test_compat_peca_modelo(self):
+        H = self.h["admin"]
+        r = self.c.post("/api/pecas/compat", headers=H, json={"codigo": "bn98-07936a", "modelos": [{"modelo_cod": "UN43RU7100GXZD", "modelo": "UN43RU7100G"}, {"modelo_cod": "UN49RU7100GXZD", "modelo": "UN49RU7100G"}],
+                                                              "verificacoes": [{"modelo_cod": "UN43RU7100GXZD", "versao": "AA03", "compativel": True}, {"modelo_cod": "UN43RU7100GXZD", "versao": "CC07", "compativel": False}], "completa": False})
+        self.assertEqual(r.status_code, 200); self.assertEqual(r.get_json()["modelos"], 2)
+        self.assertEqual(self.c.post("/api/pecas/compat", headers=H, json={}).status_code, 400)
+        self.assertEqual(self.c.post("/api/pecas/compat", headers=self.h["carlos"], json={"codigo": "X"}).status_code, 403)
+        pend = self.c.get("/api/pecas/compat/pendentes", headers=H).get_json()
+        self.assertIn("total_pendentes", pend)
+
     def test_duvidas_sem_limite_por_setor_e_radar(self):
         import saber, movimento
         H = self.h["admin"]

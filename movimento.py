@@ -61,7 +61,14 @@ def pecas(db, hoje, dias=90, limite=50):
 def painel(db, hoje, dias=90):
     dias = max(7, min(dias, 365))
     ap, tot = aparelhos(db, hoje, dias)
-    return {"dias": dias, "aparelhos": ap, "total_entradas": tot, "pecas": pecas(db, hoje, dias)}
+    pc = pecas(db, hoje, dias)
+    try:
+        cp = compat_de(db, [p["codigo"] for p in pc])
+        for p in pc:
+            p["compat"] = cp.get(p["codigo"])
+    except Exception:
+        pass
+    return {"dias": dias, "aparelhos": ap, "total_entradas": tot, "pecas": pc}
 
 
 def responder(db, texto, hoje):
@@ -75,3 +82,71 @@ def responder(db, texto, hoje):
         return {"ok": True, "resposta": f"Peças mais movimentadas nos últimos {p['dias']} dias: " + "; ".join(ls) + ". A lista de 50 está na página da Morgana." if ls else "Ainda não tenho pedidos de peça para somar."}
     ls = [f"{x['modelo']} ({x['entradas']})" for x in p["aparelhos"][:8]]
     return {"ok": True, "resposta": f"Aparelhos que mais entraram nos últimos {p['dias']} dias (de {p['total_entradas']} OS): " + ", ".join(ls) + ". A lista de 50 está na página da Morgana." if ls else "Ainda não tenho entradas suficientes nesse período."}
+
+# ── Compatibilidade peça x modelo (lida do GSPN) ─────────────────────────────
+DDL_COMPAT = """
+CREATE TABLE IF NOT EXISTS peca_modelos (codigo TEXT NOT NULL, modelo_cod TEXT NOT NULL, modelo TEXT, lida_em TEXT DEFAULT (datetime('now')), PRIMARY KEY (codigo, modelo_cod));
+CREATE TABLE IF NOT EXISTS peca_compat (codigo TEXT NOT NULL, modelo_cod TEXT NOT NULL, versao TEXT NOT NULL, compativel INTEGER NOT NULL, lida_em TEXT DEFAULT (datetime('now')), PRIMARY KEY (codigo, modelo_cod, versao));
+CREATE TABLE IF NOT EXISTS peca_consulta (codigo TEXT PRIMARY KEY, completa INTEGER NOT NULL DEFAULT 0, lida_em TEXT DEFAULT (datetime('now')), nota TEXT);
+"""
+
+
+def garantir_compat(db):
+    db.executescript(DDL_COMPAT)
+
+
+def compat_de(db, codigos):
+    """Por peça: modelos em que funciona (com versões compatíveis) e se a conferência está completa."""
+    garantir_compat(db)
+    out = {}
+    for c in codigos:
+        mods = db.execute("SELECT modelo_cod, modelo FROM peca_modelos WHERE codigo=? ORDER BY modelo_cod", (c,)).fetchall()
+        cons = db.execute("SELECT completa, lida_em FROM peca_consulta WHERE codigo=?", (c,)).fetchone()
+        if not mods and not cons:
+            continue
+        ver = {}
+        for r in db.execute("SELECT modelo_cod, versao, compativel FROM peca_compat WHERE codigo=? ORDER BY versao", (c,)):
+            ver.setdefault(r["modelo_cod"], []).append((r["versao"], r["compativel"]))
+        lista = []
+        for r in mods:
+            vs = ver.get(r["modelo_cod"], [])
+            lista.append({"modelo_cod": r["modelo_cod"], "modelo": r["modelo"] or r["modelo_cod"],
+                          "versoes": [v for v, ok in vs if ok], "conferido": bool(vs)})
+        out[c] = {"modelos": lista, "completa": bool(cons and cons["completa"]), "lida_em": (cons["lida_em"] if cons else None)}
+    return out
+
+
+def pendentes_compat(db, hoje, limite=5, dias=90):
+    """Peças do top que ainda não têm a conferência completa (para a rotina diária). Vazio = nada a fazer hoje."""
+    garantir_compat(db)
+    out = []
+    for p in pecas(db, hoje, dias):
+        r = db.execute("SELECT completa FROM peca_consulta WHERE codigo=?", (p["codigo"],)).fetchone()
+        if r and r["completa"]:
+            continue
+        conhecidos = [dict(x) for x in db.execute("SELECT modelo_cod, modelo FROM peca_modelos WHERE codigo=? ORDER BY modelo_cod", (p["codigo"],))]
+        feitos = [{"modelo_cod": x["modelo_cod"], "versao": x["versao"]} for x in db.execute("SELECT modelo_cod, versao FROM peca_compat WHERE codigo=?", (p["codigo"],))]
+        out.append({"codigo": p["codigo"], "descricao": p["descricao"], "modelos_conhecidos": conhecidos, "versoes_ja_conferidas": feitos})
+    return {"total_pendentes": len(out), "pendentes": out[:max(1, min(limite, 20))]}
+
+
+def gravar_compat(db, corpo):
+    """Recebe a leitura do GSPN. 'modelos' = lista de {modelo_cod, modelo}; 'verificacoes' = lista de {modelo_cod, versao, compativel}."""
+    garantir_compat(db)
+    cod = (corpo.get("codigo") or "").strip().upper()
+    if not cod:
+        return None
+    n_m = n_v = 0
+    for m in corpo.get("modelos") or []:
+        mc = (m.get("modelo_cod") or "").strip().upper()
+        if mc:
+            db.execute("INSERT INTO peca_modelos (codigo, modelo_cod, modelo) VALUES (?,?,?) ON CONFLICT(codigo, modelo_cod) DO UPDATE SET modelo=excluded.modelo, lida_em=datetime('now')",
+                       (cod, mc, (m.get("modelo") or "").strip().upper() or None)); n_m += 1
+    for v in corpo.get("verificacoes") or []:
+        mc, ver = (v.get("modelo_cod") or "").strip().upper(), (v.get("versao") or "").strip().upper()
+        if mc and ver:
+            db.execute("INSERT INTO peca_compat (codigo, modelo_cod, versao, compativel) VALUES (?,?,?,?) ON CONFLICT(codigo, modelo_cod, versao) DO UPDATE SET compativel=excluded.compativel, lida_em=datetime('now')",
+                       (cod, mc, ver, 1 if v.get("compativel") else 0)); n_v += 1
+    db.execute("INSERT INTO peca_consulta (codigo, completa, nota) VALUES (?,?,?) ON CONFLICT(codigo) DO UPDATE SET completa=excluded.completa, nota=excluded.nota, lida_em=datetime('now')",
+               (cod, 1 if corpo.get("completa") else 0, (corpo.get("nota") or "")[:300]))
+    return {"codigo": cod, "modelos": n_m, "verificacoes": n_v, "completa": bool(corpo.get("completa"))}

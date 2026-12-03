@@ -1471,7 +1471,7 @@ def _pergunta_um(texto):
         pass
     try:
         import saber
-        sb = saber.responder_playbook(db, texto, g.perfil)
+        sb = saber.responder_fixo(db, texto) or saber.responder_playbook(db, texto, g.perfil)
         if sb:
             sb["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
             db.commit()
@@ -1692,6 +1692,27 @@ def morgana_duvida_responder(did):
 def morgana_top():
     import movimento
     return jsonify(movimento.painel(get_db(), _hoje_brt(), int(request.args.get("dias", 90) or 90)))
+
+@app.route("/api/pecas/compat/pendentes", methods=["GET"])
+@requer_auth("admin")
+def compat_pendentes():
+    """Para a rotina diária: peças do top-50 que ainda precisam da conferência de modelos no GSPN. Lista vazia = não consultar o GSPN hoje."""
+    import movimento
+    return jsonify(movimento.pendentes_compat(get_db(), _hoje_brt(), int(request.args.get("limite", 5) or 5)))
+
+
+@app.route("/api/pecas/compat", methods=["POST"])
+@requer_auth("admin")
+def compat_gravar():
+    import movimento
+    b = getattr(g, "_corpo", None) or request.get_json(silent=True) or {}
+    db = get_db()
+    r = movimento.gravar_compat(db, b)
+    if not r:
+        return jsonify({"erro": "Envie o código da peça."}), 400
+    db.commit()
+    return jsonify({"ok": True, **r})
+
 
 @app.route("/api/morgana/cobranca", methods=["POST"])
 @requer_auth("admin")

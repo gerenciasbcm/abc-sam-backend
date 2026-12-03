@@ -244,3 +244,19 @@ def rotina(db, hoje):
     garantir(db)
     acompanhar(db, hoje)
     return gerar_duvidas(db, hoje)
+
+# ── Conhecimento fixo ensinado pelo gerente (procedimentos que não mudam) ─────
+COMO_COMPATIBILIDADE = (
+    "Para saber em quais modelos uma peça funciona, uso o GSPN: Informações gerais > Informações de peças > Lista de modelos por peça. "
+    "1) Digito o número da peça em 'Parts Number' (Flag LOCAL) e busco: aparecem os códigos de modelo (ex.: UN43RU7100GXZD) e o nome do modelo (ex.: UN43RU7100G). "
+    "2) Essa lista não diz qual é compatível. Para descobrir, pego um código da lista e vou em 'Lista de peças por Modelo', digito em 'Código de Modelo' e busco: aparecem as versões (ex.: AA03, CC07, DA05). "
+    "3) Entro em cada versão, de cima para baixo, digito o código da peça em 'Part No' e busco. Se a peça aparecer (com 'Versão: AA03' no topo), aquele modelo e versão são compatíveis. "
+    "Repito com todos os modelos da lista para ter o trabalho completo. Na rotina diária só confiro peças que ainda não têm essa informação, para não gastar créditos à toa.")
+
+
+def responder_fixo(db, texto):
+    """Respostas fixas que o gerente ensinou. Retorna {'ok','resposta'} ou None."""
+    t = assistente._norm(texto)
+    if "peca" in t and ("modelo" in t or "aparelho" in t) and any(k in t for k in ("compativ", "funciona", "serve", "descobr", "como saber", "como ver", "como consult", "gspn")):
+        return {"ok": True, "resposta": COMO_COMPATIBILIDADE}
+    return None
