@@ -1686,7 +1686,8 @@ function finGeralHtml(f) {
     + `<div style="font-size:11px;color:var(--text3);margin:-6px 0 18px">Situação: <b>${{ prejuizo: 'prejuízo', lucro_com_pendencia: 'lucro, com custos pendentes', lucro_coberto: 'lucro, custos cobertos', zerado: 'resultado zerado' }[f.situacao] || ''}</b> · posição em ${dataBR(f.ate)}</div>`;
 }
 function finMesHtml(f, rotulo) {
-  return `<div class="info-card" style="margin-bottom:18px"><div class="info-card-title">Aportes das peças — ${esc(rotulo || f.mes)}</div><div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:10px">`
+  return `<div class="info-card" style="margin-bottom:18px"><div class="info-card-title">Lucro e aportes — ${esc(rotulo || f.mes)}</div><div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:10px">`
+    + finCard('Lucro líquido do mês', f.lucro_mes, 'Resultado do mês, sem considerar aportes.', Number(f.lucro_mes) < 0 ? 'ruim' : 'bom')
     + finCard('Aportes no mês', f.aportes_mes, f.qtd_aportes_mes ? `${f.qtd_aportes_mes} aporte(s) com data dentro do mês.` : 'Nenhum aporte neste mês.', 'neutro')
     + finCard('Aportes acumulados', f.aportes_total, 'Soma dos aportes até o fim deste mês.', 'neutro')
     + finCard('Falta aportar', f.pendente, 'Custos das peças até o fim do mês − aportes. Só acompanhamento.', Number(f.pendente) > 0.005 ? 'alerta' : 'bom')
