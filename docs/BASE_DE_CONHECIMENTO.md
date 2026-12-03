@@ -96,3 +96,10 @@ Armadilhas já pagas (não repetir):
 - Achado de auditoria: em `pecas_custo` há custos com o valor certo mas o nº do pedido trocado (ex.: GH82-37134A R$ 1.006,23 está no pedido 4177157927 no GSPN e gravado como 4177169025). A leitura da extensão confere pedido e confirmação antes de gravar.
 
 Continuam com as rotinas do Claude: fechamento financeiro (Supabase) e o Cérebro.
+
+### Regra do estoque (gerente, 03/12/2026): peça que sumiu do GSPN foi usada
+Se a peça não existe mais no Estoque Geral do GSPN, ela sai do estoque do painel. Implementado em `importar_pecas_gspn`:
+só quando a leitura é completa (`escopo_completo`, que só o coletor em modo oficial envia, depois de conferir com o "Total Search");
+a peça fica com quantidade 0 e `saiu_gspn_em` preenchido, com movimento `saiu_gspn` guardando quanto havia; nada é apagado;
+some da lista normal (`/api/pecas`; `?saidas=1` mostra todas); se voltar a aparecer no GSPN, volta com a quantidade de lá
+(movimento `voltou_gspn`). Trava: se mais da metade do estoque sumiria de uma vez, não tira nenhuma e avisa na leitura.

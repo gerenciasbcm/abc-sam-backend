@@ -93,6 +93,41 @@ class Coletor(unittest.TestCase):
         st = c.get("/api/coletor/status", headers=self.h).get_json()
         self.assertEqual({r["tipo"]: r["modo"] for r in st["rotinas"]}["estoque"], "oficial")
 
+    def test_peca_que_sumiu_do_gspn_sai_do_estoque(self):
+        """Regra do gerente (03/12): peça que não existe mais no Estoque Geral do GSPN foi usada e sai do estoque.
+        Só com leitura completa; nada é apagado; se voltar ao GSPN, volta ao estoque; sumiço em massa não tira nada."""
+        c = self.c; hk = {"X-Coletor-Chave": c.post("/api/coletor/chave", headers=self.h).get_json()["chave"]}
+        c.post("/api/coletor/modo", headers=self.h, json={"modo": "sombra", "tipo": "estoque"})   # outro teste pode ter deixado em oficial
+        # as peças que outros testes já deixaram no banco vão em toda leitura (continuam existindo no GSPN)
+        outros = [{"codigo": p["codigo"], "descricao": p["descricao"], "qtd_total": p["quantidade"]} for p in c.get("/api/pecas", headers=self.h).get_json() if p.get("origem") == "GSPN"]
+        it = lambda n: [{"codigo": "SUM-%05d" % i, "descricao": "LCD %d" % i, "qtd_total": 2, "qtd_tecnico": 0, "valor_unit": 10.5, "modificado": "2026-12-03"} for i in range(n)] + outros
+        cods = lambda: sorted(p["codigo"] for p in c.get("/api/pecas", headers=self.h).get_json() if p["codigo"].startswith("SUM-"))
+        # leitura da manhã (sem 'escopo_completo') e leitura em sombra nunca tiram peça
+        c.post("/api/pecas/importar-gspn", headers=self.h, json={"itens": it(6)})
+        c.post("/api/pecas/importar-gspn", headers=self.h, json={"itens": it(4)})
+        self.assertEqual(len(cods()), 6)
+        for _ in range(3):
+            c.post("/api/coletor/leitura", headers=hk, json={"tipo": "estoque", "itens": it(5), "total": 5 + len(outros)})
+        self.assertEqual(len(cods()), 6)
+        c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial", "tipo": "estoque"})
+        # oficial e completa: a 6ª peça não veio -> sai do estoque, com histórico
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "estoque", "itens": it(5), "total": 5 + len(outros)}).get_json()["aceita"])
+        self.assertEqual(cods(), ["SUM-%05d" % i for i in range(5)])
+        todas = {p["codigo"]: p for p in c.get("/api/pecas?saidas=1", headers=self.h).get_json()}
+        self.assertEqual(todas["SUM-00005"]["quantidade"], 0); self.assertTrue(todas["SUM-00005"]["saiu_gspn_em"])
+        with self.app.app.app_context():
+            m = self.app.get_db().execute("SELECT acao, quantidade FROM pecas_mov ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertEqual((m[0], m[1]), ("saiu_gspn", 2))
+        self.assertIn("saíram do estoque", c.get("/api/coletor/status", headers=self.h).get_json()["leituras"][0]["motivo"])
+        # voltou a aparecer no GSPN: volta ao estoque com a quantidade de lá
+        c.post("/api/coletor/leitura", headers=hk, json={"tipo": "estoque", "itens": it(6), "total": 6 + len(outros)})
+        self.assertEqual(len(cods()), 6)
+        self.assertEqual({p["codigo"]: p["quantidade"] for p in c.get("/api/pecas", headers=self.h).get_json()}["SUM-00005"], 2)
+        # sumiço de mais da metade de uma vez parece leitura errada: não tira nenhuma
+        c.post("/api/coletor/leitura", headers=hk, json={"tipo": "estoque", "itens": it(1)[:1], "total": 1})
+        self.assertEqual(len(cods()), 6)
+        self.assertIn("não tirei nenhuma", c.get("/api/coletor/status", headers=self.h).get_json()["leituras"][0]["motivo"])
+
     def test_estoque_dos_tecnicos(self):
         """Sombra só compara; oficial exige 3 leituras completas; leitura completa substitui o estoque de TODOS os técnicos."""
         c = self.c; hk = {"X-Coletor-Chave": c.post("/api/coletor/chave", headers=self.h).get_json()["chave"]}

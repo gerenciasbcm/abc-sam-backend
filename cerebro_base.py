@@ -67,6 +67,8 @@ BASE = [
   "Depois de entregar o aparelho ao cliente, registre a entrega no GSPN (status Produto Entregue). Na leitura seguinte a OS sai do painel."),
  (["o que e descarte", "o que sao os com mais de 60 dias", "por que a descarte esta vazia", "os antigas"],
   "Descarte lista OS com 60 dias ou mais desde a abertura, exceto trocas. Se estiver vazia, pode ser que a leitura do GSPN ainda não alcance OS tão antigas: o aviso amarelo da tela diz até onde foi lido."),
+ (["a peca sumiu do estoque", "por que a peca saiu do estoque", "peca nao aparece no estoque", "peca nao existe no gspn", "quando a peca sai do estoque", "peca foi usada"],
+  "Regra do gerente: se a peça não existe mais no Estoque Geral do GSPN, ela foi usada e sai do estoque do painel. Eu faço isso sozinha a cada leitura completa do GSPN: a peça fica com quantidade zero, guardo a data da saída e quanto havia, e nada é apagado. Se ela voltar a aparecer no GSPN, volta ao estoque com a quantidade de lá."),
  (["o que e peca pendente", "pecas pendentes o que e", "por que a peca esta pendente", "peca atrasada o que fazer", "a peca nao chegou"],
   "Peças pendentes são pedidos feitos ao GSPN que seguem sem chegar há 10 dias ou mais, sem OS vinculada ou com finais como MA, MIGU e PEDIDOMA. Confira o pedido no GSPN e cobre ou cancele o que não vai chegar."),
  (["peca errada", "chegou a peca errada", "recebi peca diferente", "peca veio com defeito", "peca danificada"],

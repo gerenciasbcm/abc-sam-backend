@@ -1667,9 +1667,12 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         db.commit()
         if aceita:
             adm = db.execute("SELECT u.id FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE p.slug='admin' AND u.ativo=1 ORDER BY u.id LIMIT 1").fetchone()
-            g.usuario_id, g.perfil = adm["id"], "admin"; g._corpo = {"itens": itens}
+            g.usuario_id, g.perfil = adm["id"], "admin"; g._corpo = {"itens": itens, "escopo_completo": True}   # completa: confere com o total do GSPN
             try:
-                app.view_functions["importar_pecas_gspn"].__wrapped__()
+                r_imp = app.view_functions["importar_pecas_gspn"].__wrapped__().get_json() or {}
+                if r_imp.get("saidas") or r_imp.get("saidas_bloqueadas"):
+                    db.execute("UPDATE coletor_leituras SET motivo=? WHERE id=?", (motivo + ("; %d peça(s) saíram do estoque (não existem mais no GSPN)" % r_imp["saidas"] if r_imp.get("saidas") else
+                               "; %d peças sumiriam de uma vez: não tirei nenhuma, confira" % r_imp["saidas_bloqueadas"]), cur.lastrowid)); db.commit()
             except Exception as e:
                 db.rollback()
                 db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar o estoque", str(e)[:300], cur.lastrowid)); db.commit()

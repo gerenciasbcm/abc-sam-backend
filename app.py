@@ -298,7 +298,8 @@ def init_db():
     for nome, tipo in (("origem", "TEXT DEFAULT 'manual'"), ("qtd_gspn", "INTEGER"), ("qtd_tecnico", "INTEGER"),
                        ("localizacao", "TEXT"), ("valor_unit", "REAL"), ("gspn_modificado", "TEXT"),
                        ("conferida_qtd", "INTEGER"), ("conferida_em", "TEXT"), ("conferida_por", "INTEGER"),
-                       ("contigo", "INTEGER NOT NULL DEFAULT 0"), ("contigo_em", "TEXT"), ("contigo_por", "INTEGER")):
+                       ("contigo", "INTEGER NOT NULL DEFAULT 0"), ("contigo_em", "TEXT"), ("contigo_por", "INTEGER"),
+                       ("saiu_gspn_em", "TEXT")):
         if nome not in cols:
             db.execute(f"ALTER TABLE pecas ADD COLUMN {nome} {tipo}")
     if "cliente" not in {r[1] for r in db.execute("PRAGMA table_info(gspn_entradas)").fetchall()}:
@@ -910,8 +911,9 @@ def listar_pecas():
         FROM pecas p
         LEFT JOIN ordens o ON o.id = p.ordem_id
         LEFT JOIN usuarios uc ON uc.id = p.conferida_por
+        WHERE p.saiu_gspn_em IS NULL OR ? = '1'
         ORDER BY p.data_entrada ASC
-    """).fetchall()
+    """, (request.args.get("saidas", ""),)).fetchall()
     pecas    = rows_to_list(rows)
     ult = {r["peca_id"]: r for r in rows_to_list(db.execute("""
         SELECT m.peca_id, m.acao, m.criado_em, u.nome AS por FROM pecas_mov m
@@ -1119,10 +1121,12 @@ def importar_pecas_gspn():
     itens = b.get("itens") or []
     db = get_db()
     novos = atualizados = 0
+    vistos = set()
     for it in itens:
         cod = (it.get("codigo") or "").strip()
         if not cod:
             continue
+        vistos.add(cod)
         desc = (it.get("descricao") or "").strip() or cod
         if "JIG" in desc.upper():   # JIGs (ferramentas) não entram no estoque de peças
             continue
@@ -1131,9 +1135,13 @@ def importar_pecas_gspn():
         loc = (it.get("localizacao") or "").strip() or None
         val = it.get("valor_unit")
         mod = it.get("modificado") or None
-        ex = db.execute("SELECT id FROM pecas WHERE codigo=? AND origem='GSPN'", (cod,)).fetchone()
+        ex = db.execute("SELECT id, saiu_gspn_em FROM pecas WHERE codigo=? AND origem='GSPN'", (cod,)).fetchone()
         if ex:
-            mexiu = db.execute("SELECT COUNT(*) FROM pecas_mov WHERE peca_id=? AND acao NOT IN ('conferida')", (ex["id"],)).fetchone()[0]
+            mexiu = db.execute("SELECT COUNT(*) FROM pecas_mov WHERE peca_id=? AND acao NOT IN ('conferida','saiu_gspn','voltou_gspn')", (ex["id"],)).fetchone()[0]
+            if ex["saiu_gspn_em"]:   # tinha saído do GSPN e voltou a aparecer: volta ao estoque com a quantidade que o GSPN diz
+                db.execute("UPDATE pecas SET saiu_gspn_em=NULL, quantidade=? WHERE id=?", (total, ex["id"]))
+                db.execute("INSERT INTO pecas_mov (peca_id, acao, quantidade, obs, usuario_id) VALUES (?,?,?,?,?)",
+                           (ex["id"], "voltou_gspn", total, "Voltou a aparecer no Estoque Geral do GSPN.", g.usuario_id))
             if mexiu:   # funcionário já mexeu: só atualiza o que o GSPN diz, sem sobrescrever a quantidade do sistema
                 db.execute("UPDATE pecas SET qtd_gspn=?, qtd_tecnico=?, localizacao=?, valor_unit=?, gspn_modificado=? WHERE id=?",
                            (total, tec, loc, val, mod, ex["id"]))
@@ -1150,9 +1158,24 @@ def importar_pecas_gspn():
                         "Lido do Estoque Geral do GSPN. Ainda não conferido fisicamente."))
             novos += 1
             _gravar_tecnicos(db, cod, it)
-    logar(db, "importar_estoque_gspn", "pecas", None, {"novos": novos, "atualizados": atualizados})
+    # Regra do gerente (03/12/2026): peça que não existe mais no Estoque Geral do GSPN foi usada, então sai do estoque do painel.
+    # Só vale quando a leitura é COMPLETA (leu exatamente o total que o GSPN mostra): leitura parcial nunca tira peça.
+    # Nada é apagado: a peça fica com quantidade 0, marcada com a data da saída, e o histórico guarda quanto havia.
+    saidas, saidas_bloqueadas = 0, 0
+    if b.get("escopo_completo") and vistos:
+        ativas = db.execute("SELECT id, codigo, quantidade FROM pecas WHERE origem='GSPN' AND saiu_gspn_em IS NULL").fetchall()
+        fora = [r for r in ativas if r["codigo"] not in vistos]
+        if ativas and len(fora) > 0.5 * len(ativas):
+            saidas_bloqueadas = len(fora)   # mais da metade sumiria de uma vez: parece leitura errada, não tira nada
+        else:
+            for r in fora:
+                db.execute("UPDATE pecas SET quantidade=0, qtd_gspn=0, qtd_tecnico=0, saiu_gspn_em=datetime('now','-3 hours') WHERE id=?", (r["id"],))
+                db.execute("INSERT INTO pecas_mov (peca_id, acao, quantidade, obs, usuario_id) VALUES (?,?,?,?,?)",
+                           (r["id"], "saiu_gspn", r["quantidade"], "Não aparece mais no Estoque Geral do GSPN: considerada usada (havia %s no painel)." % r["quantidade"], g.usuario_id))
+                saidas += 1
+    logar(db, "importar_estoque_gspn", "pecas", None, {"novos": novos, "atualizados": atualizados, "saidas": saidas, "saidas_bloqueadas": saidas_bloqueadas})
     db.commit()
-    return jsonify({"ok": True, "novos": novos, "atualizados": atualizados})
+    return jsonify({"ok": True, "novos": novos, "atualizados": atualizados, "saidas": saidas, "saidas_bloqueadas": saidas_bloqueadas})
 
 
 @app.route("/api/pecas/<int:pid>/mov", methods=["GET"])
