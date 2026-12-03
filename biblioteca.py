@@ -237,6 +237,15 @@ def _tokens(t):
     return out
 
 
+RE_RODAPE = re.compile(r"^\s*(ESI N[ºo°]?\s*:.*|Este comunicado [ée] estritamente confidencial.*|Importante:\s*Este comunicado.*|autoriza[cç][aã]o expressa da Samsung.*|P[áa]gina\s+\d+\s+de\s+\d+.*)$", re.I)
+RE_PERGUNTA_DE_DADOS = re.compile(r"\b(quant[oa]s|quais|resumo do dia|vencem|vencid|atrasad|aguardando pe[cç]a|sem gspn|minhas? (tarefas|os))\b", re.I)
+
+
+def _limpo(texto):
+    """Tira cabeçalho e rodapé repetidos de cada página (aviso de confidencialidade, número da página) para não virarem resposta."""
+    return "\n".join(l for l in (texto or "").split("\n") if not RE_RODAPE.match(l))
+
+
 def _trechos(texto, tam=520):
     ps = [p.strip() for p in re.split(r"\n{2,}|\n(?=[A-Z0-9][^\n]{0,60}\n)", texto or "") if p.strip()]
     out, cur = [], ""
@@ -264,6 +273,8 @@ def responder(db, texto):
     docs = db.execute("SELECT id, tipo, codigo, versao, titulo, texto, resumo, resumo_mudanca, enviado_em FROM bib_docs WHERE ativo=1 AND oficial=1").fetchall()
     if not docs:
         return None
+    if RE_PERGUNTA_DE_DADOS.search(texto or "") and not RE_COD.search(texto or ""):
+        return None   # pergunta sobre números do dia: quem responde são os dados do painel, não o informativo
     t = assistente._norm(texto)
     # pergunta citando o código ("o que diz o IT-1234?")
     m = RE_COD.search(texto or "")
@@ -279,7 +290,7 @@ def responder(db, texto):
     nd = len(docs); freq = {}
     cache = []
     for d in docs:
-        trs = _trechos(d["texto"])
+        trs = _trechos(_limpo(d["texto"]))
         nt = [assistente._norm(x) for x in trs]
         cache.append((d, trs, nt))
         for w in set(toks):
