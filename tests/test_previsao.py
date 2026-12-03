@@ -185,6 +185,22 @@ class Previsao(unittest.TestCase):
         finally:
             mensagens._agora_brt = orig
 
+    def test_gerente_e_avisado_de_quem_abriu_e_nao_fez_nada(self):
+        import datetime as _dt, mensagens
+        orig = mensagens._agora_brt
+        try:
+            mensagens._agora_brt = lambda: _dt.datetime(2026, 12, 9, 17, 0)
+            with self.app.app.app_context():
+                db = self.app.get_db()
+                sc = mensagens._sem_acao(db, "2026-12-09", "Gerente")
+                if sc:
+                    self.assertEqual(sc["gravidade"], "grave")
+                    self.assertTrue(all("nenhuma ação" in l for l in sc["linhas"]))
+                mensagens._agora_brt = lambda: _dt.datetime(2026, 12, 9, 10, 0)
+                self.assertIsNone(mensagens._sem_acao(db, "2026-12-09", "Gerente"))
+        finally:
+            mensagens._agora_brt = orig
+
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
         self.assertTrue(ps)

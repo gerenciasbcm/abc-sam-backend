@@ -190,6 +190,12 @@ def _candidatas(db, uid, perfil, nome, hoje, setor_sql):
                 out.append(sa)
         except Exception:
             pass
+        try:
+            sc = _sem_acao(db, hoje, p)
+            if sc:
+                out.append(sc)
+        except Exception:
+            pass
         # Equipe parada: avisos graves ignorados há mais de 24h
         lim = (dt.datetime.utcnow() - dt.timedelta(hours=3, days=1)).strftime("%Y-%m-%d %H:%M:%S")
         eq = _q(db, """SELECT u.nome, COUNT(*) n FROM ia_mensagens m JOIN usuarios u ON u.id=m.usuario_id
@@ -239,6 +245,45 @@ def _sem_acesso(db, hoje, p):
             "corpo": f"{p}, passou das {'14h' if grave else '11h'} e estas pessoas não acessaram o painel hoje. Pode ser folga ou atestado; se não for, vale cobrar.",
             "passos": ["Confirme se alguma delas está de folga ou fora", "Peça às demais que abram o painel e os Avisos da Morgana", "Eu confiro de novo na próxima abertura"],
             "linhas": [r["nome"] for r in rows[:8]], "pagina": "usuarios", "sub": ""}
+
+
+def _sem_acao(db, hoje, p):
+    """Gerente: quem abriu o painel mas não fez nada hoje (nenhuma OS atualizada, contato, tarefa ou aviso tratado), com trabalho na fila. Depois das 14h."""
+    ag = _agora_brt()
+    if ag.strftime("%Y-%m-%d") != hoje or ag.weekday() >= 5 or ag.hour < 14:
+        return None
+    try:
+        import previsao
+        if previsao._feriados(db, ag.date(), ag.date()):
+            return None
+    except Exception:
+        pass
+    rows = _q(db, """SELECT u.id, u.nome,
+                (SELECT COUNT(*) FROM gspn_trabalho t JOIN gspn_os o ON o.so_nro=t.so_nro WHERE o.ativa=1 AND t.responsavel_id=u.id) fila
+            FROM usuarios u JOIN perfis pf ON pf.id=u.perfil_id
+            WHERE u.ativo=1 AND pf.slug<>'admin' AND date(u.criado_em) < ?""", hoje)
+    parados = []
+    for r in rows:
+        if not r["fila"]:
+            continue
+        feitas = 0
+        for sql in ("SELECT COUNT(*) FROM gspn_trabalho WHERE atualizado_por=? AND date(atualizado_em)=?",
+                    "SELECT COUNT(*) FROM gspn_contatos WHERE usuario_id=? AND date(criado_em)=?",
+                    "SELECT COUNT(*) FROM tarefas WHERE responsavel_id=? AND date(atualizado_em, '-3 hours')=?",
+                    "SELECT COUNT(*) FROM ia_mensagens WHERE usuario_id=? AND status IN ('conferindo','resolvida','adiada') AND date(atualizada_em)=?"):
+            try:
+                feitas += (_q(db, sql, r["id"], hoje) or [[0]])[0][0]
+            except Exception:
+                pass
+        if not feitas:
+            parados.append(f"{r['nome']}: {r['fila']} OS na fila e nenhuma ação hoje")
+    if not parados:
+        return None
+    return {"chave": "sem_acao", "tipo": "sem_acao", "gravidade": "grave" if ag.hour >= 16 else "atencao",
+            "titulo": f"{len(parados)} pessoa(s) sem nenhuma ação registrada hoje",
+            "corpo": f"{p}, já passou das 14h e não vi movimento destas pessoas (OS atualizada, contato, tarefa ou aviso tratado). Pode ser que estejam trabalhando direto no GSPN sem registrar aqui; vale perguntar.",
+            "passos": ["Pergunte o que está travando cada uma", "Lembre de registrar contato e andamento no painel", "Eu confiro de novo na próxima abertura"],
+            "linhas": parados[:8], "pagina": "usuarios", "sub": ""}
 
 
 def gerar(db, uid, perfil, nome, hoje, setor_sql):
