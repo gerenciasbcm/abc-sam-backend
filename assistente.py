@@ -19,6 +19,8 @@ SUGESTOES = [
     "Quais tarefas estão atrasadas?",
     "OS vencidas no MX",
     "OS da Maria",
+    "Quais OS estão sem responsável?",
+    "Qual a OS mais antiga?",
 ]
 
 
@@ -107,6 +109,59 @@ def registrar_retorno(db, usuario_id, perfil, tipo, texto):
         return True
     except Exception:
         return False
+
+
+def _inteligencia(db, t, perfil, usuario_id, hoje_brt, setor_sql):
+    """Perguntas de análise: sem responsável, mais antigas, por status, carga por pessoa, minhas OS."""
+    import datetime as _dt
+    if not _tem(t, "responsavel", "dono", "mais antiga", "mais velha", "por status", "por situacao", "distribuicao", "quem tem mais",
+                "carga", "ranking", "minhas os", "minha fila", "o que tenho", "quanto tenho"):
+        return None
+    if perfil not in PERFIS_OS:
+        return _negado("as ordens de serviço")
+    try:
+        setor = next((slug for chave, slug in SETOR_PALAVRAS if chave in t), None)
+        filtro_setor, args = (f" AND {setor_sql}=?", [setor]) if setor else ("", [])
+        nome_setor = f" na fila {SETORES_NOME[setor]}" if setor else ""
+        base = f"FROM gspn_os o LEFT JOIN gspn_trabalho tr ON tr.so_nro=o.so_nro WHERE o.ativa=1{filtro_setor}"
+
+        if _tem(t, "sem responsavel", "sem dono", "sem ninguem", "nao tem responsavel", "sem atribu"):
+            n = db.execute(f"SELECT COUNT(*) {base} AND tr.responsavel_id IS NULL", args).fetchone()[0]
+            rows = db.execute(f"SELECT o.so_nro, o.cliente, o.modelo, o.status, o.app_data {base} AND tr.responsavel_id IS NULL ORDER BY (o.app_data IS NULL), o.app_data LIMIT 8", args).fetchall()
+            txt = f"{n} OS{nome_setor} estão sem responsável." if n else f"Nenhuma OS{nome_setor} sem responsável. O rodízio deu conta de tudo."
+            return {"ok": True, "resposta": txt + (" Mostrando as 8 de prazo mais curto." if n > 8 else ""), "itens": _itens(rows)}
+
+        if _tem(t, "mais antiga", "mais velha"):
+            rows = db.execute(f"SELECT o.so_nro, o.cliente, o.modelo, o.status, o.app_data, o.criado {base} AND o.criado IS NOT NULL ORDER BY o.criado LIMIT 5", args).fetchall()
+            if not rows:
+                return {"ok": True, "resposta": f"Não achei OS com data de abertura{nome_setor}."}
+            def dias(c):
+                try:
+                    return (_dt.date.fromisoformat(hoje_brt) - _dt.date.fromisoformat(str(c)[:10])).days
+                except Exception:
+                    return None
+            d = dias(rows[0]["criado"])
+            txt = f"A OS mais antiga{nome_setor} é a {rows[0]['so_nro']}, aberta em {str(rows[0]['criado'])[:10]}" + (f" ({d} dias)." if d is not None else ".")
+            return {"ok": True, "resposta": txt + " Estas são as 5 mais antigas:", "itens": _itens(rows)}
+
+        if _tem(t, "por status", "por situacao", "distribuicao"):
+            rows = db.execute(f"SELECT COALESCE(o.status,'—') s, COUNT(*) n {base} GROUP BY o.status ORDER BY n DESC", args).fetchall()
+            tot = sum(r["n"] for r in rows)
+            return {"ok": True, "resposta": f"{tot} OS ativas{nome_setor}, por status:", "linhas": [f"{r['s']}: {r['n']}" for r in rows]}
+
+        if _tem(t, "quem tem mais", "carga", "ranking"):
+            if perfil != "admin":
+                return _negado("a carga de trabalho da equipe")
+            rows = db.execute(f"SELECT COALESCE(u.nome,'Sem responsável') nome, COUNT(*) n {base.replace('LEFT JOIN gspn_trabalho tr ON tr.so_nro=o.so_nro', 'LEFT JOIN gspn_trabalho tr ON tr.so_nro=o.so_nro LEFT JOIN usuarios u ON u.id=tr.responsavel_id')} GROUP BY u.id ORDER BY n DESC LIMIT 10", args).fetchall()
+            return {"ok": True, "resposta": f"Carga de OS por pessoa{nome_setor}:", "linhas": [f"{r['nome']}: {r['n']}" for r in rows]}
+
+        if _tem(t, "minhas os", "minha fila", "o que tenho", "quanto tenho"):
+            n = db.execute(f"SELECT COUNT(*) {base} AND tr.responsavel_id=?", args + [usuario_id]).fetchone()[0]
+            atr = db.execute(f"SELECT COUNT(*) {base} AND tr.responsavel_id=? AND o.app_data IS NOT NULL AND o.app_data < ?", args + [usuario_id, hoje_brt]).fetchone()[0]
+            return {"ok": True, "resposta": f"Você tem {n} OS{nome_setor} no seu nome, {atr} com atendimento vencido." if n else f"Nenhuma OS{nome_setor} no seu nome agora."}
+    except Exception:
+        return None
+    return None
 
 
 def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const, setor_sql="o.area_auto", buscar_web=None):
@@ -243,6 +298,10 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
         n = db.execute("SELECT COUNT(*) " + base + " AND gspn_checagem='ausente'", [sem_gspn_const, hoje_brt]).fetchone()[0]
         nv = db.execute("SELECT COUNT(*) " + base + " AND COALESCE(gspn_checagem,'')<>'ausente'", [sem_gspn_const, hoje_brt]).fetchone()[0]
         return {"ok": True, "resposta": f"{n} OS do SSAM (até 30 dias) foram conferidas no GSPN e realmente não têm entrada. Outras {nv} não apareceram na leitura do GSPN, mas ainda não foram conferidas uma a uma, então não dá para afirmar que faltam. A lista está em Entrada no GSPN (Balcão)."}
+
+    _r = _inteligencia(db, t, perfil, usuario_id, hoje_brt, setor_sql)
+    if _r:
+        return _r
 
     # Consulta de uma OS pelo número (6+ dígitos)
     m = re.search(r"\b(\d{6,})\b", t)

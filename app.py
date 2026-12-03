@@ -16,6 +16,7 @@ from flask import Flask, request, jsonify, g, send_from_directory, send_file
 
 import jwt as pyjwt
 import assistente
+import morgana_voz
 import evolucao
 import observador
 import busca
@@ -1394,6 +1395,28 @@ def pergunta():
         evolucao.garantir(db); equivalente = evolucao.sinonimo_aprovado(db, texto)
     except Exception:
         equivalente = None
+    _u = db.execute("SELECT nome FROM usuarios WHERE id=?", (g.usuario_id,)).fetchone()
+    nome = (_u["nome"] if _u else "") or ""
+    hora_brt = (datetime.utcnow() - timedelta(hours=3)).hour
+    conv = morgana_voz.conversar(texto, nome, g.perfil, hora_brt, brt)
+    if conv:
+        conv["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
+        db.commit()
+        return jsonify(conv)
+    # Pergunta de continuação ("e no MX?"): reaproveita a pergunta anterior desta pessoa, trocando só o setor
+    try:
+        tn = morgana_voz._n(texto)
+        if len(tn) <= 24 and re.match(r"^(e|e o|e a|e no|e na|e em|e do|e da)\b", tn):
+            ant = db.execute("SELECT texto FROM ia_perguntas WHERE usuario_id=? AND entendeu=1 AND em >= datetime('now','-15 minutes') ORDER BY id DESC LIMIT 1", (g.usuario_id,)).fetchone()
+            setor = next((chave for chave, _ in assistente.SETOR_PALAVRAS if chave in tn), None)
+            if ant and setor:
+                base = morgana_voz._n(ant["texto"])
+                for chave, _ in assistente.SETOR_PALAVRAS:
+                    base = base.replace(" no " + chave, "").replace(" na " + chave, "").replace(" " + chave, "")
+                texto_cont = f"{base} {setor}"
+                equivalente = texto_cont
+    except Exception:
+        pass
     if observador.pede_resumo(equivalente or texto):
         r = observador.resumo_do_dia(observador.observar(db, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL))
         r["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
@@ -1410,6 +1433,9 @@ def pergunta():
             r["quis_dizer"] = evolucao.parecidas(db, texto)
         except Exception:
             pass
+    if not r.get("ok") and r.get("resposta", "").startswith("Ainda não entendi"):
+        r["resposta"] = morgana_voz.mensagem_nao_entendi(nome, assistente.SUGESTOES)
+    r = morgana_voz.temperar(r, nome, brt)
     r["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, r.get("ok"), via_regra)
     db.commit()
     return jsonify(r)
