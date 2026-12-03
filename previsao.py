@@ -196,6 +196,11 @@ def o_que_mudou(db, hoje):
     venc_agora = _q(db, "SELECT COUNT(*) n FROM gspn_os WHERE ativa=1 AND app_data IS NOT NULL AND app_data < ?", hoje)[0]["n"]
     tot_ant = _q(db, "SELECT COUNT(*) n FROM gspn_os_hist WHERE execucao_id=?", ant["id"])[0]["n"]
     tot_agora = _q(db, "SELECT COUNT(*) n FROM gspn_os WHERE ativa=1")[0]["n"]
+    # Só compara vencidas quando as duas leituras têm a data de atendimento em proporção parecida (senão a comparação engana)
+    cob_ant = _q(db, "SELECT COUNT(*) n FROM gspn_os_hist WHERE execucao_id=? AND app_data IS NOT NULL", ant["id"])[0]["n"] / (tot_ant or 1)
+    cob_agora = _q(db, "SELECT COUNT(*) n FROM gspn_os WHERE ativa=1 AND app_data IS NOT NULL")[0]["n"] / (tot_agora or 1)
+    if abs(cob_ant - cob_agora) > 0.1:
+        venc_ant = None
     return {"desde": _d(ant["concluida_em"]).isoformat(), "novas": novas, "encerradas": sairam, "vencidas_antes": venc_ant, "vencidas_agora": venc_agora,
             "total_antes": tot_ant, "total_agora": tot_agora}
 
@@ -313,11 +318,13 @@ def responder(db, texto, perfil, uid, hoje):
         w = o_que_mudou(db, hoje)
         if not w:
             return {"ok": True, "tipo": "previsao", "resposta": "Ainda não tenho duas leituras do GSPN em dias diferentes para comparar. Assim que a rotina rodar de novo eu respondo."}
-        dv = w["vencidas_agora"] - w["vencidas_antes"]
-        tend = "piorou" if dv > 0 else "melhorou" if dv < 0 else "ficou igual"
-        return {"ok": True, "tipo": "previsao", "resposta":
-                f"Desde {w['desde'][8:10]}/{w['desde'][5:7]}: entraram {w['novas']} OS e saíram {w['encerradas']}. As OS abertas foram de {w['total_antes']} para {w['total_agora']}. "
-                f"As vencidas foram de {w['vencidas_antes']} para {w['vencidas_agora']}, ou seja, {tend}."}
+        txt = f"Desde {w['desde'][8:10]}/{w['desde'][5:7]}: entraram {w['novas']} OS e saíram {w['encerradas']}. As OS abertas foram de {w['total_antes']} para {w['total_agora']}. "
+        if w["vencidas_antes"] is None:
+            txt += f"Hoje há {w['vencidas_agora']} vencidas; a leitura anterior não tinha as datas completas, então não comparo."
+        else:
+            dv = w["vencidas_agora"] - w["vencidas_antes"]
+            txt += f"As vencidas foram de {w['vencidas_antes']} para {w['vencidas_agora']}, ou seja, {'piorou' if dv > 0 else 'melhorou' if dv < 0 else 'ficou igual'}."
+        return {"ok": True, "tipo": "previsao", "resposta": txt}
     if adm and re.search(r"\b(equipe|time|funcionarios|quem esta sobrecarregado|quem esta com mais|quem esta parado|como esta o pessoal|como estao todos)\b", tn):
         eq = carga(db, hoje)
         if not eq:

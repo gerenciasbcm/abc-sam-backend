@@ -2804,7 +2804,7 @@ async function carregarHoje() {
   if (r.equipe) {
     const w = r.mudou;
     h += `<div class="panel" style="margin-bottom:14px"><div class="panel-head"><div class="panel-title">Equipe</div></div><div class="panel-body">` +
-      (w ? `<div class="text-sm" style="margin-bottom:10px">Desde ${esc(w.desde.slice(8, 10) + '/' + w.desde.slice(5, 7))}: entraram <b>${w.novas}</b> OS, saíram <b>${w.encerradas}</b>; vencidas de <b>${w.vencidas_antes}</b> para <b>${w.vencidas_agora}</b>.</div>` : '') +
+      (w ? `<div class="text-sm" style="margin-bottom:10px">Desde ${esc(w.desde.slice(8, 10) + '/' + w.desde.slice(5, 7))}: entraram <b>${w.novas}</b> OS, saíram <b>${w.encerradas}</b>; vencidas: ${w.vencidas_antes == null ? `<b>${w.vencidas_agora}</b> hoje` : `de <b>${w.vencidas_antes}</b> para <b>${w.vencidas_agora}</b>`}.</div>` : '') +
       (r.equipe.length ? `<div style="overflow-x:auto;max-width:100%"><table class="fila-tab"><thead><tr><th>Pessoa</th><th>Abertas</th><th>Vencidas</th><th>Vencem logo</th><th></th></tr></thead><tbody>` +
         r.equipe.map(x => `<tr><td>${esc(x.nome)}</td><td>${x.abertas}</td><td>${x.vencidas}</td><td>${x.logo}</td><td>${x.sobrecarregado ? '<span class="badge badge-atrasado">Sobrecarregado</span>' : x.livre ? '<span class="badge badge-concluido">Com folga</span>' : ''}</td></tr>`).join('') + `</tbody></table></div>`
         : '<div class="text-sm text-muted">Ainda não há OS distribuídas para a equipe.</div>') +
