@@ -1073,6 +1073,43 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
 .mg-nums span { font-size: 12px; color: #CFC2EE; }
 .mg-card-noite .mg-leit { font-size: 12px; color: #A596C9; margin-top: 10px; }
 @media (max-width: 980px) { .mg-avatar { width: 50px; height: 50px; } .mg-avatar svg { width: 46px; height: 46px; } }
+
+/* ── Camada de qualidade (laboratório, 03/12): correções de causa, não remendos ── */
+/* contraste mínimo 4.5:1 em texto pequeno (WCAG AA) */
+:root { --text3: #667085; }
+html[data-tema="escuro"] { --text3: #93A0AD; }
+.beta-tag { background: #B45F06; }
+html[data-tema="escuro"] .nav-item.active { color: #9FE8E8; }
+html[data-tema="escuro"] .btn-blue { background: #0F7373; color: #fff; }
+/* o botão de tema é fixo no canto: o crédito do rodapé não pode ficar embaixo dele */
+.sb-foot .credito { margin-left: 50px; text-align: left; min-height: 28px; }
+/* avisos não podem cobrir o botão do chat */
+#toast-container { bottom: 88px; }
+/* tabela larga rola dentro do próprio quadro, nunca empurra a tela */
+.page :is(.panel, .panel-body, div):has(> table) { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+@media (max-width: 760px) {
+  #toast-container { bottom: 84px; }
+  .page [class*="mgp-"], .page .panel { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+  .page [class*="mgp-grid"], .page [class*="mgp-cols"] { grid-template-columns: 1fr !important; }
+  /* alvo de toque confortável no celular */
+  .btn, .btn-problema, .ajuda-btn, .page button { min-height: 36px; }
+  .ajuda-btn { min-width: 36px; }
+}
+.mgp-sec { color: var(--text); }
+html[data-tema="escuro"] .eq-nums span, html[data-tema="escuro"] .eq-nums { color: var(--text2); }
+html[data-tema="escuro"] .orc-chip.on { background: #0F7373; color: #fff; }
+#ch-dock .ch-dock-cab button { min-width: 36px; min-height: 32px; }
+/* botão principal dentro do painel: mesma aparência em todo lugar (antes ficava largo e sem cor fora da tela de login) */
+.btn.btn-primary { width: auto; background: var(--blue); border-color: var(--blue); color: #fff; }
+.btn.btn-primary:hover { background: var(--blue-dk); border-color: var(--blue-dk); }
+html[data-tema="escuro"] .btn.btn-primary { background: #0F7373; border-color: #0F7373; }
+.panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px 0; }
+/* nada fixo pode cobrir conteúdo: espaço no fim da página para o botão do chat */
+.main-content { padding-bottom: 96px; }
+@media (max-width: 760px) {
+  /* no celular o botão de tema sobe para a barra do topo, em vez de cobrir filtros e listas */
+  #btn-tema { top: 7px; bottom: auto; left: auto; right: 10px; width: 38px; height: 38px; z-index: 9001; box-shadow: none; }
+}
 </style>
 </head>
 <body>
@@ -2798,7 +2835,7 @@ async function carregarFila(setor) {
 }
 // ── Sugestões de ação por OS (baseadas nos manuais Samsung IT enviados) ──────
 // Só sugere; quem decide é o funcionário. Nada aqui altera o GSPN.
-function sugestoesOS(i) {
+function sugestoesOSbruta(i) {
   const sug = [];
   if (i.prazo && i.prazo.status_desde) sug.push([(i.prazo.status_desde_certo ? 'Neste status desde ' : 'Neste status pelo menos desde ') + i.prazo.status_desde.slice(8, 10) + '/' + i.prazo.status_desde.slice(5, 7) + ' (pelas leituras do GSPN).', '']);
   if (i.prazo) { (i.prazo.alertas || []).forEach(a => sug.push(['ALERTA: ' + a, ''])); (i.prazo.sugestoes || []).forEach(x => sug.push([x, ''])); (i.prazo.conferir || []).forEach(x => sug.push([x, ''])); }
@@ -2825,6 +2862,10 @@ function sugestoesOS(i) {
   if (dias !== null && dias >= 15 && sit !== 'Feito (conferir no GSPN)') sug.push([`OS aberta há ${dias} dias: peça ao responsável para revisar o que está travando.`, '']);
   return sug;
 }
+function sugestoesOS(i) {   // o que é alerta ou regra da Samsung aparece primeiro
+  const peso = t => /^ALERTA/.test(t) ? 0 : /^Samsung/.test(t) ? 1 : /^Neste status/.test(t) ? 3 : 2;
+  return sugestoesOSbruta(i).map((x, n) => [x, n]).sort((a, b) => peso(a[0][0]) - peso(b[0][0]) || a[1] - b[1]).map(x => x[0]);
+}
 const PRIO_PESO = { exltp: 5, emergencia: 5, maxima: 4, urgente: 3, normal: 1, '': 0 };
 const PRIO_COR = { exltp: ['#fee2e2', '#991b1b', 'EXLTP'], emergencia: ['#fee2e2', '#991b1b', 'EMERGÊNCIA'], maxima: ['#ffedd5', '#9a3412', 'PRIORIDADE MÁXIMA'], urgente: ['#fef3c7', '#92400e', 'URGENTE'], normal: ['#e0f2fe', '#075985', 'no prazo'] };
 function prazoBadge(i) {
@@ -2838,7 +2879,7 @@ function faseLinha(i) {
   const p = i.prazo;
   if (!p || !p.fase) return '';
   const forte = p.prio === 'exltp' || p.prio === 'emergencia';
-  return `<div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px;${forte ? 'color:#991b1b' : ''}"><b>${esc(p.fase)}</b>${p.dia ? `<span class="text-muted">· dia ${p.dia}</span>` : ''}` +
+  return `<div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px;${forte ? 'color:var(--red-ink)' : ''}"><b>${esc(p.fase)}</b>${p.dia ? `<span class="text-muted">· dia ${p.dia}</span>` : ''}` +
     (i.area_motivo ? `<span class="${/CONFERIR/.test(i.area_motivo) ? 'alerta-critico' : 'text-muted'}">· ${esc(i.area_motivo)}</span>` : '') + '</div>';
 }
 async function salvarOW(so, campo, valor) {
@@ -2861,7 +2902,8 @@ function celulaSugestao(i) {
   if (!l.length) return '<span class="text-muted">Sem sugestão</span>' + formOW(i);
   return `<div class="text-sm" style="background: var(--surface2);border-left:3px solid ${i.prazo && (i.prazo.prio === 'exltp' || i.prazo.prio === 'emergencia') ? '#dc2626' : '#94a3b8'};padding:8px 12px;border-radius:4px">${faseLinha(i)}<b>O que fazer agora</b>` +
     `<ul style="margin:4px 0 0 16px;padding:0;line-height:1.45">` +
-    l.map(([txt, ref]) => `<li style="margin-bottom:3px">${esc(txt)}${ref ? ` <span class="text-muted">(${esc(ref)})</span>` : ''}</li>`).join('') + '</ul>' + (i.prazo && i.prazo.tarefas && i.prazo.tarefas.length ? `<div style="margin-top:6px"><b>Tarefas</b><ul style="margin:2px 0 0 16px;padding:0">${i.prazo.tarefas.map(t => `<li>${esc(t.texto)}${t.diaria ? ' <span class="text-muted">(lembrete diário)</span>' : ''}</li>`).join('')}</ul></div>` : '') + formOW(i) + '</div>';
+    l.slice(0, 4).map(([txt, ref]) => `<li style="margin-bottom:3px">${esc(txt)}${ref ? ` <span class="text-muted">(${esc(ref)})</span>` : ''}</li>`).join('') + '</ul>' +
+    (l.length > 4 ? `<details style="margin:2px 0 0 0"><summary style="cursor:pointer;color:var(--blue-lt);font-weight:600">ver mais ${l.length - 4} orientações</summary><ul style="margin:4px 0 0 16px;padding:0;line-height:1.45">` + l.slice(4).map(([txt, ref]) => `<li style="margin-bottom:3px">${esc(txt)}${ref ? ` <span class="text-muted">(${esc(ref)})</span>` : ''}</li>`).join('') + '</ul></details>' : '') + (i.prazo && i.prazo.tarefas && i.prazo.tarefas.length ? `<div style="margin-top:6px"><b>Tarefas</b><ul style="margin:2px 0 0 16px;padding:0">${i.prazo.tarefas.map(t => `<li>${esc(t.texto)}${t.diaria ? ' <span class="text-muted">(lembrete diário)</span>' : ''}</li>`).join('')}</ul></div>` : '') + formOW(i) + '</div>';
 }
 function celulaResp(i) {
   const eu = _fila.eu;
@@ -4878,7 +4920,7 @@ async function chEntrar(id) {
     <div class="ch-aviso" id="ch-aviso"></div>
     <div class="ch-msgs" id="ch-msgs"></div><div id="ch-respbar"></div>
     <div class="ch-env"><label class="btn btn-ghost" style="margin:0;cursor:pointer" title="Enviar imagem ou arquivo">📎<input type="file" id="ch-arq" style="display:none" onchange="chArquivo(this)"></label>
-    <textarea id="ch-txt" rows="1" placeholder="Escreva uma mensagem (use @Morgana para perguntar a ela)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();chEnviar();}"></textarea>
+    <textarea id="ch-txt" rows="1" placeholder="Mensagem (@Morgana pergunta a ela)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();chEnviar();}"></textarea>
     <button class="btn btn-primary" onclick="chEnviar()">Enviar</button></div>`;
   await chBuscar(true); chLista();
   document.getElementById('ch-txt')?.focus();

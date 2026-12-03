@@ -1,0 +1,30 @@
+[
+ {
+  "rodada": "2026-12-03 antes",
+  "resumo": {
+   "telas_inspecionadas": 136,
+   "erros_console": 0,
+   "cortados": 0,
+   "fora_da_tela": 60,
+   "sobrepostos": 20,
+   "contraste": 1086,
+   "alvo_pequeno": 82,
+   "rolagem_lateral": 2,
+   "vazia": 0
+  }
+ },
+ {
+  "rodada": "2026-12-03 depois",
+  "resumo": {
+   "telas_inspecionadas": 136,
+   "erros_console": 0,
+   "cortados": 0,
+   "fora_da_tela": 0,
+   "sobrepostos": 25,
+   "contraste": 20,
+   "alvo_pequeno": 0,
+   "rolagem_lateral": 0,
+   "vazia": 0
+  }
+ }
+]

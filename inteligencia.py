@@ -180,6 +180,16 @@ TEXTOS = {
 }
 
 
+def _num(txt, n):
+    """Concordância quando é uma só: '1 OS está', não '1 OS estão'."""
+    if n != 1:
+        return txt
+    for a, b in ((" OS estão ", " OS está "), (" OS têm ", " OS tem "), (" OS passaram ", " OS passou "), (" seguem paradas", " segue parada"), (" OS aguardam ", " OS aguarda "),
+                 (" OS abertas estão ", " OS aberta está "), (" orçamentos estão ", " orçamento está ")):
+        txt = txt.replace(a, b)
+    return txt
+
+
 def _detectar(db, conf, hoje):
     vistos, novos = set(), 0
     ult = _q(db, "SELECT concluida_em FROM gspn_execucoes WHERE status='ok' ORDER BY id DESC LIMIT 1")
@@ -190,7 +200,7 @@ def _detectar(db, conf, hoje):
         if tipo not in TEXTOS:
             continue
         g, ident, imp, rec = TEXTOS[tipo]
-        novos += _achado(db, vistos, "conf_" + tipo, "conformidade", g, ident.format(n=len(sos)), imp, rec,
+        novos += _achado(db, vistos, "conf_" + tipo, "conformidade", g, _num(ident.format(n=len(sos)), len(sos)), imp, rec,
                          {"os": sos[:8], "total": len(sos)}, confi, "OS do GSPN no painel x Guia do STCM / ESI 20240019")
     # indicador piorando: vencidas hoje x uma semana atrás
     m = _q(db, "SELECT data, valor FROM ia_metricas WHERE chave='vencidas' ORDER BY data DESC LIMIT 8")
