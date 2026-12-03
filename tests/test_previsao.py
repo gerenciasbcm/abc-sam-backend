@@ -208,6 +208,12 @@ class Previsao(unittest.TestCase):
         self.assertEqual(self.c.get("/pwa/icone-192.png").status_code, 200)
         self.assertEqual(self.c.get("/pwa/../app.py").status_code, 404)
         self.assertIn(b"manifest.webmanifest", self.c.get("/painel").data)
+        r = self.c.get("/morgana"); self.assertEqual(r.status_code, 200)
+        self.assertIn(b"MODO_MORGANA = true", r.data); self.assertIn(b"/morgana.webmanifest", r.data)
+        self.assertNotIn(b"MODO_MORGANA = true", self.c.get("/painel").data)
+        mm = self.c.get("/morgana.webmanifest").get_json()
+        self.assertEqual((mm["start_url"], mm["id"]), ("/morgana", "/morgana"))
+        self.assertEqual(self.c.get("/pwa/morgana-512.png").status_code, 200)
 
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]

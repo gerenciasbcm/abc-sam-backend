@@ -12,7 +12,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from functools import wraps
-from flask import Flask, request, jsonify, g, send_from_directory, send_file
+from flask import Flask, request, jsonify, g, send_from_directory, send_file, Response
 
 import jwt as pyjwt
 import assistente
@@ -1834,6 +1834,22 @@ def painel_html():
     r.headers["Cache-Control"] = "no-cache"
     return r
 
+@app.route("/morgana", methods=["GET"])
+def morgana_html():
+    """A mesma Morgana e o mesmo servidor do painel, só que abrindo direto nela (aplicativo só da Morgana)."""
+    with open(os.path.join(_BASE_DIR, "operacional.html"), encoding="utf-8") as f:
+        h = f.read()
+    h = h.replace('href="/manifest.webmanifest"', 'href="/morgana.webmanifest"').replace('content="#1f3a5f"', 'content="#1E1530"')
+    h = h.replace("<head>", "<head>\n<script>window.MODO_MORGANA = true;</script>", 1)
+    r = Response(h, mimetype="text/html"); r.headers["Cache-Control"] = "no-cache"
+    return r
+
+@app.route("/morgana.webmanifest", methods=["GET"])
+def pwa_manifest_morgana():
+    r = send_from_directory(os.path.join(_BASE_DIR, "static_pwa"), "morgana.webmanifest", mimetype="application/manifest+json")
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
 @app.route("/manifest.webmanifest", methods=["GET"])
 def pwa_manifest():
     r = send_from_directory(os.path.join(_BASE_DIR, "static_pwa"), "manifest.webmanifest", mimetype="application/manifest+json")
@@ -1848,7 +1864,7 @@ def pwa_sw():
 
 @app.route("/pwa/<path:nome>", methods=["GET"])
 def pwa_arquivo(nome):
-    if nome not in ("icone-192.png", "icone-512.png"):
+    if nome not in ("icone-192.png", "icone-512.png", "morgana-192.png", "morgana-512.png"):
         return jsonify({"erro": "não encontrado"}), 404
     return send_from_directory(os.path.join(_BASE_DIR, "static_pwa"), nome)
 

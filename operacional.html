@@ -803,6 +803,13 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 .mg-nota button { margin-top:6px; }
 @media (max-width:980px) { .mg-wrap { grid-template-columns:1fr; } .mg-chat { max-height:none; min-height:70vh; } .mg-topo,.mg-fio,.mg-form { padding-left:16px; padding-right:16px; } .mg-sugs { padding-left:16px; padding-right:16px; } }
 @media (prefers-reduced-motion:reduce) { .mg-pensando span { animation:none; } .mg-fio { scroll-behavior:auto; } }
+.modo-morgana .sidebar, .modo-morgana .mobile-bar { display: none !important; }
+.modo-morgana .app-layout { display: block !important; }
+.modo-morgana .main-content { padding: 12px 12px 24px; margin-left: 0 !important; }
+.modo-morgana #page-morgana .page-title .ajuda-btn { display: none; }
+#instalar-faixa { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 9999; background: #1f3a5f; color: #fff; border-radius: 12px; padding: 12px 14px; display: none; gap: 10px; align-items: center; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.3); }
+#instalar-faixa button { background: #d9822b; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
+#instalar-faixa .x { background: none; color: #fff; padding: 4px 8px; }
 </style>
 </head>
 <body>
@@ -1731,7 +1738,8 @@ function iniciarApp() {
 
   salvarSessao();
   construirSidebar();
-  navegarPara('dashboard');
+  if (window.MODO_MORGANA) { document.body.classList.add('modo-morgana'); navegarPara('morgana'); }
+  else navegarPara('dashboard');
   try { boasVindas(); } catch (e) {}
   try { checarMensagens(true); } catch (e) {}
 }
@@ -2904,6 +2912,24 @@ async function mostrarNotificacao(titulo, corpo) {
   } catch (e) {}
 }
 if ('serviceWorker' in navigator) { window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); }); }
+// ── Instalar no celular (Android: botão; iPhone: instrução do Safari) ──
+let _eventoInstalar = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); _eventoInstalar = e; mostrarFaixaInstalar(); });
+function mostrarFaixaInstalar() {
+  try { if (localStorage.getItem('abcsam_instalar_fechado' + (window.MODO_MORGANA ? '_m' : '')) === '1') return; } catch (x) {}
+  if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) return;
+  let f = document.getElementById('instalar-faixa');
+  if (!f) { f = document.createElement('div'); f.id = 'instalar-faixa'; document.body.appendChild(f); }
+  const nome = window.MODO_MORGANA ? 'a Morgana' : 'o ABC SAM';
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  f.innerHTML = ios
+    ? `<span style="flex:1">Para instalar ${nome} no iPhone: toque em <b>Compartilhar</b> (quadrado com seta) e em <b>Adicionar à Tela de Início</b>.</span><button class="x" onclick="fecharFaixaInstalar()">OK</button>`
+    : `<span style="flex:1">Instalar ${nome} no celular</span><button onclick="instalarApp()">Instalar</button><button class="x" onclick="fecharFaixaInstalar()">×</button>`;
+  f.style.display = 'flex';
+}
+async function instalarApp() { if (!_eventoInstalar) return; _eventoInstalar.prompt(); try { await _eventoInstalar.userChoice; } catch (x) {} _eventoInstalar = null; fecharFaixaInstalar(true); }
+function fecharFaixaInstalar(definitivo) { const f = document.getElementById('instalar-faixa'); if (f) f.style.display = 'none'; try { localStorage.setItem('abcsam_instalar_fechado' + (window.MODO_MORGANA ? '_m' : ''), '1'); } catch (x) {} }
+window.addEventListener('load', () => { if (/iphone|ipad|ipod/i.test(navigator.userAgent)) setTimeout(mostrarFaixaInstalar, 1500); });
 function avisarNovas(msgs, pend, graves) {
   try { document.title = (pend ? `(${pend}) ` : '') + 'ABC SAM — Painel Operacional'; } catch (e) {}
   const ids = new Set(msgs.filter(m => ['nova'].includes(m.status) && m.gravidade !== 'info').map(m => m.id));
