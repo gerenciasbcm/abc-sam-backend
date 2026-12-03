@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS ia_mensagens (
 """
 ABERTAS = ("nova", "vista", "conferindo", "adiada")
 SETOR_DO_PERFIL = {"balcao": "balcao", "inhome": "inhome", "dtv": "dtv", "mx": "mx", "estoque": "estoque"}
-MANUAIS = {"pedido_ajuda"}
+MANUAIS = {"pedido_ajuda", "sugestao_resposta"}
 
 
 def garantir(db):
@@ -82,7 +82,72 @@ def _candidatas(db, uid, perfil, nome, hoje, setor_sql):
         out.append({"chave": "tarefas_hoje", "tipo": "tarefas_hoje", "gravidade": "info", "titulo": f"{len(th)} tarefa(s) para hoje",
                     "corpo": f"{p}, estas vencem hoje. Dá tempo de fazer com calma se começar agora.", "passos": ["Abra Minhas Tarefas", "Conclua as de hoje antes do fim do expediente"],
                     "linhas": [t["titulo"] for t in th[:3]], "pagina": "tarefas", "sub": ""})
+    # ── Inteligência avançada: previsão, tempo anormal, cruzamentos ──
+    try:
+        import previsao
+        vv = previsao.vao_vencer(db, hoje, uid)
+        if vv:
+            out.append({"chave": "vao_vencer", "tipo": "vao_vencer", "gravidade": "atencao" if len(vv) >= 3 else "info",
+                        "titulo": f"{len(vv)} OS suas vencem nos próximos 2 dias",
+                        "corpo": f"{p}, ainda dá tempo de resolver antes de virar atraso. Começar pela que vence primeiro evita a pressa de última hora.",
+                        "passos": ["Abra a fila e veja a que vence primeiro", "Confirme se falta peça ou retorno do cliente e resolva hoje", "Se não der, registre o motivo na situação da OS"],
+                        "linhas": [f"{r['so_nro']} · {r['cliente'] or '—'} · vence {r['app_data'][8:10]}/{r['app_data'][5:7]} · {r['status']}" for r in vv[:3]], "pagina": "fila", "sub": sub or ""})
+        es = previsao.estagnadas(db, hoje, uid, 5)
+        if es:
+            out.append({"chave": "estagnadas", "tipo": "estagnadas", "gravidade": "atencao",
+                        "titulo": f"{len(es)} OS suas estão paradas além do normal",
+                        "corpo": f"{p}, estas ficaram no mesmo status por mais tempo do que a loja costuma levar. Alguma coisa pode estar travada.",
+                        "passos": ["Descubra o que está esperando: peça, cliente ou aprovação", "Cobre ou resolva e atualize a situação da OS"],
+                        "linhas": [f"{r['so_nro']} · \"{r['status']}\" há {r['dias']} dias" + (f" (normal ~{int(r['normal'])})" if r["normal"] is not None else "") for r in es[:3]], "pagina": "fila", "sub": sub or ""})
+        cz = previsao.cruzados(db, hoje, uid)
+        if len(cz["cliente_sem_retorno"]) >= 1:
+            c = cz["cliente_sem_retorno"]
+            out.append({"chave": "cliente_sem_retorno", "tipo": "cliente_sem_retorno", "gravidade": "atencao",
+                        "titulo": f"{len(c)} OS aguardando cliente sem contato há mais de 5 dias",
+                        "corpo": f"{p}, quando o cliente some, a OS fica parada e o prazo corre. Um novo contato hoje costuma destravar.",
+                        "passos": ["Ligue ou mande mensagem ao cliente", "Registre o contato na situação da OS", "Sem resposta após novas tentativas, combine com o gerente o que fazer"],
+                        "linhas": [f"{r['so_nro']} · {r['cliente'] or '—'} · {r['modelo'] or '—'}" for r in c[:3]], "pagina": "fila", "sub": sub or ""})
+        if len(cz["vencida_sem_toque"]) >= 3:
+            c = cz["vencida_sem_toque"]
+            out.append({"chave": "vencida_sem_toque", "tipo": "vencida_sem_toque", "gravidade": "grave" if len(c) >= 8 else "atencao",
+                        "titulo": f"{len(c)} OS vencidas que ninguém atualizou há mais de 3 dias",
+                        "corpo": f"{p}, estão vencidas e sem movimento registrado. Mesmo uma anotação curta mostra que a OS não foi esquecida.",
+                        "passos": ["Abra a mais antiga e veja o que falta", "Atualize a situação (aguardando peça, cliente, agendado…)", "Resolva as que dependem só de você"],
+                        "linhas": [f"{r['so_nro']} · {r['cliente'] or '—'} · {r['modelo'] or '—'}" for r in c[:3]], "pagina": "fila", "sub": sub or ""})
+    except Exception:
+        pass
+    for c in out:
+        if c["tipo"] in ("os_vencidas", "tarefas_atrasadas", "vencida_sem_toque", "cliente_sem_retorno", "estagnadas"):
+            try:
+                import previsao as _pv
+                n, med = _pv.tempo_resolucao_aviso(db, c["tipo"])
+                if n >= 3 and med is not None:
+                    c["corpo"] += f" Por aqui, avisos assim costumam ser resolvidos em ~{int(med)} dia(s)."
+            except Exception:
+                pass
     if perfil == "admin":
+        try:
+            import previsao
+            sob = [x for x in previsao.carga(db, hoje) if x["sobrecarregado"]]
+            if sob:
+                liv = [x for x in previsao.carga(db, hoje) if x["livre"]]
+                out.append({"chave": "sobrecarga", "tipo": "sobrecarga", "gravidade": "atencao", "titulo": f"{len(sob)} pessoa(s) sobrecarregada(s)",
+                            "corpo": f"{p}, vale redistribuir antes que as OS vençam." + (f" Com folga agora: {', '.join(x['nome'].split()[0] for x in liv[:3])}." if liv else ""),
+                            "passos": ["Abra a fila do setor e reatribua parte das OS", "Converse com quem está no limite", "Eu confiro na próxima leitura"],
+                            "linhas": [f"{x['nome']}: {x['abertas']} abertas, {x['vencidas']} vencidas" for x in sob[:5]], "pagina": "fila", "sub": ""})
+            pad, geral = previsao.padroes(db, hoje)
+            if pad:
+                out.append({"chave": "modelos_atrasam", "tipo": "modelos_atrasam", "gravidade": "info", "titulo": "Modelos que mais atrasam",
+                            "corpo": f"{p}, estes modelos têm atraso bem acima da média da loja ({geral:.0%}). Pode faltar peça ou procedimento.",
+                            "passos": ["Veja se falta peça em estoque para esses modelos", "Defina um responsável para acompanhar"],
+                            "linhas": [f"{x['modelo']}: {x['vencidas']} de {x['n']} vencidas" for x in pad[:4]], "pagina": "fila", "sub": ""})
+            du = _q(db, "SELECT texto, vezes FROM ia_erros WHERE tipo='nao_entendida' AND vezes>=2 ORDER BY vezes DESC, ultima_em DESC LIMIT 3")
+            if du:
+                out.append({"chave": "duvidas_sem_resposta", "tipo": "duvidas_sem_resposta", "gravidade": "info", "titulo": f"{len(du)} pergunta(s) repetidas que eu não soube responder",
+                            "corpo": f"{p}, a equipe pergunta isso e eu fico sem resposta. Me ensine uma vez e eu respondo sempre (ensine: pergunta = resposta).",
+                            "passos": ["Escreva na Morgana: ensine: pergunta = resposta"], "linhas": [f"{r['texto'][:80]} ({r['vezes']}x)" for r in du], "pagina": "morgana", "sub": ""})
+        except Exception:
+            pass
         sr = _q(db, "SELECT COUNT(*) FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro WHERE o.ativa=1 AND t.responsavel_id IS NULL")
         if sr and sr[0][0] > 20:
             out.append({"chave": "sem_responsavel", "tipo": "sem_responsavel", "gravidade": "atencao", "titulo": f"{sr[0][0]} OS sem responsável",
@@ -173,6 +238,15 @@ def agir(db, mid, uid, acao, valor=None, nome="", hoje=""):
         else:
             feitos.append(i)
         db.execute("UPDATE ia_mensagens SET feitos=?, status=CASE WHEN status='nova' THEN 'vista' ELSE status END, atualizada_em=? WHERE id=?", (json.dumps(sorted(feitos)), agora, mid))
+    elif acao in ("aprovar", "rejeitar") and m["tipo"] == "sugestao_resposta":
+        import assistente
+        if not m["chave"].startswith("regra:"):
+            return {"erro": "Ação inválida."}, 400
+        adm = db.execute("SELECT 1 FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE u.id=? AND p.slug='admin'", (uid,)).fetchone()
+        if not adm:
+            return {"erro": "Só o gerente decide."}, 403
+        assistente.decidir_regra(db, int(m["chave"].split(":")[1]), acao, uid)
+        db.execute("UPDATE ia_mensagens SET status='resolvida', resolvida_em=?, avisada=1, nota=? WHERE id=?", (agora, "Resposta aprovada. Já uso." if acao == "aprovar" else "Sugestão recusada.", mid))
     elif acao == "feito":
         if m["tipo"] in MANUAIS:
             db.execute("UPDATE ia_mensagens SET status='resolvida', resolvida_em=?, avisada=1 WHERE id=?", (agora, mid))

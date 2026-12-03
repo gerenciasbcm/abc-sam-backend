@@ -19,6 +19,7 @@ import assistente
 import morgana_voz
 import cerebro
 import mensagens
+import previsao
 import evolucao
 import observador
 import busca
@@ -1386,12 +1387,41 @@ def dashboard():
 def busca_global():
     return jsonify(busca.buscar(get_db(), request.args.get("q", ""), g.perfil, sync_gspn.SETOR_SQL))
 
+_SEP_PERGUNTAS = re.compile(r"\?\s+(?=\S)|\s+(?:e tamb[eé]m|e depois|al[eé]m disso|e ainda)\s+|\s+e (?=(?:quantas|quantos|quais|qual|quem|quando|onde|me (?:diga|mostre|fale|fala|mostra)))", re.I)
+
+
+def _dividir_perguntas(texto):
+    if re.match(r"^\s*(ensine|aprenda|memorize|errado|errou|incorreto|corre)", texto, re.I):
+        return [texto]
+    partes = [x.strip(" ?") for x in _SEP_PERGUNTAS.split(texto) if x and x.strip(" ?")]
+    partes = [x for x in partes if len(x.split()) >= 2]
+    return partes[:3] if 2 <= len(partes) <= 3 else [texto]
+
+
 @app.route("/api/pergunta", methods=["POST"])
 @requer_auth()
 def pergunta():
-    """Morgana: assistente de perguntas (somente leitura, respeita o perfil). Regras só valem depois de aprovadas por um gerente."""
+    """Morgana: entende perguntas soltas (erros de digitação, duas perguntas numa) e delega para _pergunta_um."""
     db = get_db(); assistente.garantir_tabelas(db)
     texto = (request.get_json(silent=True) or {}).get("texto", "")[:300]
+    try:
+        nomes = [r[0].split()[0] for r in db.execute("SELECT nome FROM usuarios").fetchall() if r[0]]
+        texto = previsao.corrigir(texto, nomes)
+    except Exception:
+        pass
+    partes = _dividir_perguntas(texto)
+    if len(partes) == 1:
+        return _pergunta_um(partes[0])
+    rs = [_pergunta_um(t).get_json() for t in partes]
+    linhas = []
+    for i, r in enumerate(rs, 1):
+        linhas.append(f"{i}) {r.get('resposta') or 'Não consegui responder esta parte.'}")
+        linhas += [f"    • {x}" for x in (r.get("linhas") or []) if isinstance(x, str)][:6]
+    return jsonify({"ok": any(r.get("ok") for r in rs), "tipo": "multi", "resposta": f"Você fez {len(partes)} perguntas numa só. Respondi uma por uma:", "linhas": linhas, "id": rs[-1].get("id")})
+
+
+def _pergunta_um(texto):
+    db = get_db(); assistente.garantir_tabelas(db)
     brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
     try:
         evolucao.garantir(db); equivalente = evolucao.sinonimo_aprovado(db, texto)
@@ -1423,6 +1453,27 @@ def pergunta():
             db.commit()
             return jsonify({"ok": True, "tipo": "conversa", "resposta": f"Aprendi, {nome.split(' ')[0] or 'chefe'}! Daqui para frente, quando perguntarem \"{mt.group(1).strip()}\", eu respondo isso. Você pode desfazer em Memória da Morgana."})
         return jsonify({"ok": False, "resposta": "Não consegui guardar. Escreva assim: ensine: pergunta = resposta."})
+    # Correção: "errado, o certo é ..." -> guarda como resposta para a última pergunta (gerente vale na hora; os outros vão para aprovação)
+    mc = re.match(r"^\s*(?:errado|errou|incorreto|n[ãa]o [ée] isso|corre[çc][ãa]o)\s*[,:;.\-–]*\s*(?:o certo [ée]|a resposta (?:certa )?[ée]|na verdade [ée]|certo [ée])?\s*[:,\-–]?\s*(.{6,600})$", texto, re.I | re.S)
+    if mc:
+        ant = db.execute("SELECT texto FROM ia_perguntas WHERE usuario_id=? AND entendeu=1 AND em >= datetime('now','-30 minutes') ORDER BY id DESC LIMIT 1", (g.usuario_id,)).fetchone()
+        if not ant:
+            return jsonify({"ok": False, "resposta": "Não encontrei a pergunta que você quer corrigir. Faça a pergunta de novo e depois me diga: errado, o certo é ..."})
+        rid = assistente.propor_regra(db, g.usuario_id, ant["texto"], mc.group(1))
+        if not rid:
+            return jsonify({"ok": False, "resposta": "Não consegui guardar a correção."})
+        if g.perfil == "admin":
+            assistente.decidir_regra(db, rid, "aprovar", g.usuario_id); db.commit()
+            return jsonify({"ok": True, "tipo": "conversa", "resposta": f"Anotado, {nome.split(' ')[0] or 'chefe'}! Da próxima vez que perguntarem \"{ant['texto'][:80]}\", respondo assim."})
+        mensagens.garantir(db)
+        for a in db.execute("SELECT u.id FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE p.slug='admin' AND u.ativo=1").fetchall():
+            db.execute("""INSERT OR IGNORE INTO ia_mensagens (usuario_id, chave, tipo, gravidade, titulo, corpo, passos, linhas, pagina, sub, feitos)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                       (a["id"], f"regra:{rid}", "sugestao_resposta", "info", f"{nome.split(' ')[0] or 'Alguém'} sugeriu uma resposta melhor",
+                        f"Pergunta: \"{ant['texto'][:120]}\". Resposta sugerida abaixo. Aprovando, eu passo a responder assim para todos.",
+                        json.dumps([], ensure_ascii=False), json.dumps([mc.group(1)[:300]], ensure_ascii=False), "mensagens", "", "[]"))
+        db.commit()
+        return jsonify({"ok": True, "tipo": "conversa", "resposta": "Obrigada pela correção! Mandei para o gerente aprovar. Quando ele aprovar, eu passo a responder assim."})
     # Contas e datas
     cd = cerebro.conta(texto) or cerebro.datas(texto, brt)
     if cd:
@@ -1439,6 +1490,14 @@ def pergunta():
         if kb and not observador.pede_resumo(texto):
             kb["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False); db.commit()
             return jsonify(kb)
+    # Previsão, equipe e "o que mudou": inteligência avançada
+    try:
+        pv = previsao.responder(db, texto, g.perfil, g.usuario_id, brt)
+        if pv:
+            pv["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False); db.commit()
+            return jsonify(morgana_voz.temperar(pv, nome, brt))
+    except Exception:
+        pass
     # Pergunta de continuação ("e no MX?"): reaproveita a pergunta anterior desta pessoa, trocando só o setor
     try:
         tn = morgana_voz._n(texto)
@@ -1496,6 +1555,16 @@ def morgana_mensagem_acao(mid):
     u = db.execute("SELECT nome FROM usuarios WHERE id=?", (g.usuario_id,)).fetchone()
     resp, st = mensagens.agir(db, mid, g.usuario_id, str(b.get("acao") or ""), b.get("valor"), (u["nome"] if u else ""), (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d"))
     return jsonify(resp), st
+
+@app.route("/api/morgana/hoje", methods=["GET"])
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+def morgana_hoje():
+    """Resumo do dia: as 3 prioridades da pessoa; para o gerente, também a equipe, o que mudou e os modelos que atrasam."""
+    db = get_db(); brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+    r = {"prioridades": previsao.prioridades(db, g.usuario_id, brt)}
+    if g.perfil == "admin":
+        r.update(previsao.resumo_equipe(db, brt))
+    return jsonify(r)
 
 @app.route("/api/pergunta/deixar", methods=["POST"])
 @requer_auth()

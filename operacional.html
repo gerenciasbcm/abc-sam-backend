@@ -909,6 +909,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
       <div class="page active" id="page-dashboard">
         <div id="aviso-frescor"></div>
         <div id="aviso-morgana"></div>
+        <div id="morgana-hoje"></div>
         <div class="page-header">
           <div>
             <div class="page-title">Dashboard</div>
@@ -1889,7 +1890,7 @@ function navegarPara(page, sub = '') {
   if (page === 'pecaspend') carregarPecasAntigas();
   if (page === 'ajuda') carregarAjudaCentral();
   if (page === 'mensagens') carregarMensagens();
-  if (page === 'dashboard') { try { avisoMorgana(); } catch (e) {} }
+  if (page === 'dashboard') { try { avisoMorgana(); carregarHoje(); } catch (e) {} }
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
 
@@ -2779,10 +2780,11 @@ function desenharMensagens() {
     const passos = (m.passos || []).map((s, i) => `<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" ${(m.feitos || []).includes(i) ? 'checked' : ''} ${fim ? 'disabled' : ''} onchange="msgAcao(${m.id},'passo',${i})"><span>${esc(s)}</span></label>`).join('');
     const linhas = (m.linhas || []).map(l => `<div class="text-sm" style="padding:4px 0;border-top:1px solid var(--line,#eee)">${esc(l)}</div>`).join('');
     const botoes = fim ? '' : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-        ${m.pagina && m.pagina !== 'usuarios' || m.pagina === 'usuarios' ? `<button class="btn btn-primary" onclick="msgAbrir(${m.id})">Abrir</button>` : ''}
+        ${m.tipo === 'sugestao_resposta' ? `<button class="btn btn-primary" onclick="msgAcao(${m.id},'aprovar')">Aprovar resposta</button><button class="btn" onclick="msgAcao(${m.id},'rejeitar')">Recusar</button>` : `
+        ${m.pagina ? `<button class="btn btn-primary" onclick="msgAbrir(${m.id})">Abrir</button>` : ''}
         <button class="btn" onclick="msgAcao(${m.id},'feito')">Já fiz</button>
         <button class="btn" onclick="msgAcao(${m.id},'adiar')">Adiar 1 dia</button>
-        ${m.tipo === 'pedido_ajuda' ? '' : `<button class="btn" onclick="msgAcao(${m.id},'ajuda')">Preciso de ajuda</button>`}</div>`;
+        ${m.tipo === 'pedido_ajuda' ? '' : `<button class="btn" onclick="msgAcao(${m.id},'ajuda')">Preciso de ajuda</button>`}`}</div>`;
     return `<div class="panel" style="margin-bottom:14px;${fim ? 'opacity:.65' : ''}"><div class="panel-head"><div class="panel-title">${esc(m.titulo)}</div>
       <span class="badge ${fim ? 'badge-concluido' : m.gravidade === 'grave' ? 'badge-atrasado' : m.gravidade === 'info' ? 'badge-andamento' : 'badge-pendente'}">${fim ? 'Resolvido' : m.status === 'adiada' ? 'Adiado' : m.status === 'conferindo' ? 'Conferindo' : MSG_ROT[m.gravidade] || ''}</span></div>
       <div class="panel-body"><div>${esc(m.corpo || '')}</div>${m.nota ? `<div class="text-sm" style="margin-top:8px;color:var(--blue-ink,#2243C9)">${esc(m.nota)}</div>` : ''}
@@ -2790,6 +2792,27 @@ function desenharMensagens() {
       <div style="margin-top:10px">${passos}</div>${linhas ? `<div style="margin-top:10px">${linhas}</div>` : ''}${botoes}</div></div>`;
   }).join('');
 }
+
+async function carregarHoje() {
+  const box = document.getElementById('morgana-hoje'); if (!box) return;
+  let r; try { r = await api('GET', '/api/morgana/hoje'); } catch (e) { box.innerHTML = ''; return; }
+  let h = '';
+  const pr = r.prioridades || [];
+  h += `<div class="panel" style="margin-bottom:14px"><div class="panel-head"><div class="panel-title">Hoje, por onde começar</div></div><div class="panel-body">` +
+    (pr.length ? pr.map((x, i) => `<div style="display:flex;gap:10px;padding:6px 0;align-items:baseline"><b>${i + 1}.</b><div style="flex:1"><div>${esc(x.titulo)}</div><div class="text-sm text-muted">${esc(x.detalhe)}</div></div><button class="btn" onclick="navegarPara('${esc(x.pagina)}')">Abrir</button></div>`).join('')
+      : '<div class="text-sm text-muted">Nada seu vencido ou vencendo hoje. Dá para adiantar a fila ou ajudar alguém.</div>') + `</div></div>`;
+  if (r.equipe) {
+    const w = r.mudou;
+    h += `<div class="panel" style="margin-bottom:14px"><div class="panel-head"><div class="panel-title">Equipe</div></div><div class="panel-body">` +
+      (w ? `<div class="text-sm" style="margin-bottom:10px">Desde ${esc(w.desde.slice(8, 10) + '/' + w.desde.slice(5, 7))}: entraram <b>${w.novas}</b> OS, saíram <b>${w.encerradas}</b>; vencidas de <b>${w.vencidas_antes}</b> para <b>${w.vencidas_agora}</b>.</div>` : '') +
+      (r.equipe.length ? `<div style="overflow-x:auto;max-width:100%"><table class="fila-tab"><thead><tr><th>Pessoa</th><th>Abertas</th><th>Vencidas</th><th>Vencem logo</th><th></th></tr></thead><tbody>` +
+        r.equipe.map(x => `<tr><td>${esc(x.nome)}</td><td>${x.abertas}</td><td>${x.vencidas}</td><td>${x.logo}</td><td>${x.sobrecarregado ? '<span class="badge badge-atrasado">Sobrecarregado</span>' : x.livre ? '<span class="badge badge-concluido">Com folga</span>' : ''}</td></tr>`).join('') + `</tbody></table></div>`
+        : '<div class="text-sm text-muted">Ainda não há OS distribuídas para a equipe.</div>') +
+      ((r.modelos || []).length ? `<div class="text-sm" style="margin-top:10px"><b>Modelos que mais atrasam:</b> ${r.modelos.map(m => esc(m.modelo) + ' (' + m.vencidas + '/' + m.n + ')').join(', ')}</div>` : '') + `</div></div>`;
+  }
+  box.innerHTML = h;
+}
+
 async function msgAcao(id, acao, valor) {
   try {
     await api('POST', '/api/morgana/mensagens/' + id, { acao, valor });
