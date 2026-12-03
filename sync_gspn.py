@@ -600,6 +600,55 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         ok, motivo = _executa_hoje(get_db())
         return jsonify({"executa": ok, "motivo": motivo, "agora_brt": agora()})
 
+    def _pecas_gravar(db, pecas_in, ex, body, evento):
+        """Grava as peças pendentes lidas do GSPN (usado pela leitura da manhã e pelo coletor). Devolve quantas mudaram."""
+        pecas_atual = 0
+        pecas_vistas = set()
+        for p in pecas_in:
+            pedido, item = _txt(p.get("pedido")), _txt(p.get("item"))
+            if not pedido or not item:
+                continue
+            chave = f"{pedido}|{item}"
+            pecas_vistas.add(chave)
+            pn = {k: _txt(p.get(k)) for k in ("codigo", "descricao", "status", "previsao", "status_pecas")}
+            dped = _data_gspn(p.get("data_pedido"))
+            pend = p.get("pendente")
+            dias_g = p.get("dias")
+            dias_g = int(dias_g) if str(dias_g or "").strip().isdigit() else None
+            qtd = p.get("quantidade")
+            old = db.execute("SELECT * FROM gspn_pecas WHERE chave=?", (chave,)).fetchone()
+            if not old:
+                pecas_atual += 1
+                db.execute("""INSERT INTO gspn_pecas (chave, pedido, item, codigo, descricao, quantidade, status, previsao,
+                              primeira_execucao, ultima_execucao, data_pedido, pendente, status_pecas, ativa, dias_gspn, lida_em)
+                              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)""",
+                           (chave, pedido, item, pn["codigo"], pn["descricao"], qtd, pn["status"], pn["previsao"], ex, ex,
+                            dped, pend, pn["status_pecas"], dias_g, agora()))
+                evento("peca_nova", chave, {"codigo": pn["codigo"], "status": pn["status"], "previsao": pn["previsao"]})
+            else:
+                if (old["status"] or "") != (pn["status"] or ""):
+                    pecas_atual += 1
+                    s_ = (pn["status"] or "").lower()
+                    evento("peca_recebida" if ("receb" in s_ or "entreg" in s_ or "deliver" in s_) else "peca_status",
+                           chave, {"de": old["status"], "para": pn["status"]})
+                if (old["previsao"] or "") != (pn["previsao"] or ""):
+                    evento("peca_prazo", chave, {"de": old["previsao"], "para": pn["previsao"]})
+                db.execute("""UPDATE gspn_pecas SET codigo=?, descricao=?, quantidade=?, status=?, previsao=?, ultima_execucao=?,
+                              data_pedido=COALESCE(?, data_pedido), pendente=COALESCE(?, pendente), status_pecas=COALESCE(?, status_pecas),
+                              ativa=1, dias_gspn=COALESCE(?, dias_gspn), lida_em=? WHERE chave=?""",
+                           (pn["codigo"], pn["descricao"], qtd, pn["status"], pn["previsao"], ex, dped, pend, pn["status_pecas"],
+                            dias_g, agora(), chave))
+        if body.get("pecas_escopo_completo") and pecas_vistas:
+            # só afirma "saiu dos pendentes" quando a leitura cobriu TODO o período e trouxe ao menos uma peça
+            for row in db.execute("SELECT chave FROM gspn_pecas WHERE ativa=1").fetchall():
+                if row["chave"] not in pecas_vistas:
+                    db.execute("UPDATE gspn_pecas SET ativa=0 WHERE chave=?", (row["chave"],))
+        if body.get("pecas_janela_de"):
+            db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('pecas_janela_de',?,?) "
+                       "ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em",
+                       (_txt(body.get("pecas_janela_de")), agora()))
+        return pecas_atual
+
     @app.route("/api/sync/ingest", methods=["POST"])
     @requer_auth("admin")
     def sync_ingest():
@@ -681,51 +730,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                     db.execute("UPDATE gspn_os SET ativa=0, ultima_execucao=? WHERE so_nro=?", (ex, row["so_nro"]))
                     evento("os_saiu_pendentes", row["so_nro"])
 
-        pecas_atual = 0
-        pecas_vistas = set()
-        for p in pecas_in:
-            pedido, item = _txt(p.get("pedido")), _txt(p.get("item"))
-            if not pedido or not item:
-                continue
-            chave = f"{pedido}|{item}"
-            pecas_vistas.add(chave)
-            pn = {k: _txt(p.get(k)) for k in ("codigo", "descricao", "status", "previsao", "status_pecas")}
-            dped = _data_gspn(p.get("data_pedido"))
-            pend = p.get("pendente")
-            dias_g = p.get("dias")
-            dias_g = int(dias_g) if str(dias_g or "").strip().isdigit() else None
-            qtd = p.get("quantidade")
-            old = db.execute("SELECT * FROM gspn_pecas WHERE chave=?", (chave,)).fetchone()
-            if not old:
-                pecas_atual += 1
-                db.execute("""INSERT INTO gspn_pecas (chave, pedido, item, codigo, descricao, quantidade, status, previsao,
-                              primeira_execucao, ultima_execucao, data_pedido, pendente, status_pecas, ativa, dias_gspn, lida_em)
-                              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)""",
-                           (chave, pedido, item, pn["codigo"], pn["descricao"], qtd, pn["status"], pn["previsao"], ex, ex,
-                            dped, pend, pn["status_pecas"], dias_g, agora()))
-                evento("peca_nova", chave, {"codigo": pn["codigo"], "status": pn["status"], "previsao": pn["previsao"]})
-            else:
-                if (old["status"] or "") != (pn["status"] or ""):
-                    pecas_atual += 1
-                    s_ = (pn["status"] or "").lower()
-                    evento("peca_recebida" if ("receb" in s_ or "entreg" in s_ or "deliver" in s_) else "peca_status",
-                           chave, {"de": old["status"], "para": pn["status"]})
-                if (old["previsao"] or "") != (pn["previsao"] or ""):
-                    evento("peca_prazo", chave, {"de": old["previsao"], "para": pn["previsao"]})
-                db.execute("""UPDATE gspn_pecas SET codigo=?, descricao=?, quantidade=?, status=?, previsao=?, ultima_execucao=?,
-                              data_pedido=COALESCE(?, data_pedido), pendente=COALESCE(?, pendente), status_pecas=COALESCE(?, status_pecas),
-                              ativa=1, dias_gspn=COALESCE(?, dias_gspn), lida_em=? WHERE chave=?""",
-                           (pn["codigo"], pn["descricao"], qtd, pn["status"], pn["previsao"], ex, dped, pend, pn["status_pecas"],
-                            dias_g, agora(), chave))
-        if body.get("pecas_escopo_completo") and pecas_vistas:
-            # só afirma "saiu dos pendentes" quando a leitura cobriu TODO o período e trouxe ao menos uma peça
-            for row in db.execute("SELECT chave FROM gspn_pecas WHERE ativa=1").fetchall():
-                if row["chave"] not in pecas_vistas:
-                    db.execute("UPDATE gspn_pecas SET ativa=0 WHERE chave=?", (row["chave"],))
-        if body.get("pecas_janela_de"):
-            db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('pecas_janela_de',?,?) "
-                       "ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em",
-                       (_txt(body.get("pecas_janela_de")), agora()))
+        pecas_atual = _pecas_gravar(db, pecas_in, ex, body, evento)
 
         db.executemany("INSERT INTO gspn_eventos (execucao_id, tipo, referencia, detalhe) VALUES (?,?,?,?)", ev)
         total_os = db.execute("SELECT COUNT(*) c FROM gspn_os WHERE ativa=1").fetchone()["c"]
@@ -1579,7 +1584,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     """
     COLETOR_TOLERANCIA = 2
 
-    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral", "tecnicos": "Estoque dos técnicos"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
+    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral", "tecnicos": "Estoque dos técnicos", "pecas": "Peças pendentes", "entradas": "Entregues e canceladas"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
 
     def _col_garantir(db):
         db.executescript(COLETOR_TABELAS)
@@ -1603,7 +1608,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     def _col_estoque_ok(db, n=3, tipo="estoque"):
         """Estoque (geral ou dos técnicos): a leitura só é enviada se o que leu é igual ao 'Total Search' do GSPN. Três envios completos seguidos provam o caminho."""
         rows = db.execute("SELECT n, total_monitor, erro FROM coletor_leituras WHERE tipo=? AND modo='sombra' ORDER BY id DESC LIMIT ?", (tipo, n)).fetchall()
-        return len(rows) == n and all((not r["erro"]) and r["total_monitor"] is not None and r["n"] == r["total_monitor"] and (r["n"] or tipo == "tecnicos") for r in rows)
+        return len(rows) == n and all((not r["erro"]) and r["total_monitor"] is not None and r["n"] == r["total_monitor"] and (r["n"] or tipo != "estoque") for r in rows)
 
     def _col_tecnicos(db, body, versao):
         """Estoque dos técnicos, lido de uma vez com '-- All --' (todos os técnicos). Como a leitura é completa (confere com o total
@@ -1669,6 +1674,79 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                 db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar o estoque", str(e)[:300], cur.lastrowid)); db.commit()
         return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
 
+    def _col_registrar(db, tipo, modo, n, tot, aceita, motivo, novas, fora, iguais, versao):
+        cur = db.execute("""INSERT INTO coletor_leituras (em, modo, n, total_monitor, aceita, motivo, so_coletor, so_oficial, iguais, status_diferentes, exemplos, versao, tipo)
+                            VALUES (?,?,?,?,?,?,?,?,?,0,?,?,?)""", (agora(), modo, n, tot, aceita, motivo, len(novas), len(fora), iguais,
+                                                                    json.dumps({"so_no_coletor": novas[:8], "so_na_oficial": fora[:8]}, ensure_ascii=False), versao, tipo))
+        db.commit()
+        return cur.lastrowid
+
+    def _col_admin(db):
+        adm = db.execute("SELECT u.id FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE p.slug='admin' AND u.ativo=1 ORDER BY u.id LIMIT 1").fetchone()
+        g.usuario_id, g.perfil = adm["id"], "admin"
+
+    def _col_pecas(db, body, versao):
+        """Peças pendentes (Lista de pedidos pendentes do GSPN), lidas em janelas de 30 dias. 'janelas' = quantas janelas a extensão
+        consultou e 'janelas_ok' = quantas responderam: só é leitura completa quando todas responderam. Zero peça pendente é resposta válida."""
+        itens = body.get("itens"); modo = _col_modo(db, "pecas")
+        jan, jok = body.get("janelas"), body.get("janelas_ok")
+        if not isinstance(itens, list) or len(itens) > 20000 or not isinstance(jan, int) or not isinstance(jok, int) or jan < 1:
+            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao, tipo) VALUES (?,?,0,?,?, 'pecas')", (agora(), modo, "lista de peças pendentes inválida", versao)); db.commit()
+            return jsonify({"erro": "lista de peças pendentes inválida"}), 400
+        lido = {f"{_txt(i.get('pedido'))}|{_txt(i.get('item'))}" for i in itens if _txt(i.get("pedido")) and _txt(i.get("item"))}
+        atual = {r["chave"] for r in db.execute("SELECT chave FROM gspn_pecas WHERE ativa=1").fetchall()}
+        aceita, motivo = 0, "modo sombra: só comparei, não alterei nada"
+        if modo == "oficial":
+            if jok != jan:
+                motivo = f"recusada: só {jok} de {jan} janelas do GSPN responderam"
+            else:
+                aceita, motivo = 1, "aceita como leitura oficial das peças pendentes"
+        lid = _col_registrar(db, "pecas", modo, len(itens), (len(itens) if jok == jan else None), aceita, motivo, sorted(lido - atual), sorted(atual - lido), len(lido & atual), versao)
+        if aceita:
+            _col_admin(db)
+            try:
+                ex = db.execute("SELECT MAX(id) FROM gspn_execucoes WHERE status='ok'").fetchone()[0]
+                if not ex:
+                    raise RuntimeError("ainda não existe leitura de OS para vincular as peças")
+                ev = []
+                _pecas_gravar(db, itens, ex, {"pecas_escopo_completo": True, "pecas_janela_de": body.get("janela_de")},
+                              lambda t, ref, det=None: ev.append((ex, t, ref, json.dumps(det, ensure_ascii=False) if det else None)))
+                db.executemany("INSERT INTO gspn_eventos (execucao_id, tipo, referencia, detalhe) VALUES (?,?,?,?)", ev)
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar as peças pendentes", str(e)[:300], lid)); db.commit()
+        return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
+
+    def _col_entradas(db, body, versao):
+        """OS entregues e canceladas dos últimos dias (índice de OS que têm entrada no GSPN). Só acrescenta/atualiza o índice; nunca apaga."""
+        os_in = body.get("os"); modo = _col_modo(db, "entradas")
+        jan, jok = body.get("janelas"), body.get("janelas_ok")
+        if not isinstance(os_in, list) or len(os_in) > 20000 or not isinstance(jan, int) or not isinstance(jok, int) or jan < 1:
+            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao, tipo) VALUES (?,?,0,?,?, 'entradas')", (agora(), modo, "lista de entregues/canceladas inválida", versao)); db.commit()
+            return jsonify({"erro": "lista de entregues/canceladas inválida"}), 400
+        lido = {_txt(o.get("so_nro")) for o in os_in} - {""}
+        atual = {r["so_nro"] for r in db.execute("SELECT so_nro FROM gspn_entradas").fetchall()}
+        aceita, motivo = 0, "modo sombra: só comparei, não alterei nada"
+        if modo == "oficial":
+            if jok != jan:
+                motivo = f"recusada: só {jok} de {jan} consultas do GSPN responderam"
+            elif not os_in:
+                aceita, motivo = 1, "aceita: nenhuma OS entregue ou cancelada no período"
+            else:
+                aceita, motivo = 1, "aceita como leitura oficial de entregues e canceladas"
+        lid = _col_registrar(db, "entradas", modo, len(os_in), (len(os_in) if jok == jan else None), aceita, motivo, sorted(lido - atual), [], len(lido & atual), versao)
+        if aceita and os_in:
+            _col_admin(db)
+            try:
+                r = _entradas_ingest({"os": os_in})
+                if r[1] not in (200, 201):
+                    db.execute("UPDATE coletor_leituras SET aceita=0, motivo=? WHERE id=?", ("o painel recusou a leitura", lid)); db.commit()
+            except Exception as e:
+                db.rollback()
+                db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar entregues/canceladas", str(e)[:300], lid)); db.commit()
+        return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
+
     def _col_sombras_ok(db, n=3):
         """Prova de que o coletor lê certo: nas últimas 3 leituras, o que ele leu bate com o total que o próprio GSPN mostra
         no Monitoramento, lido no mesmo minuto. (Comparar com a leitura oficial não serve de prova: ela pode ter horas de idade.)"""
@@ -1696,6 +1774,10 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             return _col_estoque(db, body, versao)
         if tipo == "tecnicos":
             return _col_tecnicos(db, body, versao)
+        if tipo == "pecas":
+            return _col_pecas(db, body, versao)
+        if tipo == "entradas":
+            return _col_entradas(db, body, versao)
         os_in = body.get("os")
         if not isinstance(os_in, list) or not os_in or len(os_in) > 5000:
             db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao) VALUES (?,?,0,?,?)", (agora(), modo, "lista de OS vazia ou inválida", versao)); db.commit()

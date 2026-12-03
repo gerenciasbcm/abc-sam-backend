@@ -115,6 +115,40 @@ class Coletor(unittest.TestCase):
         self.assertEqual(c.get("/api/pecas/tecnicos", headers=self.h).get_json(), [])
         self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "tecnicos", "itens": []}).status_code, 400)   # vazio sem total: inválido
 
+    def test_pecas_pendentes_e_entregues(self):
+        """Peças pendentes e entregues/canceladas: sombra não grava; oficial só aceita leitura com todas as janelas respondidas;
+        peças não criam 'consulta' nova de OS (o relógio das OS depende da última consulta)."""
+        c = self.c; hk = {"X-Coletor-Chave": c.post("/api/coletor/chave", headers=self.h).get_json()["chave"]}
+        c.post("/api/sync/ingest", headers=self.h, json={"os": _os(3), "os_escopo_completo": True})
+        def n_exec():
+            with self.app.app.app_context():
+                return self.app.get_db().execute("SELECT COUNT(*) FROM gspn_execucoes").fetchone()[0]
+        ex0 = n_exec()
+        pec = [{"pedido": "4177000001A", "item": "000010", "codigo": "BN1", "descricao": "PLACA", "quantidade": 1, "pendente": 1, "status": "Pending", "previsao": "12.20.2026", "data_pedido": "11.01.2026", "dias": 32},
+               {"pedido": "PEDIDOMA", "item": "000020", "codigo": "GH2", "descricao": "LCD", "quantidade": 2, "pendente": 2, "status": "Pending", "data_pedido": "10.01.2026", "dias": 63}]
+        ent = [{"so_nro": "4199000001", "asc_job": "190001", "criado": "2026-11-30", "status": "Produto Entregue", "cliente": "Ana", "modelo": "SM-A1"}]
+        for tipo, corpo in (("pecas", {"itens": pec}), ("entradas", {"os": ent})):
+            self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": tipo, **corpo}).status_code, 400)                # sem contagem de janelas
+            self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial", "tipo": tipo}).status_code, 400)
+            for _ in range(3):
+                self.assertFalse(c.post("/api/coletor/leitura", headers=hk, json={"tipo": tipo, "janelas": 12, "janelas_ok": 12, **corpo}).get_json()["aceita"])
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM gspn_pecas").fetchone()[0], 0); self.assertEqual(db.execute("SELECT COUNT(*) FROM gspn_entradas WHERE so_nro='4199000001'").fetchone()[0], 0)
+        for tipo in ("pecas", "entradas"):
+            self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial", "tipo": tipo}).status_code, 200)
+        self.assertFalse(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "pecas", "itens": pec, "janelas": 12, "janelas_ok": 11}).get_json()["aceita"])
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "pecas", "itens": pec, "janelas": 12, "janelas_ok": 12, "janela_de": "2025-12-09"}).get_json()["aceita"])
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "entradas", "os": ent, "janelas": 15, "janelas_ok": 15}).get_json()["aceita"])
+        r = c.get("/api/gspn/pecas-antigas", headers=self.h).get_json()
+        self.assertEqual(sorted(i["pedido"] for i in r["itens"]), ["4177000001A", "PEDIDOMA"]); self.assertEqual(r["cobertura"]["janela_de"], "2025-12-09")
+        # a peça que chegou some da leitura completa seguinte e deixa de ser pendente
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "pecas", "itens": pec[:1], "janelas": 12, "janelas_ok": 12}).get_json()["aceita"])
+        self.assertEqual([i["pedido"] for i in c.get("/api/gspn/pecas-antigas", headers=self.h).get_json()["itens"]], ["4177000001A"])
+        with self.app.app.app_context():
+            self.assertEqual(self.app.get_db().execute("SELECT status FROM gspn_entradas WHERE so_nro='4199000001'").fetchone()[0], "Produto Entregue")
+        self.assertEqual(n_exec(), ex0)                                                        # nenhuma consulta de OS a mais
+
     def test_selo_do_painel_recebe_a_ultima_leitura(self):
         """O painel mostra a todos 'GSPN lido às…': /api/chat/novas leva a última leitura de cada rotina."""
         r = self.c.get("/api/chat/novas", headers=self.h).get_json()

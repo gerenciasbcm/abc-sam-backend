@@ -5009,7 +5009,7 @@ function colSelo(L) {
   if (!L.length) return;
   let e = document.getElementById('col-selo');
   if (!e) { document.body.insertAdjacentHTML('beforeend', '<div id="col-selo" title="Leituras da Morgana no GSPN (clique para ver)"><span class="pt"></span><span id="col-selo-t"></span></div>'); e = document.getElementById('col-selo'); e.onclick = () => navegarPara('inteligencia'); }
-  const nomes = { os: 'OS', estoque: 'peças', tecnicos: 'com técnicos' }, maior = Math.max(...L.map(x => x.id));
+  const nomes = { os: 'OS', estoque: 'peças', tecnicos: 'com técnicos', pecas: 'pedidos pendentes', entradas: 'entregues/canceladas' }, maior = Math.max(...L.map(x => x.id));
   const ult = L.reduce((a, x) => (x.em > a.em ? x : a)), falhas = L.filter(x => x.erro);
   const min = Math.round((Date.now() - new Date(ult.em.replace(' ', 'T') + '-03:00').getTime()) / 60000);
   const d = new Date(), expediente = d.getDay() >= 1 && d.getDay() <= 6 && d.getHours() >= 8 && d.getHours() < 18;

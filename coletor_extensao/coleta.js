@@ -57,7 +57,7 @@ window.__abcsamColetar = async function (op) {
         }
       }
     } catch (e) {}
-    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.2.0' };
+    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.3.0' };
   } catch (e) { return { erro: 'falha na leitura: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -89,7 +89,7 @@ window.__abcsamEstoque = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque incompleto: li ${lista.length} de ${n} peças` };
-    return { itens: lista, total: n, versao: '1.2.0' };
+    return { itens: lista, total: n, versao: '1.3.0' };
   } catch (e) { return { erro: 'falha na leitura do estoque: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -129,6 +129,79 @@ window.__abcsamTecnicos = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque dos técnicos incompleto: li ${lista.length} de ${n} linhas` };
-    return { itens: lista, total: n, versao: '1.2.0' };
+    return { itens: lista, total: n, versao: '1.3.0' };
   } catch (e) { return { erro: 'falha na leitura do estoque dos técnicos: ' + (e && e.message ? e.message : e) }; }
+};
+
+
+// Peças pendentes (somente leitura): "Lista de pedidos pendentes", 12 janelas de 30 dias (o GSPN recusa mais de 31).
+// Regra do GSPN: preencher primeiro a data final e depois a inicial. Nunca passa de 31 dias, para a tela não abrir aviso.
+window.__abcsamPecas = async function (op) {
+  op = Object.assign({ esperaMenu: 6000, esperaBusca: 25000, pausa: 1200, janelas: 12 }, op || {});
+  const dorme = ms => new Promise(r => setTimeout(r, ms));
+  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const f = x => String(x.getMonth() + 1).padStart(2, '0') + '.' + String(x.getDate()).padStart(2, '0') + '.' + x.getFullYear();
+  const iso = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+  try {
+    if (!window.frames || window.frames.length < 2) return { erro: 'GSPN sem menu (deslogado ou em branco)' };
+    const td = [...window.frames[0].frames[0].document.querySelectorAll('td[onclick]')].find(e => (e.getAttribute('onclick') || '').includes('/po/POPendingList.jsp'));
+    if (!td) return { erro: 'não achei a Lista de pedidos pendentes no menu do GSPN' };
+    td.click(); await dorme(op.esperaMenu);
+    const area = () => window.frames[1]; const campo = n => area().document.getElementsByName(n)[0];
+    if (!(await ate(() => area().location.pathname.includes('POPendingList') && typeof area().displaySearch === 'function' && !!campo('fromDate') && !!campo('toDate'), 20000))) return { erro: 'a Lista de pedidos pendentes não carregou' };
+    const rP = [...area().document.getElementsByName('flag')].find(r => r.value === 'P'); if (rP) rP.checked = true;   // Pendência (não "Rejected")
+    const itens = {}; let ok = 0, fim = new Date(), ini = fim;
+    for (let i = 0; i < op.janelas; i++) {
+      ini = new Date(fim); ini.setDate(ini.getDate() - 29);
+      campo('toDate').value = f(fim); campo('fromDate').value = f(ini);
+      area().jsonObj = null; area().displaySearch(0, 0);
+      if (!(await ate(() => area().jsonObj && area().jsonObj.returnCode !== undefined, op.esperaBusca))) break;
+      const j = area().jsonObj; const L = j.ptDataList || [];
+      if (!L.length && String(j.returnCode) !== '4' && !/no data/i.test(j.returnMessage || '')) break;   // resposta estranha: não conta como janela lida
+      if (/Próximo/.test(area().document.body.innerText) && /Anterior\s*1\s*2/.test(area().document.body.innerText)) return { erro: 'uma janela de peças pendentes veio com mais de uma página; preciso aprender a paginar' };
+      for (const r of L) { const ped = String(r.poNo || '').trim(), it = String(r.soItemNo || '').trim(); if (!ped || !it) continue;
+        itens[ped + '|' + it] = { pedido: ped, item: it, codigo: r.part || null, descricao: r.partDesc || null, quantidade: Number(r.poQty) || null, pendente: Number(r.pendingQty) || null,
+          status: r.statusDesc || null, previsao: r.etd || null, status_pecas: (r.remark2 || '') + ':' + (r.backOrdReasonDesc || ''), data_pedido: r.poDate || null, dias: r.pendingAging, confirmacao: r.soNo || null }; }
+      ok++; fim = new Date(ini); fim.setDate(fim.getDate() - 1); await dorme(op.pausa);
+    }
+    if (ok !== op.janelas) return { erro: `peças pendentes: só ${ok} de ${op.janelas} janelas do GSPN responderam` };
+    return { itens: Object.values(itens), total: Object.keys(itens).length, janelas: op.janelas, janelas_ok: ok, janela_de: iso(ini), versao: '1.3.0' };
+  } catch (e) { return { erro: 'falha na leitura das peças pendentes: ' + (e && e.message ? e.message : e) }; }
+};
+
+// OS entregues e canceladas (somente leitura): Service Order Management Light, aba "Opção secundária", janelas de 7 dias
+// (o GSPN só aceita 7), últimos 35 dias. Data final sempre antes da inicial.
+window.__abcsamEntradas = async function (op) {
+  op = Object.assign({ esperaMenu: 5000, esperaBusca: 30000, pausa: 1000, janelas: 5, status: ['ST040', 'ST051', 'ST052'] }, op || {});
+  const dorme = ms => new Promise(r => setTimeout(r, ms));
+  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const f = x => String(x.getMonth() + 1).padStart(2, '0') + '.' + String(x.getDate()).padStart(2, '0') + '.' + x.getFullYear();
+  const dataISO = v => { const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(v || '').trim()); return m && m[3] !== '0000' ? `${m[3]}-${m[1]}-${m[2]}` : null; };
+  try {
+    if (!window.frames || window.frames.length < 2) return { erro: 'GSPN sem menu (deslogado ou em branco)' };
+    const td = [...window.frames[0].frames[0].document.querySelectorAll('td[onclick]')].find(e => (e.getAttribute('onclick') || '').includes('/svctracking/lite/ServiceOrderListLite.jsp'));
+    if (!td) return { erro: 'não achei a tela de Service Orders no menu do GSPN' };
+    td.click(); await dorme(op.esperaMenu);
+    const area = () => window.frames[1]; const campo = n => area().document.getElementsByName(n)[0];
+    if (!(await ate(() => area().location.pathname.includes('ServiceOrderListLite') && typeof area().displaySearch === 'function' && typeof area().setTab === 'function' && !!campo('status2'), 20000))) return { erro: 'a tela de Service Orders não carregou' };
+    area().setTab('2'); await dorme(400);
+    const todas = {}; let ok = 0; const consultas = op.janelas * op.status.length;
+    let fim = new Date();
+    fora: for (let i = 0; i < op.janelas; i++) {
+      const ini = new Date(fim); ini.setDate(ini.getDate() - 6);
+      for (const st of op.status) {
+        campo('status2').value = st; if (campo('reason2')) campo('reason2').value = '';
+        campo('req_date_to1').value = f(fim); campo('req_date_from1').value = f(ini);
+        area().jsonObj = null; area().displaySearch(0, 0);
+        if (!(await ate(() => area().jsonObj && (area().jsonObj.etSvcInfo !== undefined || area().jsonObj.returnCode !== undefined), op.esperaBusca))) break fora;
+        for (const r of (area().jsonObj.etSvcInfo || [])) { const so = String(r.service_order_no || '').trim(); if (!so) continue;
+          todas[so] = { so_nro: so, asc_job: String(r.asc_job_no || '').trim() || null, criado: dataISO(r.request_date), status: String(r.status_desc || '').trim(), cliente: String(r.customer_name || '').trim() || null, modelo: r.model || null, serie: r.serial_no || null }; }
+        ok++; await dorme(op.pausa);
+      }
+      fim = new Date(ini); fim.setDate(fim.getDate() - 1);
+    }
+    try { area().setTab('1'); } catch (e) {}
+    if (ok !== consultas) return { erro: `entregues/canceladas: só ${ok} de ${consultas} consultas do GSPN responderam` };
+    return { os: Object.values(todas), total: Object.keys(todas).length, janelas: consultas, janelas_ok: ok, versao: '1.3.0' };
+  } catch (e) { return { erro: 'falha na leitura de entregues/canceladas: ' + (e && e.message ? e.message : e) }; }
 };
