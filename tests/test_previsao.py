@@ -434,6 +434,13 @@ class Previsao(unittest.TestCase):
         self.assertIn("classList.toggle('na-morgana', page === 'morgana')", h)
         self.assertIn("prefers-reduced-motion", h)
 
+    def test_perguntas_da_morgana_em_pagina_propria(self):
+        h = self.c.get("/painel").get_data(as_text=True)
+        self.assertIn('id="page-duvidas"', h); self.assertIn("page:'duvidas'", h.replace(" ", ""))
+        a, b = h.index('id="page-morgana"'), h.index('id="page-duvidas"')
+        self.assertNotIn('id="mg-duv"', h[a:a + 6000] if a < b else "")     # não fica dentro da tela dela
+        self.assertIn("navegarPara('duvidas')", h)                           # aviso curto leva para a página
+
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
         self.assertTrue(ps)

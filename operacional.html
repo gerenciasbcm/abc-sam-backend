@@ -1081,6 +1081,9 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
       </div>
 
       <!-- ── Avisos da Morgana ── -->
+      <div class="page" id="page-duvidas">
+        <div class="panel" id="mg-duv-painel" style="max-width:860px"><div class="panel-head"><div><div class="panel-title">Perguntas da Morgana</div><div class="panel-sub">Coisas que ela ainda não sabe e quer aprender. Cada resposta vira conhecimento dela para sempre. As perguntas ficam aqui até serem respondidas.</div></div></div><div class="panel-body" id="mg-duv"></div></div>
+      </div>
       <div class="page" id="page-mensagens">
         <div class="page-header"><div><div class="page-title">Avisos da Morgana</div>
           <div class="page-sub">O que precisa de você, com os passos para resolver. Eu acompanho até terminar.</div></div></div>
@@ -1179,7 +1182,7 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
           </section>
           <aside class="mg-lado">
             <div class="panel" id="mg-top-painel" style="display:none"><div class="panel-head"><div><div class="panel-title">Radar de aparelhos e peças</div><div class="panel-sub">O que mais entra na loja e o que mais se usa de peça</div></div></div><div class="panel-body" id="mg-top"></div></div>
-            <div class="panel" id="mg-duv-painel" style="display:none"><div class="panel-head"><div><div class="panel-title">Perguntas que tenho para você</div><div class="panel-sub">Coisas que ainda não sei. Cada resposta vira conhecimento meu para sempre.</div></div></div><div class="panel-body" id="mg-duv"></div></div>
+            <div id="mg-duv-aviso"></div>
             <div class="panel" id="mg-refl-painel" style="display:none"><div class="panel-head"><div><div class="panel-title">O que eu pensei</div><div class="panel-sub">Minhas metas, hipóteses e sugestões. Eu só sugiro; você decide.</div></div><button class="btn" onclick="mgReflexoes(true)">Pensar agora</button></div><div class="panel-body" id="mg-refl"></div></div>
             <div class="panel mg-card-noite"><div class="panel-body" id="mg-eu"><div class="text-sm" style="color:#B9A6E0">Carregando…</div></div></div>
             <div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">O que notei hoje</div>
@@ -1923,6 +1926,7 @@ function iniciarApp() {
 
   salvarSessao();
   construirSidebar();
+  try { const l = document.querySelector('.nav-item[data-page="duvidas"] .nav-label'); if (l) l.insertAdjacentHTML('afterend', '<span id="nav-duv-n" style="display:none;background:#f59e0b;color:#1e1530;border-radius:10px;padding:0 7px;font-size:11px;font-weight:700;margin-left:6px"></span>'); duvContar(); } catch (e) {}
   if (window.MODO_MORGANA) { document.body.classList.add('modo-morgana'); navegarPara('morgana'); }
   else {   // F5 volta para a mesma tela (a página fica no endereço, depois do #)
     let alvo = ['dashboard', ''];
@@ -1991,6 +1995,7 @@ function construirSidebar() {
   const principal = [
     { icon:'dashboard', label:'Dashboard',      page:'dashboard' },
     { icon:'morgana',   label:'Morgana',        page:'morgana'   },
+    { icon:'alert',     label:'Perguntas da Morgana', page:'duvidas' },
     { icon:'alert',     label:'Avisos da Morgana', page:'mensagens' },
     { icon:'tarefas',   label:'Minhas Tarefas', page:'tarefas'   },
     { icon:'chart', label:'Indicadores',    page:'indicadores' },
@@ -2097,6 +2102,7 @@ function navegarPara(page, sub = '') {
   // Carregar conteúdo
   if (page === 'dashboard') carregarDashboard();
   if (page === 'morgana')   carregarMorgana();
+  if (page === 'duvidas')   mgDuvidas();
   if (page === 'tarefas')   carregarTarefas();
   if (page === 'ordens')    carregarOrdens(sub);
   if (page === 'estoque')   carregarEstoque();
@@ -2775,19 +2781,25 @@ async function carregarMorgana() {
   document.getElementById('mg-sugs').innerHTML = MG_SUGS.map(t => `<button type="button" data-q="${esc(t)}" onclick="mgUsar(this.dataset.q)">${esc(t)}</button>`).join('');
   mgRender();
   mgNotas();
-  mgDuvidas();
+  duvContar();
   mgTop();
   mgReflexoes();
   mgEu();
   mgDeixadas(true);
 }
+async function duvContar() {
+  let r; try { r = await api('GET', '/api/morgana/duvidas'); } catch (e) { return null; }
+  const n = r.pendentes.length + (r.revisar || []).length;
+  const b = document.getElementById('nav-duv-n'); if (b) { b.textContent = n || ''; b.style.display = n ? '' : 'none'; }
+  const av = document.getElementById('mg-duv-aviso');
+  if (av) av.innerHTML = n ? `<div class="panel" style="margin-top:12px"><div class="panel-body" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>Tenho <b>${n}</b> pergunta(s) para você.</span><button class="btn btn-primary" onclick="navegarPara('duvidas')">Responder</button></div></div>` : '';
+  return r;
+}
 async function mgDuvidas() {
-  const box = document.getElementById('mg-duv'), pn = document.getElementById('mg-duv-painel'); if (!box) return;
-  let r; try { r = await api('GET', '/api/morgana/duvidas'); } catch (e) { return; }
-  const adm = (USUARIO && USUARIO.perfil === 'admin') || r.revisar.length || r.destrave.length;
-  if (!r.pendentes.length && !adm) { pn.style.display = 'none'; return; }
-  pn.style.display = '';
+  const box = document.getElementById('mg-duv'); if (!box) return;
+  const r = await duvContar(); if (!r) { box.innerHTML = '<div class="text-sm text-muted">Não consegui carregar agora.</div>'; return; }
   const cor = { tecnica: '#3b82f6', atendimento: '#10b981', pecas: '#f59e0b', gestao: '#a855f7' };
+  const adm = USUARIO && USUARIO.perfil === 'admin';
   const dest = (r.destrave || []).length ? `<div class="text-sm text-muted" style="margin-top:8px">Depois que cobro: ${r.destrave.map(d => `"${esc(d.status)}" destrava em ${d.pct}% dos casos (${d.n})`).join('; ')}.</div>` : '';
   const rev = (r.revisar || []).map(d => `<div class="mg-nota"><b>${esc(d.por)} respondeu (${esc(d.categoria_nome)}, ${esc(d.ha)})</b><span><i>Pergunta:</i> ${esc(d.pergunta)}</span><span><i>Resposta:</i> ${esc(d.resposta)}</span>
       <div><button class="btn btn-primary" onclick="mgDuvResp(${d.id}, 'aprovar')">Aprovar e ensinar</button> <button class="btn" onclick="mgDuvResp(${d.id}, 'rejeitar')">Rejeitar</button></div></div>`).join('');
@@ -2796,8 +2808,8 @@ async function mgDuvidas() {
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="text-sm" style="color:${cor[d.categoria] || '#999'}"><b>${esc(d.categoria_nome)}</b></span><span class="text-sm text-muted">aguardando ${esc(d.ha)}</span></div>
       <b>${esc(d.pergunta)}</b>
       <textarea id="mg-dv-${d.id}" class="form-input" rows="2" style="width:100%" placeholder="Sua resposta"></textarea>
-      <div><button class="btn btn-primary" onclick="mgDuvResp(${d.id}, 'responder')">Ensinar</button>${(USUARIO && USUARIO.perfil === 'admin') ? ` <button class="btn" onclick="mgDuvResp(${d.id}, 'dispensar')">Não importa</button>` : ''}</div></div>`).join('')
-    : '<div class="text-sm text-muted">Sem dúvidas no momento. Eu volto a perguntar quando surgir algo que não sei.</div>')
+      <div><button class="btn btn-primary" onclick="mgDuvResp(${d.id}, 'responder')">Ensinar</button>${adm ? ` <button class="btn" onclick="mgDuvResp(${d.id}, 'dispensar')">Não importa</button>` : ''}</div></div>`).join('')
+    : `<div class="text-sm text-muted">${adm ? 'Sem dúvidas no momento. Eu volto a perguntar quando surgir algo que não sei.' : 'Não há perguntas para o seu setor agora. Obrigada!'}</div>`)
     + `<div class="text-sm text-muted" style="margin-top:8px">Já aprendi ${r.aprendi} coisa(s) com as respostas.</div>` + dest;
 }
 async function mgTop(dias) {
