@@ -1184,6 +1184,8 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div id="sync-aviso"></div>
         <div class="panel" style="margin-bottom:14px"><div class="panel-head"><div><div class="panel-title">Resumo da manhã no Teams</div><div class="panel-sub">A Morgana posta no canal do Teams depois da leitura do GSPN (uma vez por dia útil)</div></div></div>
           <div class="panel-body" id="teams-config"></div></div>
+        <div class="panel" style="margin-top:16px"><div class="panel-head"><div class="panel-title">Avisos pessoais no Teams (um link por pessoa)</div></div>
+          <div class="panel-body" id="teams-pessoas"></div></div>
         <div class="stats-row" id="sync-stats"></div>
         <div class="dash-grid">
           <div class="panel wide"><div class="panel-head"><div><div class="panel-title">Mudanças da última consulta</div><div class="panel-sub">Comparativo com a consulta anterior</div></div></div><div class="panel-body" id="sync-eventos"></div></div>
@@ -2849,6 +2851,24 @@ async function carregarTeams() {
        <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="teams-url" class="form-input" style="flex:1;min-width:240px" placeholder="https://…webhook / powerplatform…"><button class="btn btn-primary" onclick="salvarTeams()">Conectar</button></div>
        <div class="text-sm text-muted" style="margin-top:8px">O resumo leva números e nomes da equipe, sem dados pessoais de clientes.</div>`;
 }
+async function carregarTeamsPessoas() {
+  const box = document.getElementById('teams-pessoas'); if (!box) return;
+  let r; try { r = await api('GET', '/api/morgana/teams/pessoas'); } catch (e) { box.textContent = ''; return; }
+  box.innerHTML = `<div class="text-sm text-muted" style="margin-bottom:10px">Para cada pessoa, crie um Workflow "Publicar em um chat quando uma solicitação de webhook for recebida", escolhendo o chat dela, e cole o link. Depois de cada leitura do GSPN ela recebe os avisos abertos dela.</div>` +
+    r.pessoas.map(p => `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><b style="min-width:150px">${esc(p.nome)}</b>` +
+      (p.configurado ? `<span class="text-sm">Conectado</span><button class="btn" onclick="testarTeamsPessoa(${p.id},false)">Teste</button><button class="btn" onclick="testarTeamsPessoa(${p.id},true)">Enviar avisos agora</button><button class="btn" onclick="removerTeamsPessoa(${p.id})">Desconectar</button>`
+        : `<input id="tp-${p.id}" class="form-input" style="flex:1;min-width:200px" placeholder="link do Workflows"><button class="btn btn-primary" onclick="salvarTeamsPessoa(${p.id})">Conectar</button>`) + `</div>`).join('');
+}
+async function salvarTeamsPessoa(id) {
+  const url = (document.getElementById('tp-' + id) || {}).value || '';
+  try { await api('POST', '/api/morgana/teams/pessoas/' + id, { url }); toast('Conectado. Envie um teste.'); carregarTeamsPessoas(); } catch (e) { toast(e.message, 'erro'); }
+}
+async function testarTeamsPessoa(id, avisos) {
+  try { const r = await api('POST', '/api/morgana/teams/pessoas/' + id + '/testar', { avisos }); toast(r.mensagem || 'Enviado.'); } catch (e) { toast(e.message, 'erro'); }
+}
+async function removerTeamsPessoa(id) {
+  try { await api('DELETE', '/api/morgana/teams/pessoas/' + id); carregarTeamsPessoas(); } catch (e) { toast(e.message, 'erro'); }
+}
 async function salvarTeams() {
   const url = (document.getElementById('teams-url') || {}).value || '';
   try { await api('POST', '/api/morgana/teams', { url }); toast('Teams conectado. Envie um teste para conferir.'); carregarTeams(); } catch (e) { toast(e.message, 'erro'); }
@@ -3708,7 +3728,7 @@ const EV_ROTULO = {
 };
 function fmtDH(d) { if (!d) return '—'; const [a, h] = d.split(' '); return fmtData(a) + (h ? ' ' + h.slice(0, 5) : ''); }
 async function carregarSync() {
-  try { carregarTeams(); } catch (e) {}
+  try { carregarTeams(); carregarTeamsPessoas(); } catch (e) {}
   document.getElementById('sync-eventos').innerHTML = skeleton(4);
   try {
     const [ex, rel, fer] = await Promise.all([api('GET', '/api/sync/execucoes'), api('GET', '/api/sync/relatorio'), api('GET', '/api/feriados')]);

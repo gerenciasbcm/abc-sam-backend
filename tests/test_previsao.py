@@ -164,6 +164,21 @@ class Previsao(unittest.TestCase):
         self.assertEqual(self.c.delete(e, headers=self.h["admin"]).status_code, 200)
         self.assertFalse(self.c.get(e, headers=self.h["admin"]).get_json()["configurado"])
 
+    def test_teams_por_pessoa(self):
+        ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
+        self.assertTrue(ps)
+        uid = ps[0]["id"]
+        u = f"/api/morgana/teams/pessoas/{uid}"
+        self.assertEqual(self.c.get("/api/morgana/teams/pessoas", headers=self.h["carlos"]).status_code, 403)
+        self.assertEqual(self.c.post(u, headers=self.h["carlos"], json={"url": "https://x.webhook.office.com/a"}).status_code, 403)
+        self.assertEqual(self.c.post(u, headers=self.h["admin"], json={"url": "https://evil.example.com/a"}).status_code, 400)
+        self.assertEqual(self.c.post(u, headers=self.h["admin"], json={"url": "https://x.webhook.office.com/segredo"}).status_code, 200)
+        ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
+        self.assertTrue(next(p for p in ps if p["id"] == uid)["configurado"])
+        self.assertNotIn("segredo", str(ps))
+        self.assertEqual(self.c.delete(u, headers=self.h["admin"]).status_code, 200)
+        self.assertEqual(self.c.post("/api/morgana/teams/pessoas/99999", headers=self.h["admin"], json={"url": "https://x.webhook.office.com/a"}).status_code, 404)
+
     def test_resumo_da_manha_monta_texto(self):
         with self.app.app.app_context():
             import notificacoes

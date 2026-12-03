@@ -1615,6 +1615,40 @@ def teams_testar():
         ok, msg = notificacoes.enviar_teams(url, "Morgana · teste de conexão", ["Se você está vendo esta mensagem, o Teams está conectado ao ABC SAM."], "Mensagem de teste.")
     return jsonify({"ok": ok, "mensagem": msg}), (200 if ok else 502)
 
+@app.route("/api/morgana/teams/pessoas", methods=["GET"])
+@requer_auth("admin")
+def teams_pessoas():
+    return jsonify({"pessoas": notificacoes.pessoas(get_db())})
+
+@app.route("/api/morgana/teams/pessoas/<int:uid>", methods=["POST", "DELETE"])
+@requer_auth("admin")
+def teams_pessoa(uid):
+    db = get_db()
+    if not db.execute("SELECT 1 FROM usuarios WHERE id=?", (uid,)).fetchone():
+        return jsonify({"erro": "Pessoa não encontrada."}), 404
+    if request.method == "DELETE":
+        notificacoes.put(db, notificacoes._chave(uid), None); notificacoes.put(db, notificacoes._chave(uid) + "_envio", None)
+        return jsonify({"ok": True})
+    url = ((request.get_json(silent=True) or {}).get("url") or "").strip()
+    if not notificacoes.url_valida(url):
+        return jsonify({"erro": "Link não aceito. Cole o endereço do webhook do Workflows."}), 400
+    notificacoes.put(db, notificacoes._chave(uid), url)
+    return jsonify({"ok": True})
+
+@app.route("/api/morgana/teams/pessoas/<int:uid>/testar", methods=["POST"])
+@requer_auth("admin")
+def teams_pessoa_testar(uid):
+    db = get_db(); brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+    url = notificacoes.get(db, notificacoes._chave(uid))
+    if not url:
+        return jsonify({"erro": "Configure o link desta pessoa primeiro."}), 400
+    b = request.get_json(silent=True) or {}
+    if b.get("avisos"):
+        ok, msg = notificacoes.enviar_pessoal(db, uid, brt, sync_gspn.SETOR_SQL, forcar=True)
+    else:
+        ok, msg = notificacoes.enviar_teams(url, "Morgana · teste de conexão", ["Se você está vendo esta mensagem, seus avisos da Morgana vão chegar aqui."], "Mensagem de teste.")
+    return jsonify({"ok": ok, "mensagem": msg}), (200 if ok else 502)
+
 @app.route("/api/pergunta/deixar", methods=["POST"])
 @requer_auth()
 def pergunta_deixar():

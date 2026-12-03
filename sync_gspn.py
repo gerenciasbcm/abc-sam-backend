@@ -652,6 +652,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         try:   # resumo da manhã no Teams (se o gerente configurou); nunca atrapalha a leitura
             import notificacoes
             notificacoes.enviar_resumo_diario(db, datetime.now(BRT).strftime("%Y-%m-%d"), SETOR_SQL)
+            notificacoes.enviar_pessoais_todos(db, datetime.now(BRT).strftime("%Y-%m-%d"), SETOR_SQL)
         except Exception:
             pass
         return jsonify({"execucao_id": ex, "total_os_consultadas": len(os_in), "novas_os": novas, "os_atualizadas": atual,
