@@ -1100,14 +1100,31 @@ async function sbAuth(grant, body) {
   if (!r.ok) { const e = new Error(j.error_description || j.msg || 'Falha no login'); e.status = r.status; throw e; }
   return { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Date.now() + (j.expires_in - 60) * 1000, user: j.user };
 }
+let _sbRefreshando = null;
 async function sbToken() {
+  if (!SB) sbLoad();
   if (!SB) throw new Error('Sessão expirada. Entre novamente.');
   if (Date.now() >= SB.expires_at) {
-    try { sbSave(await sbAuth('refresh_token', { refresh_token: SB.refresh_token })); }
-    catch (e) { sbSave(null); mostrarLogin('Sessão expirada. Entre novamente.'); throw new Error('Sessão expirada. Entre novamente.'); }
+    // outra aba/janela pode já ter renovado a sessão: usa a que está salva
+    const antes = SB.refresh_token; sbLoad();
+    if (SB && SB.refresh_token !== antes && Date.now() < SB.expires_at) return SB.access_token;
+    if (!_sbRefreshando) {
+      const rt = SB && SB.refresh_token;
+      _sbRefreshando = (async () => {
+        try { sbSave(await sbAuth('refresh_token', { refresh_token: rt })); }
+        catch (e) {
+          const salva = (() => { try { return JSON.parse(localStorage.getItem(SESS_KEY) || 'null'); } catch (x) { return null; } })();
+          if (salva && salva.refresh_token !== rt && Date.now() < salva.expires_at) { SB = salva; return; }   // já renovada por outra aba
+          if (e.status === 400 || e.status === 401 || e.status === 403) { sbSave(null); mostrarLogin('Sessão expirada. Entre novamente.'); }
+          throw new Error(e.status ? 'Sessão expirada. Entre novamente.' : 'Sem conexão com o servidor. Tente de novo.');
+        }
+      })().finally(() => { _sbRefreshando = null; });
+    }
+    await _sbRefreshando;
   }
   return SB.access_token;
 }
+window.addEventListener('storage', (ev) => { if (ev.key === SESS_KEY) sbLoad(); });
 function traduzErro(m) {
   m = String(m || '');
   if (/duplicate key|ux_fech_lanc/i.test(m)) return 'já existe outro lançamento com esse nº e data';
