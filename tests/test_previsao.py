@@ -317,6 +317,40 @@ class Previsao(unittest.TestCase):
         self.assertIn("Metas", a["resposta"])
         self.assertNotIn("Metas:", self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "o que você pensou hoje?"}).get_json()["resposta"])
 
+    def test_iniciativa_placar_estilo_semana_e_cobranca(self):
+        import iniciativa, reflexao, mensagens
+        H = self.h["admin"]
+        self.c.post("/api/morgana/reflexoes/executar", headers=H)
+        r = self.c.get("/api/morgana/reflexoes", headers=H).get_json()
+        self.assertIn("placar", r["iniciativa"]); self.assertIn("exemplo", r["iniciativa"]["cobranca"])
+        s = self.c.get("/api/morgana/semana", headers=H).get_json()
+        self.assertIn("resumo da semana", s["titulo"]); self.assertTrue(s["linhas"])
+        self.assertEqual(self.c.get("/api/morgana/semana", headers=self.h["carlos"]).status_code, 403)
+        self.assertIn("resumo da semana", self.c.post("/api/pergunta", headers=H, json={"texto": "resumo da semana"}).get_json()["resposta"])
+        # estilo: 3 descartes seguidos do mesmo tipo => para de sugerir
+        with self.app.app.app_context():
+            db = self.app.get_db(); reflexao.garantir(db)
+            for i in range(3):
+                db.execute("INSERT INTO ia_reflexoes (data, tipo, titulo, status) VALUES (?, 'modelo', 'x', 'descartada')", (dia(-9 - i),))
+            self.assertEqual(iniciativa.situacao_tipo(db, "modelo"), "parei")
+            db.execute("DELETE FROM ia_reflexoes WHERE titulo='x'"); db.commit()
+        # cobrança: só depois de aprovada; precisa de {os}
+        self.assertEqual(self.c.post("/api/morgana/cobranca", headers=H, json={"ativa": True, "tom": "sem marcador"}).status_code, 400)
+        self.assertEqual(self.c.post("/api/morgana/cobranca", headers=self.h["carlos"], json={"ativa": True}).status_code, 403)
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            self.assertIsNone(iniciativa.cobranca(db, self.cid, "Carlos Teste", HOJE))
+        ok = self.c.post("/api/morgana/cobranca", headers=H, json={"ativa": True, "tom": "Oi {nome}, a OS {os} esta parada ha {dias} dias."})
+        self.assertEqual(ok.status_code, 200)
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            c = iniciativa.cobranca(db, self.cid, "Carlos Teste", HOJE)
+            self.assertTrue(c); self.assertIn("Oi Carlos, a OS", c["corpo"])
+            self.assertNotIn("{", c["corpo"])
+        self.c.post("/api/morgana/cobranca", headers=H, json={"ativa": False, "tom": "Oi {nome}, a OS {os}"})
+        with self.app.app.app_context():
+            self.assertIsNone(iniciativa.cobranca(self.app.get_db(), self.cid, "Carlos Teste", HOJE))
+
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
         self.assertTrue(ps)

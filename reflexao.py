@@ -75,6 +75,21 @@ def _candidatas(db, hoje, m):
                       observacao=f"Meta é {metas.get('sem_resp', 0)} e hoje há {m['sem_resp']} OS sem dono.",
                       hipotese="OS sem dono ninguém cobra: ficam paradas e viram vencidas. Provável que o rodízio não cobre algum setor ou tipo de OS.",
                       sugestao="Rodar a distribuição na tela de OS e conferir quem está fora do rodízio."))
+    try:
+        am = previsao.vao_vencer(db, hoje, None, 1)
+        if len(am) >= 3:
+            por = {}
+            for o in am:
+                por[o["responsavel_id"]] = por.get(o["responsavel_id"], 0) + 1
+            nomes = {x["id"]: x["nome"].split()[0] for x in eq}
+            top = max(por.items(), key=lambda kv: kv[1])
+            quem = nomes.get(top[0], "sem responsável")
+            c.append(dict(tipo="amanha", metrica="vencidas", titulo=f"{len(am)} OS vencem até amanhã",
+                          observacao=f"{len(am)} OS passam do prazo até amanhã; a maior parte está com {quem} ({top[1]}).",
+                          hipotese="Se ninguém agir hoje, elas entram na conta das vencidas.",
+                          sugestao="Pedir prioridade para essas OS hoje, começando por " + quem + "."))
+    except Exception:
+        pass
     sobre = [x for x in eq if x["sobrecarregado"]]
     livres = [x for x in eq if x["livre"]]
     if sobre and metas.get("sobrecarga", 0) < len(sobre):
@@ -116,6 +131,15 @@ def refletir(db, hoje):
     for x in _candidatas(db, hoje, m):
         if _recente(db, x["tipo"], hoje, 3):
             continue
+        try:
+            import iniciativa
+            sit = iniciativa.situacao_tipo(db, x["tipo"])
+        except Exception:
+            sit = "normal"
+        if sit == "parei":
+            continue   # o gerente costuma descartar este tipo
+        if sit == "prioridade":
+            x["titulo"] = "Prioridade: " + x["titulo"]
         ok, n = eficacia(db, x["tipo"])
         ultimas = db.execute("SELECT resultado FROM ia_reflexoes WHERE tipo=? AND status='aceita' AND resultado IS NOT NULL ORDER BY id DESC LIMIT 2", (x["tipo"],)).fetchall()
         if len(ultimas) == 2 and all(u["resultado"] != "melhorou" for u in ultimas):
@@ -158,7 +182,13 @@ def verificar(db, hoje):
 def rotina(db, hoje):
     garantir(db)
     verificar(db, hoje)
-    return refletir(db, hoje)
+    novas = refletir(db, hoje)
+    try:
+        import iniciativa
+        iniciativa.garantir(db); iniciativa.snapshot(db, hoje); iniciativa.semanal_automatico(db, hoje)
+    except Exception:
+        pass
+    return novas
 
 
 def painel(db, hoje):
@@ -167,7 +197,12 @@ def painel(db, hoje):
     metas = [{"chave": r["chave"], "nome": NOMES.get(r["chave"], r["chave"]), "alvo": r["alvo"], "atual": m.get(r["chave"], 0)}
              for r in db.execute("SELECT chave, alvo FROM ia_metas ORDER BY chave")]
     ref = [dict(r) for r in db.execute("SELECT * FROM ia_reflexoes ORDER BY id DESC LIMIT 10")]
-    return {"metas": metas, "reflexoes": ref}
+    try:
+        import iniciativa
+        extra = iniciativa.painel_extra(db, hoje)
+    except Exception:
+        extra = {}
+    return {"metas": metas, "reflexoes": ref, "iniciativa": extra}
 
 
 def decidir(db, rid, acao, resposta=None, uid=None):
@@ -197,8 +232,12 @@ def definir_meta(db, chave, alvo):
 def responder(db, texto, hoje):
     """Pergunta do gerente: 'o que você percebeu / pensou hoje?'"""
     t = assistente._norm(texto)
-    if not any(k in t for k in ("o que voce pensou", "o que voce percebeu", "suas reflexoes", "sua reflexao", "como estao as metas", "o que voce acha da loja", "o que voce sugere")):
+    if not any(k in t for k in ("o que voce pensou", "o que voce percebeu", "suas reflexoes", "sua reflexao", "como estao as metas", "o que voce acha da loja", "o que voce sugere", "resumo da semana", "resumo semanal")):
         return None
+    if "semana" in t or "semanal" in t:
+        import iniciativa
+        tt, ll = iniciativa.resumo_semanal(db, hoje)
+        return {"ok": True, "resposta": tt + "\n" + "\n".join("• " + x for x in ll)}
     p = painel(db, hoje)
     if not [x for x in p["reflexoes"] if x["status"] in ("nova", "aceita", "info")]:
         refletir(db, hoje); p = painel(db, hoje)

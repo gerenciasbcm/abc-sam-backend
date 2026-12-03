@@ -1652,6 +1652,23 @@ def morgana_reflexao_decidir(rid):
         return jsonify({"erro": "Reflexão ou ação inválida."}), 400
     db.commit(); return jsonify({"ok": True})
 
+@app.route("/api/morgana/cobranca", methods=["POST"])
+@requer_auth("admin")
+def morgana_cobranca():
+    import iniciativa
+    b = request.get_json(silent=True) or {}
+    db = get_db(); iniciativa.garantir(db)
+    if not iniciativa.salvar_cobranca(db, bool(b.get("ativa")), b.get("tom")):
+        return jsonify({"erro": "O texto precisa conter {os} para indicar qual OS está parada."}), 400
+    db.commit(); return jsonify({"ok": True, "exemplo": iniciativa.exemplo(db)})
+
+@app.route("/api/morgana/semana", methods=["GET"])
+@requer_auth("admin")
+def morgana_semana():
+    import iniciativa
+    db = get_db(); t, l = iniciativa.resumo_semanal(db, _hoje_brt())
+    return jsonify({"titulo": t, "linhas": l})
+
 @app.route("/api/morgana/metas", methods=["POST"])
 @requer_auth("admin")
 def morgana_metas():

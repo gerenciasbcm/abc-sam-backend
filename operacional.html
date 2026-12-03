@@ -2647,7 +2647,23 @@ async function mgReflexoes(executar) {
       ${abre && !duv ? `<div><button class="btn" onclick="mgDecidir(${x.id},'aceitar')">Vou fazer</button> <button class="btn" onclick="mgDecidir(${x.id},'descartar')">Não faz sentido</button></div>` : ''}
       ${abre && duv ? `<div><input id="mg-rsp-${x.id}" class="form-input" placeholder="Sua resposta" style="margin-bottom:6px"><button class="btn" onclick="mgResponder(${x.id})">Responder</button></div>` : ''}</div>`;
   }).join('') || '<div class="text-sm text-muted">Ainda não pensei em nada. Clique em Pensar agora.</div>';
-  box.innerHTML = metas + lista;
+  const ini = r.iniciativa || {};
+  const pl = (ini.placar || []).filter(p => p.abertas || p.vencidas);
+  const placar = pl.length ? `<div class="mg-nota"><b>Placar da equipe (7 dias)</b>${ini.destaque ? `<span>Destaque: <b>${esc(ini.destaque.split(' ')[0])}</b>. Vale reconhecer.</span>` : ''}
+    ${pl.map(p => `<span>${esc(p.nome.split(' ')[0])}: ${p.abertas} abertas, ${p.vencidas} vencidas${p.delta_vencidas === null ? '' : p.delta_vencidas < 0 ? ` (${p.delta_vencidas}, melhorou)` : p.delta_vencidas > 0 ? ` (+${p.delta_vencidas}, piorou)` : ' (igual)'} · ${p.resolvidos_semana} avisos resolvidos</span>`).join('')}</div>` : '';
+  const est = (ini.estilo || []).length ? `<div class="mg-nota"><b>O que aprendi sobre você</b>${ini.estilo.map(e => `<span>${esc(e.nome)}: aceitou ${e.aceitas}, descartou ${e.descartadas}${e.situacao === 'parei' ? ' · parei de sugerir' : e.situacao === 'prioridade' ? ' · trato como prioridade' : ''}</span>`).join('')}</div>` : '';
+  const cb = ini.cobranca || {};
+  const cobr = `<div class="mg-nota"><b>Cobrança educada à equipe</b><span>Quando uma OS de alguém fica parada além do normal, eu aviso a pessoa neste tom (use {nome}, {os}, {dias}, {n}):</span>
+    <textarea id="mg-cb-tom" class="form-input" rows="3" style="width:100%">${esc(cb.tom || '')}</textarea>
+    <span><i>Exemplo:</i> ${esc(cb.exemplo || '')}</span>
+    <div><label><input type="checkbox" id="mg-cb-ativa" ${cb.ativa ? 'checked' : ''}> Aprovado, pode enviar</label> <button class="btn" onclick="mgCobranca()">Salvar</button> <button class="btn" onclick="mgSemana()">Ver resumo da semana</button></div><div id="mg-semana" class="text-sm"></div></div>`;
+  box.innerHTML = metas + lista + placar + est + cobr;
+}
+async function mgCobranca() {
+  try { const r = await api('POST', '/api/morgana/cobranca', { ativa: document.getElementById('mg-cb-ativa').checked, tom: document.getElementById('mg-cb-tom').value }); toast('Salvo.'); mgReflexoes(); } catch (e) { toast(e.message, 'erro'); }
+}
+async function mgSemana() {
+  try { const r = await api('GET', '/api/morgana/semana'); document.getElementById('mg-semana').innerHTML = '<b>' + esc(r.titulo) + '</b><br>' + r.linhas.map(l => '• ' + esc(l)).join('<br>'); } catch (e) { toast(e.message, 'erro'); }
 }
 async function mgDecidir(id, acao) { try { await api('POST', '/api/morgana/reflexoes/' + id, { acao }); mgReflexoes(); } catch (e) { toast(e.message, 'erro'); } }
 async function mgResponder(id) { const t = document.getElementById('mg-rsp-' + id); try { await api('POST', '/api/morgana/reflexoes/' + id, { acao: 'responder', resposta: t.value }); toast('Aprendi. Obrigada!'); mgReflexoes(); } catch (e) { toast(e.message, 'erro'); } }

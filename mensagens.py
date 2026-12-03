@@ -205,6 +205,14 @@ def _candidatas(db, uid, perfil, nome, hoje, setor_sql):
                         "corpo": f"{p}, eu avisei e não vi movimento. Vale uma conversa rápida.",
                         "passos": ["Fale com cada pessoa da lista", "Ajude a destravar o que estiver impedindo", "Eu confiro na próxima leitura e aviso se resolveu"],
                         "linhas": [f"{r['nome']}: {r['n']} aviso(s) grave(s)" for r in eq[:6]], "pagina": "usuarios", "sub": ""})
+    if perfil != "admin":
+        try:
+            import iniciativa
+            cb = iniciativa.cobranca(db, uid, nome, hoje)
+            if cb:
+                out.append(cb)
+        except Exception:
+            pass
     return out
 
 
