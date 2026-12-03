@@ -321,11 +321,17 @@ RE_REGRA = re.compile(r"\b(deve|devem|dever[aá]|obrigat[óo]ri[oa]s?|necess[aá
 RE_FORTE = re.compile(r"\b(deve|devem|dever[aá]|obrigat[óo]ri|proibid|n[aã]o (?:[eé] )?permitid|n[aã]o deve|exig|prazo|\d+\s*(?:dias|horas))", re.I)
 
 
+RE_AVISO_LEGAL = re.compile(r"confidencial|reproduzid|autoriza[cç][aã]o expressa|direitos autorais|copyright|terceiros|uso interno", re.I)
+
+
 def regras_do_documento(texto, limite=12):
     """Frases do informativo que dizem o que a Samsung exige (prazo, obrigação, proibição). Só leitura."""
     out, vistos = [], set()
     for fr in re.split(r"(?<=[.;!?])\s+|\n+", texto or ""):
         fr = re.sub(r"\s+", " ", fr).strip(" -•*\t")
+        fr = re.sub(r"^(importante|aten[cç][aã]o|observa[cç][aã]o|nota)\s*:\s*", "", fr, flags=re.I)
+        if RE_AVISO_LEGAL.search(fr):
+            continue
         if not 40 <= len(fr) <= 300 or not RE_FORTE.search(fr) or not RE_REGRA.search(fr):
             continue
         k = assistente._norm(fr)[:80]
