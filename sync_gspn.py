@@ -212,7 +212,54 @@ def _d(v):
         return None
 
 
+SAMSUNG = "Samsung (informativos): "
+
+
+def _conferencia_samsung(r, ow, hoje, out):
+    """Confere a OS contra as regras que a Morgana leu nos informativos (Guia do STCM e ESI 20240019). Só sugere; nada muda sozinho."""
+    ow = ow or {}
+    sug = []
+    if (r.get("tipo_servico") or "") == "Return Handling":
+        return sug
+    st = (r.get("status") or "").lower(); motivo = (r.get("motivo") or "").strip()
+    ab = _d(r.get("criado")); dias = (hoje - ab).days if ab else None
+    inhome = (r.get("tipo_servico") or "") == "Em Domicílio"
+    if "reparo completo" in st and dias is not None:
+        if dias >= 60:
+            sug.append(SAMSUNG + f"OS aberta há {dias} dias e ainda em Reparo Completo. Produto parado acima de 60 dias sem retirada segue o fluxo de descarte.")
+        elif dias > 7:
+            sug.append(SAMSUNG + "reparo concluído sem entrega por mais de 7 dias vira anormalidade. Avisar o cliente hoje e registrar a tentativa de contato.")
+    elif dias is not None and not _d(ow.get("entregue_em")):
+        lim = 7 if inhome else 3
+        if dias > lim:
+            sug.append(SAMSUNG + f"atendimento fora do prazo ({'Domicílio 7' if inhome else 'Balcão/Correios 3'} dias; esta OS tem {dias}). Conferir se o status e o motivo no GSPN mostram o que realmente trava.")
+    if "pendente" in st and not motivo:
+        sug.append(SAMSUNG + "status pendente precisa ter motivo e contato regular com o cliente. Esta OS está pendente sem motivo.")
+    apres = _d(ow.get("apresentado_em"))
+    if r.get("garantia") == "OW" and apres and not (ow.get("resultado") or "") and not _d(ow.get("entregue_em")):
+        dd = (hoje - apres).days
+        if 5 < dd <= 7:
+            sug.append(SAMSUNG + f"orçamento sem resposta há {dd} dias. Para a Samsung já é anormalidade depois de 5 dias (o painel usa 7). Cobrar o cliente hoje.")
+    ml = motivo.lower()
+    if "saw" in ml or "saw" in st:
+        sug.append(SAMSUNG + "pendência de SAW: o SAW deve ser criado em até 4 horas depois do status. Conferir se já foi aberto.")
+    if "peça" in ml and ("entreg" in ml or "recebid" in ml):
+        sug.append(SAMSUNG + "peça entregue: confirmar o recebimento no sistema em até 2 horas e iniciar o reparo em até 3 horas.")
+    if "oqc" in st or "controle de qualidade" in st:
+        sug.append(SAMSUNG + "OQC parado por mais de 4 horas vira anormalidade. Concluir o controle de qualidade hoje.")
+    return sug
+
+
 def _prazos(r, ow, hoje):
+    out = _prazos_base(r, ow, hoje)
+    try:
+        out["sugestoes"] = list(out.get("sugestoes") or []) + _conferencia_samsung(r, ow, hoje, out)
+    except Exception:
+        pass
+    return out
+
+
+def _prazos_base(r, ow, hoje):
     """Calcula fase, prioridade, tarefas e sugestões de uma OS. Nada é inventado: sem data => conferir."""
     ow = ow or {}
     tipo = r.get("garantia")
