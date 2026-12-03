@@ -106,6 +106,11 @@ def observar(db, hoje):
         ult = r[0] if r else None
     except Exception:
         pass
+    try:
+        import tarefas
+        e["rotinas_problema"] = tarefas.problemas(db, dt.datetime.utcnow() - dt.timedelta(hours=3))
+    except Exception:
+        e["rotinas_problema"] = 0
     e["ultima_leitura"] = (ult or "")[:10] or None
     e["dias_sem_leitura"] = (_d(hoje) - _d(ult)).days if ult else None
     try:
@@ -116,8 +121,12 @@ def observar(db, hoje):
     return e
 
 
+SO_EFEITO = ("reflexoes_novas", "propostas_abertas", "propostas_velhas")   # criados pelo próprio ciclo: não contam como "mudou"
+
+
 def _assinatura(e):
-    return hashlib.sha1(json.dumps(e, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    base = {k: x for k, x in e.items() if k not in SO_EFEITO}
+    return hashlib.sha1(json.dumps(base, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
 def _mudancas(e, ant):
@@ -164,6 +173,12 @@ def refletir(db, hoje, e):
     def ach(chave, titulo, detalhe, gravidade, opcoes):
         A.append({"chave": chave, "titulo": titulo, "detalhe": detalhe, "gravidade": gravidade, "opcoes": opcoes})
 
+    try:   # as 5 automações: atraso, falha, resultado fora do normal (quem decide é o gerente)
+        import tarefas
+        for a_ in tarefas.achados(db, dt.datetime.utcnow() - dt.timedelta(hours=3)):
+            ach(a_["chave"], a_["titulo"], a_["detalhe"], a_["gravidade"], a_["opcoes"])
+    except Exception:
+        pass
     dsl = e.get("dias_sem_leitura")
     if dsl is not None and dsl >= 2 and _d(hoje).weekday() < 5:
         ach("sem_leitura", f"Estou há {dsl} dias sem ler o GSPN", f"A última leitura foi em {_br(e['ultima_leitura'])}. Sem ela eu fico cega: avisos, prazos e radar ficam com dado velho.", 5, [

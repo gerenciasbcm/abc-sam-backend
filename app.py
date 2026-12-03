@@ -1487,6 +1487,16 @@ def _pergunta_um(texto):
             return jsonify(sb)
     except Exception:
         pass
+    try:   # conversa sobre as 5 automações (só gerente)
+        if g.perfil == "admin":
+            import tarefas
+            rt = tarefas.responder(db, texto, datetime.utcnow() - timedelta(hours=3))
+            if rt:
+                rt["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
+                db.commit()
+                return jsonify(rt)
+    except Exception:
+        pass
     try:   # ela conta do próprio diário, lições, objetivos, limitações e história
         import vida
         vv = vida.responder(db, texto, g.perfil, brt)
@@ -1664,6 +1674,15 @@ def morgana_carinho():
 
 def _hoje_brt():
     return (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+
+@app.route("/api/morgana/rotinas", methods=["GET"])
+@requer_auth("admin")
+def morgana_rotinas():
+    """As 5 automações do ABC SAM: horário, próxima execução, última, resultado conferido por dados, histórico e falhas."""
+    import tarefas
+    db = get_db(); agora = datetime.utcnow() - timedelta(hours=3)
+    p = tarefas.painel(db, agora); db.commit()
+    return jsonify(p)
 
 @app.route("/api/morgana/vida", methods=["GET"])
 @requer_auth("admin")

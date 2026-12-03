@@ -420,7 +420,7 @@ class Previsao(unittest.TestCase):
         self.assertTrue(p["ciclos"]); self.assertEqual(p["ciclos"][0]["notas"][0]["etapa"], "observar")
         n = p["total_ciclos"]
         # nada mudou: abrir de novo não cria ciclo (sem atividade artificial)
-        self.assertEqual(self.c.get("/api/morgana/vida", headers=H).get_json()["total_ciclos"], n)
+        pp = self.c.get("/api/morgana/vida", headers=H).get_json(); self.assertEqual(pp["total_ciclos"], n)
         # objetivo do gerente com número: nasce ativo, com valor inicial medido
         r = self.c.post("/api/morgana/objetivos", headers=H, json={"titulo": "Zerar OS vencidas", "metrica": "vencidas", "alvo": 0, "prazo": dia(30)})
         self.assertEqual(r.status_code, 200, r.get_json())
@@ -455,6 +455,44 @@ class Previsao(unittest.TestCase):
         self.assertEqual(rr.get("tipo"), "vida"); self.assertTrue(rr["linhas"])
         rr = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "quais são suas limitações?"}).get_json()
         self.assertEqual(rr.get("tipo"), "vida")
+
+    def test_rotinas_conferidas_por_dados(self):
+        import tarefas
+        H = self.h["admin"]
+        self.assertEqual(self.c.get("/api/morgana/rotinas", headers=self.h["carlos"]).status_code, 403)
+        p = self.c.get("/api/morgana/rotinas", headers=H).get_json()
+        self.assertEqual([r["id"] for r in p["rotinas"]], ["ssam", "gspn", "conferencia", "cerebro", "compat"])
+        self.assertEqual(p["rotinas"][0]["hora"], "09:20"); self.assertTrue(p["rotinas"][0]["proxima"])
+        qua = dt.date(2026, 12, 2)   # quarta-feira, dia útil
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            for r in tarefas.ROTINAS:
+                self.assertIn(r["id"], tarefas.POR_ID)
+            def estado(h, rid):
+                return next(x for x in tarefas.painel(db, dt.datetime.combine(qua, dt.time(*h)))["rotinas"] if x["id"] == rid)
+            self.assertEqual(estado((8, 0), "ssam")["estado"], "agendada")
+            self.assertEqual(estado((9, 30), "ssam")["estado"], "andamento")
+            self.assertEqual(estado((11, 0), "ssam")["estado"], "atrasada")
+            self.assertEqual(estado((11, 0), "cerebro")["estado"], "sem_sinal")   # ausência não prova falha
+            # leitura incompleta NÃO conta como feita; completa conta
+            db.execute("INSERT INTO ssam_leituras (em, total, novas, saidas, sem_gspn, escopo_completo) VALUES ('2026-12-02 09:30:00', 100, 0, 0, 5, 0)")
+            self.assertEqual(estado((11, 0), "ssam")["estado"], "atrasada")
+            db.execute("INSERT INTO ssam_leituras (em, total, novas, saidas, sem_gspn, escopo_completo) VALUES ('2026-12-02 09:31:00', 100, 0, 0, 5, 1)")
+            self.assertEqual(estado((11, 0), "ssam")["estado"], "ok")
+            # resultado fora do normal: 3 dias normais e hoje muito menor
+            for d, n in (("2026-11-27", 200), ("2026-11-30", 205), ("2026-12-01", 198)):
+                db.execute("INSERT INTO ssam_leituras (em, total, novas, saidas, sem_gspn, escopo_completo) VALUES (?,?,0,0,5,1)", (d + " 09:30:00", n))
+            self.assertTrue(estado((11, 0), "ssam")["fora_do_padrao"])
+            # falha registrada pelo Claude aparece
+            db.execute("INSERT INTO gspn_execucoes (iniciada_em, concluida_em, origem, status, mensagem) VALUES ('2026-12-02 09:41:00','2026-12-02 09:41:00','agendada','falha','GSPN deslogado')")
+            g = estado((11, 0), "gspn"); self.assertEqual(g["estado"], "falhou"); self.assertIn("deslogado", g["detalhe"])
+            # fim de semana: nada a cobrar; próxima execução cai na segunda
+            sab = tarefas.painel(db, dt.datetime(2026, 12, 5, 12, 0))["rotinas"][0]
+            self.assertEqual(sab["estado"], "folga"); self.assertTrue(sab["proxima"].startswith("2026-12-07"))
+            self.assertTrue(any(a["chave"].startswith("rotina_") for a in tarefas.achados(db, dt.datetime.combine(qua, dt.time(11, 0)))))
+            db.rollback()
+        rr = self.c.post("/api/pergunta", headers=H, json={"texto": "as rotinas rodaram hoje?"}).get_json()
+        self.assertEqual(rr.get("tipo"), "rotinas"); self.assertTrue(rr["linhas"])
 
     def test_compat_peca_modelo(self):
         H = self.h["admin"]
