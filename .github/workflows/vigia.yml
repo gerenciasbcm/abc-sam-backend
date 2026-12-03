@@ -1,0 +1,13 @@
+# Despertador da Morgana: acorda a vigia mesmo sem ninguém com o painel aberto.
+# Não envia nem recebe dados: só chama um endereço que devolve {"ok": true}.
+name: Despertador da Morgana
+on:
+  schedule:
+    - cron: "5,35 11-21 * * 1-6"   # seg a sáb, 8h às 18h (Brasília), a cada 30 min
+  workflow_dispatch:
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: curl -fsS -m 60 https://abcsam.pythonanywhere.com/api/vigia/tick
