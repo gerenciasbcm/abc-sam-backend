@@ -56,6 +56,36 @@ window.__abcsamColetar = async function (op) {
         }
       }
     } catch (e) {}
-    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.0.1' };
+    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.1.0' };
   } catch (e) { return { erro: 'falha na leitura: ' + (e && e.message ? e.message : e) }; }
+};
+
+// Estoque Geral do GSPN (somente leitura): pesquisa, percorre as páginas e só devolve se leu exatamente o "Total Search" da tela.
+window.__abcsamEstoque = async function (op) {
+  op = Object.assign({ esperaMenu: 6000, esperaBusca: 20000 }, op || {});
+  const dorme = ms => new Promise(r => setTimeout(r, ms));
+  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const num = v => { const n = parseFloat(String(v || '').replace(/,/g, '')); return isNaN(n) ? null : n; };   // GSPN: vírgula é milhar, ponto é decimal
+  const dataISO = v => { const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(v || '').trim()); return m && m[3] !== '0000' ? `${m[3]}-${m[1]}-${m[2]}` : null; };
+  try {
+    if (!window.frames || window.frames.length < 2) return { erro: 'GSPN sem menu (deslogado ou em branco)' };
+    const td = [...window.frames[0].frames[0].document.querySelectorAll('td[onclick]')].find(e => (e.getAttribute('onclick') || '').includes('/invmgnt/inv/StockOverview.jsp'));
+    if (!td) return { erro: 'não achei a tela de Estoque Geral no menu do GSPN' };
+    td.click(); await dorme(op.esperaMenu);
+    const area = () => window.frames[1];
+    if (!(await ate(() => typeof area().displaySearch === 'function' && typeof area().gridDraw === 'function', 15000))) return { erro: 'a tela de Estoque Geral não carregou' };
+    const linhas = () => [...area().document.querySelectorAll('tr')].filter(t => t.cells && t.cells.length === 16 && /^\d{2}\.\d{2}\.\d{4}$/.test((t.cells[15].innerText || '').trim()));
+    const total = () => { const m = /Total Search\s*:\s*([\d,]+)/.exec(area().document.body.innerText || ''); return m ? parseInt(m[1].replace(/,/g, ''), 10) : null; };
+    area().displaySearch(0, 0);
+    if (!(await ate(() => total() !== null && (total() === 0 || linhas().length > 0), op.esperaBusca))) return { erro: 'a busca do estoque não respondeu' };
+    const n = total(); const itens = {}; const paginas = Math.ceil(n / 100);
+    for (let p = 0; p < paginas; p++) {
+      if (p > 0) { const antes = linhas().length ? linhas()[0].cells[2].innerText : ''; area().gridDraw(p, 0); if (!(await ate(() => linhas().length > 0 && linhas()[0].cells[2].innerText !== antes, op.esperaBusca))) return { erro: 'a página ' + (p + 1) + ' do estoque não carregou' }; }
+      for (const t of linhas()) { const c = [...t.cells].map(x => (x.innerText || '').trim()); if (!c[2]) continue;
+        itens[c[2]] = { codigo: c[2], descricao: c[3], qtd_total: num(c[4]), qtd_tecnico: num(c[6]), localizacao: c[9] || c[7] || c[8] || null, valor_unit: num(c[12]), modificado: dataISO(c[15]) }; }
+    }
+    const lista = Object.values(itens);
+    if (lista.length !== n) return { erro: `estoque incompleto: li ${lista.length} de ${n} peças` };
+    return { itens: lista, total: n, versao: '1.1.0' };
+  } catch (e) { return { erro: 'falha na leitura do estoque: ' + (e && e.message ? e.message : e) }; }
 };

@@ -1579,11 +1579,17 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     """
     COLETOR_TOLERANCIA = 2
 
+    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
+
     def _col_garantir(db):
         db.executescript(COLETOR_TABELAS)
+        try:
+            db.execute("ALTER TABLE coletor_leituras ADD COLUMN tipo TEXT DEFAULT 'os'")
+        except Exception:
+            pass
 
-    def _col_modo(db):
-        r = db.execute("SELECT valor FROM gspn_meta WHERE chave='coletor_modo'").fetchone()
+    def _col_modo(db, tipo="os"):
+        r = db.execute("SELECT valor FROM gspn_meta WHERE chave=?", ("coletor_modo" if tipo == "os" else "coletor_modo_" + tipo,)).fetchone()
         return (r["valor"] if r else None) or "sombra"
 
     def _col_comparar(db, os_in):
@@ -1594,10 +1600,45 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         return {"so_coletor": len(so_c), "so_oficial": len(so_o), "iguais": len(com) - len(dif), "status_diferentes": len(dif),
                 "exemplos": {"so_no_coletor": so_c[:8], "so_na_oficial": so_o[:8], "status": [f"{k}: oficial '{of[k]}' x coletor '{co[k]}'" for k in dif[:8]]}}
 
+    def _col_estoque_ok(db, n=3):
+        """Estoque: a própria leitura só é enviada se o que leu é igual ao 'Total Search' do GSPN. Três envios completos seguidos provam o caminho."""
+        rows = db.execute("SELECT n, total_monitor, erro FROM coletor_leituras WHERE tipo='estoque' AND modo='sombra' ORDER BY id DESC LIMIT ?", (n,)).fetchall()
+        return len(rows) == n and all((not r["erro"]) and r["n"] and r["n"] == r["total_monitor"] for r in rows)
+
+    def _col_estoque(db, body, versao):
+        itens = body.get("itens")
+        modo = _col_modo(db, "estoque")
+        if not isinstance(itens, list) or not itens or len(itens) > 20000:
+            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao, tipo) VALUES (?,?,0,?,?, 'estoque')", (agora(), modo, "lista de peças vazia ou inválida", versao)); db.commit()
+            return jsonify({"erro": "lista de peças vazia ou inválida"}), 400
+        tot = body.get("total") if isinstance(body.get("total"), int) else None
+        cod = {str(i.get("codigo") or "").strip() for i in itens if "JIG" not in str(i.get("descricao") or "").upper()} - {""}
+        atual = {r["codigo"] for r in db.execute("SELECT codigo FROM pecas WHERE codigo IS NOT NULL").fetchall()}
+        novas, fora = sorted(cod - atual), sorted(atual - cod)
+        aceita, motivo = 0, "modo sombra: só comparei, não alterei nada"
+        if modo == "oficial":
+            if tot is None or tot != len(itens):
+                motivo = "recusada: a quantidade lida não bate com o total do GSPN"
+            else:
+                aceita, motivo = 1, "aceita como leitura oficial do estoque"
+        cur = db.execute("""INSERT INTO coletor_leituras (em, modo, n, total_monitor, aceita, motivo, so_coletor, so_oficial, iguais, status_diferentes, exemplos, versao, tipo)
+                            VALUES (?,?,?,?,?,?,?,?,?,0,?,?, 'estoque')""", (agora(), modo, len(itens), tot, aceita, motivo, len(novas), len(fora), len(cod & atual),
+                                                                         json.dumps({"so_no_coletor": novas[:8], "so_na_oficial": fora[:8]}, ensure_ascii=False), versao))
+        db.commit()
+        if aceita:
+            adm = db.execute("SELECT u.id FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE p.slug='admin' AND u.ativo=1 ORDER BY u.id LIMIT 1").fetchone()
+            g.usuario_id, g.perfil = adm["id"], "admin"; g._corpo = {"itens": itens}
+            try:
+                app.view_functions["importar_pecas_gspn"].__wrapped__()
+            except Exception as e:
+                db.rollback()
+                db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar o estoque", str(e)[:300], cur.lastrowid)); db.commit()
+        return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
+
     def _col_sombras_ok(db, n=3):
         """Prova de que o coletor lê certo: nas últimas 3 leituras, o que ele leu bate com o total que o próprio GSPN mostra
         no Monitoramento, lido no mesmo minuto. (Comparar com a leitura oficial não serve de prova: ela pode ter horas de idade.)"""
-        rows = db.execute("SELECT n, total_monitor, erro FROM coletor_leituras WHERE modo='sombra' ORDER BY id DESC LIMIT ?", (n,)).fetchall()
+        rows = db.execute("SELECT n, total_monitor, erro FROM coletor_leituras WHERE COALESCE(tipo,'os')='os' AND modo='sombra' ORDER BY id DESC LIMIT ?", (n,)).fetchall()
         return len(rows) == n and all((not r["erro"]) and r["n"] and r["total_monitor"] is not None and abs(r["n"] - r["total_monitor"]) <= COLETOR_TOLERANCIA for r in rows)
 
     @app.route("/api/coletor/leitura", methods=["POST"])
@@ -1609,15 +1650,21 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             return jsonify({"erro": "chave do coletor inválida ou cancelada"}), 403
         db.execute("UPDATE coletor_chaves SET ultimo_uso=? WHERE id=?", (agora(), k["id"]))
         body = request.get_json(silent=True) or {}
-        modo = _col_modo(db); versao = str(body.get("versao") or "")[:20]
+        tipo = body.get("tipo") if body.get("tipo") in COLETOR_ROTINAS else "os"
+        modo = _col_modo(db, tipo); versao = str(body.get("versao") or "")[:20]
+        if body.get("ping"):   # a extensão confere se a chave vale, sem ler nada
+            db.commit()
+            return jsonify({"ok": True, "ping": True, "modos": {t: _col_modo(db, t) for t in COLETOR_ROTINAS}})
         if body.get("erro"):
-            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao) VALUES (?,?,0,?,?)", (agora(), modo, str(body["erro"])[:300], versao)); db.commit()
+            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao, tipo) VALUES (?,?,0,?,?,?)", (agora(), modo, str(body["erro"])[:300], versao, tipo)); db.commit()
             return jsonify({"ok": True, "registrado": "falha"})
+        if tipo == "estoque":
+            return _col_estoque(db, body, versao)
         os_in = body.get("os")
         if not isinstance(os_in, list) or not os_in or len(os_in) > 5000:
             db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao) VALUES (?,?,0,?,?)", (agora(), modo, "lista de OS vazia ou inválida", versao)); db.commit()
             return jsonify({"erro": "lista de OS vazia ou inválida"}), 400
-        ult = db.execute("SELECT em FROM coletor_leituras WHERE erro IS NULL ORDER BY id DESC LIMIT 1").fetchone()
+        ult = db.execute("SELECT em FROM coletor_leituras WHERE erro IS NULL AND COALESCE(tipo,'os')='os' ORDER BY id DESC LIMIT 1").fetchone()
         if ult and ult["em"] and (datetime.now(BRT).replace(tzinfo=None) - datetime.strptime(ult["em"], "%Y-%m-%d %H:%M:%S")).total_seconds() < 240:
             return jsonify({"erro": "leitura muito próxima da anterior; aguarde 4 minutos"}), 429
         tm = body.get("total_monitor")
@@ -1658,6 +1705,8 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         L = [{**dict(r), "exemplos": json.loads(r["exemplos"] or "{}")} for r in db.execute("SELECT * FROM coletor_leituras ORDER BY id DESC LIMIT 24").fetchall()]
         return jsonify({"modo": _col_modo(db), "chave_ativa": bool(k), "chave_criada_em": k["criada_em"] if k else None, "ultimo_uso": k["ultimo_uso"] if k else None,
                         "leituras": L, "pode_virar_oficial": _col_sombras_ok(db), "tolerancia": COLETOR_TOLERANCIA,
+                        "rotinas": [{"tipo": t, "nome": nome, "modo": _col_modo(db, t), "pode_aprovar": (_col_sombras_ok(db) if t == "os" else _col_estoque_ok(db)),
+                                     "ultima": next(({"em": x["em"], "n": x["n"], "erro": x["erro"], "aceita": x["aceita"]} for x in L if (x.get("tipo") or "os") == t), None)} for t, nome in COLETOR_ROTINAS.items()],
                         "leituras_hoje": db.execute("SELECT COUNT(*) FROM coletor_leituras WHERE em >= ? AND erro IS NULL", (datetime.now(BRT).strftime("%Y-%m-%d"),)).fetchone()[0]})
 
     @app.route("/api/coletor/chave", methods=["POST"])
@@ -1682,9 +1731,16 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     @requer_auth("admin")
     def coletor_modo():
         db = get_db(); _col_garantir(db)
-        modo = (request.get_json(silent=True) or {}).get("modo")
+        b = request.get_json(silent=True) or {}
+        modo = b.get("modo"); tipo = b.get("tipo") if b.get("tipo") in COLETOR_ROTINAS else "os"
         if modo not in ("sombra", "oficial"):
             return jsonify({"erro": "Modo inválido"}), 400
+        if tipo == "estoque":
+            if modo == "oficial" and not _col_estoque_ok(db):
+                return jsonify({"erro": "Ainda não dá: preciso de 3 leituras completas do estoque em sombra."}), 400
+            db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('coletor_modo_estoque',?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em", (modo, agora()))
+            db.commit()
+            return jsonify({"ok": True, "modo": modo, "tipo": tipo})
         if modo == "oficial" and not _col_sombras_ok(db):
             return jsonify({"erro": "Ainda não dá: preciso de 3 leituras seguidas em sombra em que o que eu li bate com o total do Monitoramento do GSPN (diferença de até 2 OS)."}), 400
         db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('coletor_modo',?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em", (modo, agora()))

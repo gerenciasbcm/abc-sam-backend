@@ -70,6 +70,29 @@ class Coletor(unittest.TestCase):
         c.post("/api/coletor/chave/cancelar", headers=self.h)
         self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"os": _os(3)}).status_code, 403)
 
+    def test_estoque_e_ping(self):
+        c = self.c
+        k = c.post("/api/coletor/chave", headers=self.h).get_json()["chave"]; hk = {"X-Coletor-Chave": k}
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"ping": True}).get_json()["ping"])
+        self.assertEqual(c.post("/api/coletor/leitura", headers={"X-Coletor-Chave": "errada"}, json={"ping": True}).status_code, 403)
+        itens = [{"codigo": "GH82-%05d" % i, "descricao": "LCD %d" % i, "qtd_total": 2, "qtd_tecnico": 0, "valor_unit": 10.5, "modificado": "2026-12-03"} for i in range(5)] + [{"codigo": "JIG-1", "descricao": "JIG TESTE", "qtd_total": 1}]
+        r = c.post("/api/coletor/leitura", headers=hk, json={"tipo": "estoque", "itens": itens, "total": 6}).get_json()
+        self.assertEqual(r["modo"], "sombra")
+        with self.app.app.app_context():
+            self.assertEqual(self.app.get_db().execute("SELECT COUNT(*) FROM pecas WHERE codigo LIKE 'GH82-%'").fetchone()[0], 0)   # sombra não grava
+        self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial", "tipo": "estoque"}).status_code, 400)
+        for _ in range(2):
+            c.post("/api/coletor/leitura", headers=hk, json={"tipo": "estoque", "itens": itens, "total": 6})
+        self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial", "tipo": "estoque"}).status_code, 200)
+        self.assertFalse(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "estoque", "itens": itens, "total": 9}).get_json()["aceita"])   # incompleta: recusa
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "estoque", "itens": itens, "total": 6}).get_json()["aceita"])
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM pecas WHERE codigo LIKE 'GH82-%'").fetchone()[0], 5)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM pecas WHERE codigo='JIG-1'").fetchone()[0], 0)
+        st = c.get("/api/coletor/status", headers=self.h).get_json()
+        self.assertEqual({r["tipo"]: r["modo"] for r in st["rotinas"]}["estoque"], "oficial")
+
     def test_leitura_no_gspn_simulado(self):
         """Roda o coleta.js de verdade num GSPN de mentira (mesma estrutura de frames) e confere o que ele devolve."""
         try:
