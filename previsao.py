@@ -627,6 +627,16 @@ def responder(db, texto, perfil, uid, hoje, setor_sql="o.area_auto"):
     if not tn:
         return None
     adm = perfil == "admin"
+    # Fechamento financeiro (só gerente): "como estamos de fechamento em novembro?"
+    if adm:
+        try:
+            import fechamento_morgana
+            rf = fechamento_morgana.responder(db, tn, uid, hoje, _ctx(db, uid))
+            if rf:
+                _salvar_ctx(db, uid, rf.get("intencao", "fech"), rf.get("alvo", ""))
+                return R(rf["resposta"], rf.get("linhas"), rf.get("pagina"))
+        except Exception:
+            pass
     # Continuação de pessoa: "e a do Carlos?", "e o Carlos?"
     intencao, _alvo = _ctx(db, uid)
     m = re.match(r"^e (?:a |o |do |da |de |com )?(?:do |da )?(\w+)$", tn)

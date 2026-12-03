@@ -215,6 +215,34 @@ class Previsao(unittest.TestCase):
         self.assertEqual((mm["start_url"], mm["id"]), ("/morgana", "/morgana"))
         self.assertEqual(self.c.get("/pwa/morgana-512.png").status_code, 200)
 
+    def test_morgana_responde_fechamento_so_para_gerente(self):
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            for mes, base in (("2026-10", 1000), ("2026-11", 1500)):
+                db.execute("INSERT OR IGNORE INTO fech_meses (mes, rotulo) VALUES (?,?)", (mes, mes))
+                for i in range(3):
+                    db.execute("INSERT INTO fech_lancamentos (mes, secao, data, numero, total_recebido, cartao, pix, custo_pecas, situacao, cortesia, motivo_cortesia) VALUES (?, 'entra', ?, ?, ?, ?, ?, ?, 'pago', ?, ?)",
+                               (mes, mes + "-1%d" % i, f"{mes}-{i}", base, base // 2, base - base // 2, base // 5, 50 if i == 0 else None, "cliente antigo" if i == 0 else None))
+                db.execute("INSERT INTO fech_itens (mes, bloco, descricao, valor) VALUES (?, 'despesa', 'Aluguel', ?)", (mes, base))
+                db.execute("INSERT INTO fech_itens (mes, bloco, descricao, valor) VALUES (?, 'taxa_cartao', 'Taxa', 80)", (mes,))
+            db.execute("INSERT INTO fech_itens (mes, bloco, descricao, valor, situacao) VALUES ('2026-11', 'pendencia', 'Pix sem dono', 300, 'a conferir')")
+            db.commit()
+        def ask(t, h="admin"):
+            return self.c.post("/api/pergunta", headers=self.h[h], json={"texto": t}).get_json()
+        r = ask("como estamos de fechamento em novembro")
+        self.assertIn("novembro de 2026", r["resposta"]); self.assertIn("lucro líquido", r["resposta"])
+        self.assertTrue(r.get("linhas"))
+        self.assertIn("Receita total", r["linhas"][0])
+        r = ask("e em outubro?"); self.assertIn("outubro de 2026", r["resposta"])
+        for q, esp in (("quanto foi de despesa em novembro", "Despesas da loja"), ("quanto pagamos de taxa de cartao em novembro", "Taxas de cartão"),
+                       ("tem pendencia no fechamento de novembro", "pendente"), ("compare os meses do fechamento", "melhor lucro"),
+                       ("quanto recebemos em novembro por pix e cartao", "forma de pagamento"), ("tivemos cortesia em novembro", "Cortesias"),
+                       ("qual o lucro de outubro", "Lucro líquido"), ("o fechamento de novembro esta batendo", "consistente"),
+                       ("como estamos de fechamento em marco", "Não tenho lançamentos")):
+            self.assertIn(esp, ask(q)["resposta"], q)
+        rc = ask("como estamos de fechamento em novembro", "carlos")
+        self.assertNotIn("Receita total", str(rc))
+
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
         self.assertTrue(ps)
