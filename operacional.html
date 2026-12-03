@@ -856,6 +856,19 @@ html[data-tema="escuro"] tr:hover td { background: var(--surface2); }
 html[data-tema="escuro"] .fila-tab tbody tr.atrasada, html[data-tema="escuro"] tr.atrasada td { background: rgba(217,45,69,.12); }
 html[data-tema="escuro"] .auth-brand { filter: none; }
 #btn-tema { position: fixed; left: 12px; bottom: 12px; z-index: 9000; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--border2); background: var(--surface1); color: var(--text); font-size: 19px; cursor: pointer; box-shadow: var(--shadow-md); display: grid; place-items: center; padding: 0; }
+.mg-heroi { display: flex; align-items: center; gap: 14px; }
+.mg-avatar { flex: none; width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 0 0 4px rgba(185,166,224,.18), 0 0 28px rgba(242,200,110,.28); }
+.mg-id { min-width: 0; }
+.mg-humor { font-size: 13px; color: #CFC2EE; margin-top: 2px; }
+.mg-chat { background-image: radial-gradient(1.5px 1.5px at 12% 18%, rgba(255,236,180,.55), transparent), radial-gradient(1px 1px at 78% 12%, rgba(255,255,255,.45), transparent), radial-gradient(1.5px 1.5px at 90% 60%, rgba(185,166,224,.5), transparent), radial-gradient(1px 1px at 30% 80%, rgba(255,255,255,.35), transparent), radial-gradient(1px 1px at 60% 40%, rgba(255,236,180,.3), transparent); }
+.mg-card-noite { background: linear-gradient(160deg, #2B1F42, #1E1530); border-color: #3a2c5c; color: #EDE7F6; }
+.mg-card-noite .mg-frase { font-family: Georgia, serif; font-style: italic; font-size: 15px; line-height: 1.5; color: #F2D9A0; margin-bottom: 12px; }
+.mg-nums { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.mg-nums div { background: rgba(255,255,255,.06); border-radius: 10px; padding: 8px 10px; }
+.mg-nums b { display: block; font-size: 20px; color: #F2B84B; line-height: 1.1; }
+.mg-nums span { font-size: 12px; color: #CFC2EE; }
+.mg-card-noite .mg-leit { font-size: 12px; color: #A596C9; margin-top: 10px; }
+@media (max-width: 980px) { .mg-avatar { width: 50px; height: 50px; } .mg-avatar svg { width: 46px; height: 46px; } }
 </style>
 </head>
 <body>
@@ -1095,7 +1108,9 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
       <div class="page" id="page-morgana">
         <div class="mg-wrap">
           <section class="mg-chat" aria-label="Conversa com a Morgana">
-            <div class="mg-topo"><h1 class="mg-nome">Morgana<small id="mg-sub"></small></h1></div>
+            <div class="mg-topo mg-heroi">
+              <div class="mg-avatar" aria-hidden="true"><svg viewBox="0 0 64 64" width="56" height="56"><defs><radialGradient id="mgg" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#5B3FA0"/><stop offset="1" stop-color="#1E1530"/></radialGradient></defs><circle cx="32" cy="32" r="31" fill="url(#mgg)" stroke="#B9A6E0" stroke-width="1.5"/><path d="M40 14a19 19 0 1 0 0 36 15 15 0 1 1 0-36z" fill="#F2C86E"/><path d="M47 18l1.6 3.6 3.6 1.6-3.6 1.6L47 28l-1.6-3.2-3.6-1.6 3.6-1.6z" fill="#FFECB4"/></svg></div>
+              <div class="mg-id"><h1 class="mg-nome">Morgana<small id="mg-sub"></small></h1><div class="mg-humor" id="mg-humor"></div></div></div>
             <div class="mg-fio" id="mg-fio" aria-live="polite"></div>
             <div class="mg-sugs" id="mg-sugs"></div>
             <form class="mg-form" onsubmit="mgEnviar(event)">
@@ -1105,12 +1120,17 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
             <button type="button" id="mg-instalar" class="mg-instalar" onclick="location.href='/morgana/?instalar=1'" style="display:none">📲 Baixar só a Morgana no celular</button>
           </section>
           <aside class="mg-lado">
-            <div class="panel"><div class="panel-head"><div><div class="panel-title">O que notei hoje</div>
+            <div class="panel mg-card-noite"><div class="panel-body" id="mg-eu"><div class="text-sm" style="color:#B9A6E0">Carregando…</div></div></div>
+            <div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">O que notei hoje</div>
               <div class="panel-sub">Olho os dados sozinha e separo o que merece você.</div></div></div>
               <div class="panel-body" id="mg-notas"></div></div>
             <div class="panel" style="margin-top:16px;display:none"><div class="panel-head"><div><div class="panel-title">Perguntas que deixei com ela</div>
               <div class="panel-sub">Pesquiso o que não entendi e respondo aqui.</div></div></div>
               <div class="panel-body" id="mg-deixadas"></div></div>
+            <div class="panel mg-carinho" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">Mural de carinho</div>
+              <div class="panel-sub">Deixe um recado de agradecimento ou incentivo para a Morgana.</div></div></div>
+              <div class="panel-body"><textarea id="mg-carinho-txt" class="form-input" rows="2" maxlength="300" placeholder="Ex.: obrigado por me lembrar das OS hoje!"></textarea>
+              <div style="margin-top:8px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn btn-primary" onclick="mgCarinho()">Enviar carinho</button><span class="text-sm" id="mg-carinho-resp" style="flex:1"></span></div></div></div>
             <div class="panel" style="margin-top:16px"><div class="panel-body text-sm" style="line-height:1.55">
               <span id="versao-txt" class="text-muted" style="float:right;font-size:11px"></span><b>Como eu funciono.</b> Respondo consultando os dados do painel, só o que o seu perfil pode ver. Quando não entendo, você pode me deixar a pergunta: eu pesquiso e respondo aqui ao lado até o dia seguinte. O gerente também pode me ensinar a resposta certa. Nada que eu aprendo vale sem a aprovação dele.</div></div>
           </aside>
@@ -2599,14 +2619,34 @@ function mgRender() {
   fio.scrollTop = fio.scrollHeight;
 }
 async function carregarMorgana() {
-  document.getElementById('mg-sub').textContent = 'a sua assistente do painel ABC SAM';
+  document.getElementById('mg-sub').textContent = 'gestora da operação ABC SAM';
   try { _mgConversa = JSON.parse(sessionStorage.getItem(mgChave()) || '[]'); } catch (e) { _mgConversa = []; }
   _mgConversa = _mgConversa.filter(m => !m.pensando);
   if (!_mgConversa.length) _mgConversa.push({ de: 'ela', texto: mgSaudacao() });
   document.getElementById('mg-sugs').innerHTML = MG_SUGS.map(t => `<button type="button" data-q="${esc(t)}" onclick="mgUsar(this.dataset.q)">${esc(t)}</button>`).join('');
   mgRender();
   mgNotas();
+  mgEu();
   mgDeixadas(true);
+}
+async function mgEu() {
+  const box = document.getElementById('mg-eu'); if (!box) return;
+  try {
+    const r = await api('GET', '/api/morgana/perfil'), n = r.numeros || {};
+    const hm = document.getElementById('mg-humor'); if (hm) hm.textContent = r.humor;
+    let leit = '';
+    if (r.leitura) { const d = new Date(r.leitura.replace(' ', 'T')); leit = `Li o GSPN pela última vez em ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} às ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}.`; }
+    box.innerHTML = `<div class="mg-frase">“${esc(r.frase)}”</div><div class="mg-nums">
+      <div><b>${n.hoje}</b><span>perguntas hoje</span></div><div><b>${n.aprendi}</b><span>coisas que aprendi</span></div>
+      <div><b>${n.resolvidas_semana}</b><span>avisos resolvidos na semana</span></div><div><b>${n.carinhos}</b><span>carinhos no mural</span></div></div>
+      ${leit ? `<div class="mg-leit">${esc(leit)}</div>` : ''}`;
+  } catch (e) { box.innerHTML = '<div class="text-sm" style="color:#B9A6E0">Hoje não consegui carregar meus números.</div>'; }
+}
+async function mgCarinho() {
+  const t = document.getElementById('mg-carinho-txt'), out = document.getElementById('mg-carinho-resp');
+  if (!t || !t.value.trim()) { if (out) out.textContent = 'Escreva uma mensagem primeiro.'; return; }
+  try { const r = await api('POST', '/api/morgana/carinho', { texto: t.value.trim() }); out.textContent = r.resposta; t.value = ''; mgEu(); }
+  catch (e) { out.textContent = e.message || 'Não consegui guardar agora.'; }
 }
 async function mgNotas() {
   const box = document.getElementById('mg-notas');

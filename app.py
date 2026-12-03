@@ -1584,6 +1584,22 @@ def morgana_hoje():
         r.update(previsao.resumo_equipe(db, brt))
     return jsonify(r)
 
+@app.route("/api/morgana/perfil", methods=["GET"])
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+def morgana_perfil_api():
+    import morgana_perfil
+    db = get_db(); brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+    u = db.execute("SELECT nome FROM usuarios WHERE id=?", (g.usuario_id,)).fetchone()
+    return jsonify(morgana_perfil.perfil(db, g.usuario_id, (u["nome"] if u else ""), brt))
+
+@app.route("/api/morgana/carinho", methods=["POST"])
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+def morgana_carinho():
+    import morgana_perfil
+    db = get_db(); u = db.execute("SELECT nome FROM usuarios WHERE id=?", (g.usuario_id,)).fetchone()
+    r, st = morgana_perfil.carinho(db, g.usuario_id, g.perfil, (u["nome"] if u else ""), (request.get_json(silent=True) or {}).get("texto"))
+    return jsonify(r), st
+
 @app.route("/api/morgana/teams", methods=["GET"])
 @requer_auth("admin")
 def teams_estado():

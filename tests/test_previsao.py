@@ -253,6 +253,15 @@ class Previsao(unittest.TestCase):
         rc = ask("como estamos de fechamento em novembro", "carlos")
         self.assertNotIn("Receita total", str(rc))
 
+    def test_pagina_da_morgana_perfil_e_carinho(self):
+        r = self.c.get("/api/morgana/perfil", headers=self.h["carlos"]).get_json()
+        self.assertIn("frase", r); self.assertIn("aprendi", r["numeros"]); self.assertTrue(r["humor"])
+        antes = r["numeros"]["carinhos"]
+        c = self.c.post("/api/morgana/carinho", headers=self.h["carlos"], json={"texto": "Obrigado por lembrar das OS!"})
+        self.assertEqual(c.status_code, 200); self.assertIn("Carlos", c.get_json()["resposta"])
+        self.assertEqual(self.c.get("/api/morgana/perfil", headers=self.h["admin"]).get_json()["numeros"]["carinhos"], antes + 1)
+        self.assertEqual(self.c.post("/api/morgana/carinho", headers=self.h["carlos"], json={"texto": ""}).status_code, 400)
+
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
         self.assertTrue(ps)
