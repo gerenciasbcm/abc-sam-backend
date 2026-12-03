@@ -395,6 +395,18 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 @media (max-width: 760px) { #page-chat .ch-box { grid-template-columns: 1fr; height: calc(100vh - 120px); } #page-chat .ch-box.conv-aberta .ch-lista { display:none; } #page-chat .ch-box:not(.conv-aberta) .ch-conv { display:none; } #page-chat .ch-voltar { display:inline-block !important; } }
 #page-chat .ch-voltar { display:none; }
 
+#ch-pop { position:fixed; right:18px; bottom:18px; z-index:9998; display:flex; gap:10px; align-items:center; max-width:340px; padding:11px 14px; border-radius:14px; background: var(--surface1); color: var(--text); border:1px solid var(--blue-lt); box-shadow:0 10px 30px rgba(0,0,0,.35); cursor:pointer; animation: chPop .45s cubic-bezier(.2,1.4,.4,1) both; }
+#ch-pop.mg { background:#2B1F42; color:#EDE7F6; border-color:#F2B84B; }
+#ch-pop .ch-pop-av { width:38px; height:38px; border-radius:50%; background: var(--blue); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; flex:none; animation: chBalanca 1s ease .4s 2; }
+#ch-pop.mg .ch-pop-av { background:#F2B84B; color:#2B1F42; }
+#ch-pop .ch-pop-n { font-weight:700; font-size:13px; } #ch-pop .ch-pop-t { font-size:13px; opacity:.85; max-height:2.7em; overflow:hidden; }
+#ch-pop .ch-pop-x { opacity:.6; font-size:16px; padding:0 2px; }
+@keyframes chPop { from { transform: translateY(40px) scale(.9); opacity:0; } to { transform:none; opacity:1; } }
+@keyframes chBalanca { 0%,100% { transform:rotate(0); } 25% { transform:rotate(-14deg); } 75% { transform:rotate(14deg); } }
+#nav-chat-n { animation: chPulso 1.6s ease-in-out infinite; }
+@keyframes chPulso { 0%,100% { box-shadow:0 0 0 0 rgba(239,68,68,.6); } 50% { box-shadow:0 0 0 7px rgba(239,68,68,0); } }
+@media (prefers-reduced-motion: reduce) { #ch-pop, #ch-pop .ch-pop-av, #nav-chat-n { animation:none; } }
+
 .page { display: none; }
 .page.active { display: block; animation: pageIn .28s var(--ease) both; }
 @keyframes pageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -1280,7 +1292,7 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
         <div class="page-header"><div><div class="page-title">Chat Interno</div><div class="page-sub">Converse com a equipe. A Morgana acompanha as conversas e só avisa quando achar algo importante.</div></div></div>
         <div class="ch-box" id="ch-box">
           <div class="ch-lista">
-            <div class="ch-topo"><button class="btn btn-primary" style="flex:1" onclick="chNova(false)">+ Conversa</button><button class="btn btn-ghost" style="flex:1" onclick="chNova(true)">+ Grupo</button></div>
+            <div class="ch-topo"><button class="btn btn-primary" style="flex:1" onclick="chNova(false)">+ Conversa</button><button class="btn btn-ghost" style="flex:1" onclick="chNova(true)">+ Grupo</button><button class="btn btn-ghost" id="ch-som-btn" style="flex:none;padding:0 10px" title="Som das mensagens" onclick="chSomAlterna()">🔔</button></div>
             <div class="ch-itens" id="ch-itens"></div>
           </div>
           <div class="ch-conv" id="ch-conv"><div class="ch-vazio">Escolha uma conversa ou comece uma nova.</div></div>
@@ -4843,7 +4855,9 @@ async function chBuscar(tudo) {
   if (!r.mensagens.length && !tudo) return;
   const embaixo = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   if (tudo) box.innerHTML = '';
-  for (const m of r.mensagens) { if (document.getElementById('chm-' + m.id)) continue; box.insertAdjacentHTML('beforeend', chMsgHtml(m, r.eu)); CH.ultimo = Math.max(CH.ultimo, m.id); chImg(m); }
+  let tocar = null;
+  for (const m of r.mensagens) { if (document.getElementById('chm-' + m.id)) continue; box.insertAdjacentHTML('beforeend', chMsgHtml(m, r.eu)); CH.ultimo = Math.max(CH.ultimo, m.id); chImg(m); if (!tudo && m.autor_id !== r.eu) tocar = m.morgana ? 'morgana' : 'msg'; }
+  if (tocar) chSom(tocar);
   if (tudo && !box.children.length) box.innerHTML = '<div class="ch-vazio">Nenhuma mensagem ainda. Diga oi! 👋</div>';
   if (tudo || embaixo) box.scrollTop = box.scrollHeight;
 }
@@ -4876,18 +4890,56 @@ async function chArquivo(inp) {
   } catch (e) { toast(e.message, 'erro'); }
   inp.value = '';
 }
-// aviso de mensagens novas (menu + notificação do navegador)
+// ── Som, balão e aviso de mensagens novas ──
+let CH_AC = null;
+function chSomLigado() { try { return localStorage.getItem('abcsam_chat_som') !== '0'; } catch (e) { return true; } }
+function chSomAlterna() { const on = !chSomLigado(); try { localStorage.setItem('abcsam_chat_som', on ? '1' : '0'); } catch (e) {} chSomBtn(); if (on) chSom('msg'); toast(on ? 'Som das mensagens ligado' : 'Som das mensagens desligado'); }
+function chSomBtn() { const b = document.getElementById('ch-som-btn'); if (b) b.textContent = chSomLigado() ? '🔔' : '🔕'; }
+document.addEventListener('click', () => { try { if (!CH_AC) CH_AC = new (window.AudioContext || window.webkitAudioContext)(); if (CH_AC.state === 'suspended') CH_AC.resume(); } catch (e) {} }, { once: false });
+function chSom(tipo) {
+  if (!chSomLigado() || !CH_AC || CH_AC.state !== 'running') return;
+  const notas = tipo === 'morgana' ? [[523.25, 0], [659.25, .13], [783.99, .26], [1046.5, .39]] : [[880, 0], [1318.5, .11]];
+  const t0 = CH_AC.currentTime;
+  notas.forEach(([f, d]) => {
+    const o = CH_AC.createOscillator(), g = CH_AC.createGain();
+    o.type = tipo === 'morgana' ? 'triangle' : 'sine'; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(tipo === 'morgana' ? 0.10 : 0.16, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + (tipo === 'morgana' ? 0.5 : 0.32));
+    o.connect(g); g.connect(CH_AC.destination); o.start(t0 + d); o.stop(t0 + d + 0.6);
+  });
+}
+function chBalao(u) {
+  document.getElementById('ch-pop')?.remove();
+  const mg = u.nome === 'Morgana';
+  const el = document.createElement('div'); el.id = 'ch-pop'; el.className = mg ? 'mg' : '';
+  el.innerHTML = `<div class="ch-pop-av">${mg ? '🤖' : esc(chIni(u.nome))}</div><div style="min-width:0;flex:1"><div class="ch-pop-n">${mg ? 'Morgana tem um aviso' : esc(u.nome) + ' mandou mensagem'}</div><div class="ch-pop-t">${esc(u.texto)}</div></div><span class="ch-pop-x" onclick="event.stopPropagation();this.parentNode.remove()">✕</span>`;
+  el.onclick = () => { el.remove(); navegarPara('chat'); setTimeout(() => chEntrar(u.conversa_id), 700); };
+  document.body.appendChild(el);
+  setTimeout(() => { if (el.isConnected) el.remove(); }, 9000);
+}
+let CH_TITULO = document.title, CH_PISCA = null;
+function chPiscar(n) {
+  clearInterval(CH_PISCA); if (!n || !document.hidden) { document.title = CH_TITULO.replace(/^💬 \(\d+\) /, ''); return; }
+  let x = false; CH_PISCA = setInterval(() => { x = !x; document.title = x ? `💬 (${n}) Nova mensagem` : CH_TITULO.replace(/^💬 \(\d+\) /, ''); }, 1200);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) chPiscar(0); });
 async function chContar() {
   let r; try { r = await api('GET', '/api/chat/novas'); } catch (e) { return; }
   const l = document.querySelector('.nav-item[data-page="chat"] .nav-label'); if (!l) return;
   let b = document.getElementById('nav-chat-n'); if (!b) { l.insertAdjacentHTML('afterend', '<span id="nav-chat-n" style="display:none;background:#ef4444;color:#fff;border-radius:10px;padding:0 7px;font-size:11px;font-weight:700;margin-left:6px"></span>'); b = document.getElementById('nav-chat-n'); }
   b.textContent = r.nao_lidas || ''; b.style.display = r.nao_lidas ? '' : 'none';
-  if (r.ultima && r.ultima.id > CH.ultimoAviso) {
-    if (CH.ultimoAviso && document.hidden && 'Notification' in window && Notification.permission === 'granted') { try { new Notification(r.ultima.nome, { body: r.ultima.texto }); } catch (e) {} }
-    CH.ultimoAviso = r.ultima.id;
+  chSomBtn();
+  const u = r.ultima;
+  if (u && u.id > CH.ultimoAviso) {
+    const vendo = document.getElementById('page-chat')?.classList.contains('active') && CH.conv === u.conversa_id && !document.hidden;
+    if (CH.ultimoAviso && !vendo) {
+      chSom(u.nome === 'Morgana' ? 'morgana' : 'msg');
+      if (!document.getElementById('page-chat')?.classList.contains('active')) chBalao(u);
+      if (document.hidden) { chPiscar(r.nao_lidas); if ('Notification' in window && Notification.permission === 'granted') { try { new Notification(u.nome, { body: u.texto }); } catch (e) {} } }
+    }
+    CH.ultimoAviso = u.id;
   }
 }
-setInterval(() => { if (typeof USUARIO !== 'undefined' && USUARIO && document.getElementById('app-screen') && document.getElementById('app-screen').style.display !== 'none') chContar(); }, 10000);
+setInterval(() => { if (typeof USUARIO !== 'undefined' && USUARIO && document.getElementById('app-screen') && document.getElementById('app-screen').style.display !== 'none') chContar(); }, 5000);
 setTimeout(() => { try { if (USUARIO) { chContar(); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } } catch (e) {} }, 4000);
 </script>
 </body>
