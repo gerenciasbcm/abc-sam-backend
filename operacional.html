@@ -1223,6 +1223,16 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
 
       <!-- ── Descarte ── -->
 
+      <!-- ── Aparelhos e peças ── -->
+      <div class="page" id="page-radar">
+        <div class="panel" id="mg-top-painel" style="max-width:960px"><div class="panel-head"><div><div class="panel-title">Radar de aparelhos e peças</div><div class="panel-sub">O que mais entra na loja e o que mais se usa de peça</div></div></div><div class="panel-body" id="mg-top"></div></div>
+      </div>
+
+      <!-- ── O que a Morgana pensou ── -->
+      <div class="page" id="page-pensei">
+        <div class="panel" id="mg-refl-painel" style="max-width:860px"><div class="panel-head"><div><div class="panel-title">Reflexões da Morgana</div><div class="panel-sub">Minhas metas, hipóteses e sugestões. Eu só sugiro; você decide.</div></div><button class="btn" onclick="mgReflexoes(true)">Pensar agora</button></div><div class="panel-body" id="mg-refl"></div></div>
+      </div>
+
       <!-- ── Morgana ── -->
       <div class="page" id="page-morgana">
         <div class="mg-wrap">
@@ -1239,10 +1249,8 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
             <button type="button" id="mg-instalar" class="mg-instalar" onclick="location.href='/morgana/?instalar=1'" style="display:none">📲 Baixar só a Morgana no celular</button>
           </section>
           <aside class="mg-lado">
-            <div class="panel" id="mg-top-painel" style="display:none"><div class="panel-head"><div><div class="panel-title">Radar de aparelhos e peças</div><div class="panel-sub">O que mais entra na loja e o que mais se usa de peça</div></div></div><div class="panel-body" id="mg-top"></div></div>
-            <div id="mg-duv-aviso"></div>
-            <div class="panel" id="mg-refl-painel" style="display:none"><div class="panel-head"><div><div class="panel-title">O que eu pensei</div><div class="panel-sub">Minhas metas, hipóteses e sugestões. Eu só sugiro; você decide.</div></div><button class="btn" onclick="mgReflexoes(true)">Pensar agora</button></div><div class="panel-body" id="mg-refl"></div></div>
-            <div class="panel mg-card-noite"><div class="panel-body" id="mg-eu"><div class="text-sm" style="color:#B9A6E0">Carregando…</div></div></div>
+                        <div id="mg-duv-aviso"></div>
+                        <div class="panel mg-card-noite"><div class="panel-body" id="mg-eu"><div class="text-sm" style="color:#B9A6E0">Carregando…</div></div></div>
             <div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">O que notei hoje</div>
               <div class="panel-sub">Olho os dados sozinha e separo o que merece você.</div></div></div>
               <div class="panel-body" id="mg-notas"></div></div>
@@ -2053,11 +2061,13 @@ function construirSidebar() {
   const principal = [
     { icon:'dashboard', label:'Dashboard',      page:'dashboard' },
     { icon:'morgana',   label:'Morgana',        page:'morgana'   },
-    { icon:'alert',     label:'Perguntas da Morgana', page:'duvidas' },
-    { icon:'alert',     label:'Avisos da Morgana', page:'mensagens' },
+    { icon:'alert',     label:'Dúvidas', page:'duvidas' },
+    { icon:'alert',     label:'Avisos', page:'mensagens' },
     { icon:'tarefas',   label:'Minhas Tarefas', page:'tarefas'   },
     { icon:'chart', label:'Indicadores',    page:'indicadores' },
   ];
+  if (['admin','estoque','balcao'].includes(p)) principal.splice(4, 0, { icon:'estoque', label:'Aparelhos e peças', page:'radar' });
+  if (p === 'admin') principal.splice(4, 0, { icon:'morgana', label:'Reflexões', page:'pensei' });
   const operacao = [];
   if (['admin','balcao'].includes(p)) operacao.push({ icon:'alert', label:'Entrada no GSPN (Balcão)', page:'ssambalcao' });
   if (['admin','balcao','inhome'].includes(p)) operacao.push({ icon:'os',  label:'OS cadastradas aqui', page:'ordens', sub:'todas' });
@@ -2161,6 +2171,8 @@ function navegarPara(page, sub = '') {
   if (page === 'dashboard') carregarDashboard();
   if (page === 'morgana')   carregarMorgana();
   if (page === 'duvidas')   mgDuvidas();
+  if (page === 'radar')     mgTop();
+  if (page === 'pensei')    mgReflexoes();
   if (page === 'tarefas')   carregarTarefas();
   if (page === 'ordens')    carregarOrdens(sub);
   if (page === 'estoque')   carregarEstoque();
@@ -2840,8 +2852,6 @@ async function carregarMorgana() {
   mgRender();
   mgNotas();
   duvContar();
-  mgTop();
-  mgReflexoes();
   mgEu();
   mgDeixadas(true);
 }
@@ -3188,7 +3198,7 @@ async function checarMensagens(abrir) {
     const r = await api('GET', '/api/morgana/mensagens');
     _msgs = r.mensagens || [];
     const el = document.querySelector('.nav-item[data-page="mensagens"] .nav-label');
-    if (el) el.innerHTML = 'Avisos da Morgana' + (r.pendentes ? ` <span class="badge ${r.graves ? 'badge-atrasado' : 'badge-pendente'}" style="margin-left:6px">${r.pendentes}</span>` : '');
+    if (el) el.innerHTML = 'Avisos' + (r.pendentes ? ` <span class="badge ${r.graves ? 'badge-atrasado' : 'badge-pendente'}" style="margin-left:6px">${r.pendentes}</span>` : '');
     (r.resolvidas_agora || []).forEach(t => toast('Resolvido: ' + t + '. Parabéns!'));
     if (abrir && r.graves) toast(`Morgana: ${r.graves} aviso(s) grave(s) esperando por você.`, 'erro');
     avisoMorgana();
