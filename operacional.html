@@ -1264,6 +1264,8 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
           <div class="panel-body" id="teams-config"></div></div>
         <div class="panel" style="margin-top:16px"><div class="panel-head"><div class="panel-title">Avisos pessoais no Teams (um link por pessoa)</div></div>
           <div class="panel-body" id="teams-pessoas"></div></div>
+        <div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">Cérebro com IA gratuita da Morgana</div><div class="panel-sub">Quando ela não entende uma pergunta, pede ajuda a uma IA gratuita. Respostas marcadas como úteis viram regra (você aprova) e deixam de usar a IA</div></div></div>
+          <div class="panel-body" id="ia-config"></div></div>
         <div class="stats-row" id="sync-stats"></div>
         <div class="dash-grid">
           <div class="panel wide"><div class="panel-head"><div><div class="panel-title">Mudanças da última consulta</div><div class="panel-sub">Comparativo com a consulta anterior</div></div></div><div class="panel-body" id="sync-eventos"></div></div>
@@ -2979,6 +2981,28 @@ async function carregarTeams() {
        <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="teams-url" class="form-input" style="flex:1;min-width:240px" placeholder="https://…webhook / powerplatform…"><button class="btn btn-primary" onclick="salvarTeams()">Conectar</button></div>
        <div class="text-sm text-muted" style="margin-top:8px">O resumo leva números e nomes da equipe, sem dados pessoais de clientes.</div>`;
 }
+async function carregarIA() {
+  const box = document.getElementById('ia-config'); if (!box) return;
+  let s; try { s = await api('GET', '/api/morgana/ia'); } catch (e) { box.textContent = ''; return; }
+  if (s.configurado) {
+    box.innerHTML = `<div class="text-sm">Ligada: <b>${esc(s.provedores[s.provedor] || s.provedor)}</b> · chave ${esc(s.chave_final || '')} · até ${s.limite_dia} respostas por dia</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" onclick="testarIA()">Testar</button><button class="btn" onclick="removerIA()">Desligar</button></div>`;
+  } else {
+    box.innerHTML = `<div class="text-sm" style="margin-bottom:8px">Passo a passo (2 minutos, grátis): entre em <b>aistudio.google.com</b> com seu Google → <b>Get API key</b> → copie a chave e cole aqui. (Alternativa: console.groq.com.) A pergunta vai sem telefone, e-mail ou nome de cliente.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><select id="ia-prov" class="form-input"><option value="gemini">Google Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select>
+      <input id="ia-chave" type="password" class="form-input" style="flex:1;min-width:220px" placeholder="Cole a chave aqui" autocomplete="off"><button class="btn btn-primary" onclick="salvarIA()">Ligar</button></div>`;
+  }
+}
+async function salvarIA() {
+  const provedor = document.getElementById('ia-prov').value, chave = document.getElementById('ia-chave').value;
+  try { await api('POST', '/api/morgana/ia', { provedor, chave }); toast('Ligada. Clique em Testar.'); carregarIA(); } catch (e) { toast(e.message, 'erro'); }
+}
+async function testarIA() {
+  try { const r = await api('POST', '/api/morgana/ia/testar'); toast(r.mensagem || 'Funcionou.'); } catch (e) { toast(e.message, 'erro'); }
+}
+async function removerIA() {
+  try { await api('DELETE', '/api/morgana/ia'); carregarIA(); } catch (e) { toast(e.message, 'erro'); }
+}
 async function carregarTeamsPessoas() {
   const box = document.getElementById('teams-pessoas'); if (!box) return;
   let r; try { r = await api('GET', '/api/morgana/teams/pessoas'); } catch (e) { box.textContent = ''; return; }
@@ -3986,7 +4010,7 @@ const EV_ROTULO = {
 };
 function fmtDH(d) { if (!d) return '—'; const [a, h] = d.split(' '); return fmtData(a) + (h ? ' ' + h.slice(0, 5) : ''); }
 async function carregarSync() {
-  try { carregarTeams(); carregarTeamsPessoas(); } catch (e) {}
+  try { carregarTeams(); carregarTeamsPessoas(); carregarIA(); } catch (e) {}
   document.getElementById('sync-eventos').innerHTML = skeleton(4);
   try {
     const [ex, rel, fer] = await Promise.all([api('GET', '/api/sync/execucoes'), api('GET', '/api/sync/relatorio'), api('GET', '/api/feriados')]);

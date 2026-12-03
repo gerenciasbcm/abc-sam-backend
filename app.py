@@ -1546,10 +1546,26 @@ def _pergunta_um(texto):
             r["quis_dizer"] = evolucao.parecidas(db, texto)
         except Exception:
             pass
+    usou_ia = False
+    if not r.get("ok") and r.get("resposta", "").startswith("Ainda não entendi"):
+        try:   # raciocínio com IA gratuita, só quando a Morgana não entendeu (e só se o gerente configurou)
+            import llm
+            txt, _motivo = llm.perguntar(db, texto, g.perfil, brt)
+            if txt:
+                r, usou_ia = {"ok": True, "tipo": "ia", "resposta": txt, "ia": True}, True
+        except Exception:
+            pass
     if not r.get("ok") and r.get("resposta", "").startswith("Ainda não entendi"):
         r["resposta"] = morgana_voz.mensagem_nao_entendi(nome, assistente.SUGESTOES)
-    r = morgana_voz.temperar(r, nome, brt)
+    if not usou_ia:
+        r = morgana_voz.temperar(r, nome, brt)
     r["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, r.get("ok"), via_regra)
+    if usou_ia:
+        try:
+            import llm
+            llm.guardar(db, r["id"], texto, r["resposta"])
+        except Exception:
+            pass
     db.commit()
     return jsonify(r)
 
@@ -1599,6 +1615,31 @@ def morgana_carinho():
     db = get_db(); u = db.execute("SELECT nome FROM usuarios WHERE id=?", (g.usuario_id,)).fetchone()
     r, st = morgana_perfil.carinho(db, g.usuario_id, g.perfil, (u["nome"] if u else ""), (request.get_json(silent=True) or {}).get("texto"))
     return jsonify(r), st
+
+@app.route("/api/morgana/ia", methods=["GET", "POST", "DELETE"])
+@requer_auth("admin")
+def morgana_ia_config():
+    import llm
+    db = get_db()
+    if request.method == "GET":
+        return jsonify(llm.estado(db))
+    if request.method == "DELETE":
+        llm.remover(db); return jsonify({"ok": True})
+    b = request.get_json(silent=True) or {}
+    ok, msg = llm.salvar(db, b.get("provedor"), b.get("chave"), b.get("modelo"))
+    if not ok:
+        return jsonify({"erro": msg}), 400
+    return jsonify({"ok": True, **llm.estado(db)})
+
+@app.route("/api/morgana/ia/testar", methods=["POST"])
+@requer_auth("admin")
+def morgana_ia_testar():
+    import llm
+    db = get_db(); brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+    txt, motivo = llm.perguntar(db, "Em uma frase, como você pode ajudar a equipe da loja hoje?", "admin", brt)
+    if not txt:
+        return jsonify({"ok": False, "mensagem": motivo or "Sem resposta."}), 502
+    return jsonify({"ok": True, "mensagem": txt})
 
 @app.route("/api/morgana/teams", methods=["GET"])
 @requer_auth("admin")
@@ -1738,7 +1779,14 @@ def ia_cores():
 def pergunta_avaliar(pid):
     db = get_db(); assistente.garantir_tabelas(db)
     util = 1 if (request.get_json(silent=True) or {}).get("util") else 0
-    db.execute("UPDATE ia_perguntas SET util=? WHERE id=? AND usuario_id=?", (util, pid, g.usuario_id)); db.commit()
+    db.execute("UPDATE ia_perguntas SET util=? WHERE id=? AND usuario_id=?", (util, pid, g.usuario_id))
+    if util:
+        try:
+            import llm
+            llm.promover(db, pid, g.usuario_id)
+        except Exception:
+            pass
+    db.commit()
     return jsonify({"ok": True})
 
 @app.route("/api/ia/regras", methods=["GET", "POST"])

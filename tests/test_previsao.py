@@ -262,6 +262,39 @@ class Previsao(unittest.TestCase):
         self.assertEqual(self.c.get("/api/morgana/perfil", headers=self.h["admin"]).get_json()["numeros"]["carinhos"], antes + 1)
         self.assertEqual(self.c.post("/api/morgana/carinho", headers=self.h["carlos"], json={"texto": ""}).status_code, 400)
 
+    def test_ia_gratuita_fallback_e_aprendizado(self):
+        import llm
+        u = "/api/morgana/ia"
+        self.assertEqual(self.c.get(u, headers=self.h["carlos"]).status_code, 403)
+        self.assertFalse(self.c.get(u, headers=self.h["admin"]).get_json()["configurado"])
+        self.assertEqual(self.c.post(u, headers=self.h["admin"], json={"provedor": "x", "chave": "a" * 30}).status_code, 400)
+        self.assertEqual(self.c.post(u, headers=self.h["admin"], json={"provedor": "groq", "chave": "curta"}).status_code, 400)
+        pergunta = "xyzzy plugh como funciona o fluxo zorblax da peca"
+        r = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": pergunta}).get_json()
+        self.assertNotIn("ia", r)  # sem chave, não chama IA
+        chamadas = []
+        orig = llm._chamar
+        llm._chamar = lambda prov, chave, modelo, sis, perg, ctx: (chamadas.append((perg, ctx)) or "Resposta de teste da IA.", None)
+        try:
+            ok = self.c.post(u, headers=self.h["admin"], json={"provedor": "groq", "chave": "gsk_" + "a" * 30}).get_json()
+            self.assertTrue(ok["configurado"]); self.assertNotIn("aaaaaaaa", str(ok)); self.assertTrue(ok["chave_final"].endswith("aaaa"))
+            r = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": pergunta + " fulano@x.com 11 98888-7777"}).get_json()
+            self.assertTrue(r.get("ia")); self.assertIn("Resposta de teste", r["resposta"])
+            self.assertNotIn("fulano@x.com", chamadas[-1][0]); self.assertNotIn("98888", chamadas[-1][0])
+            self.assertNotIn("Cli", chamadas[-1][1])  # contexto sem nomes de clientes
+            n = len(self.c.get("/api/morgana/regras", headers=self.h["admin"]).get_json().get("regras", [])) if False else None
+            v = self.c.post(f"/api/pergunta/{r['id']}/avaliar", headers=self.h["carlos"], json={"util": True})
+            self.assertEqual(v.status_code, 200)
+            with self.app.app.app_context():
+                db = self.app.get_db()
+                self.assertTrue(db.execute("SELECT 1 FROM ia_regras WHERE status='pendente' AND resposta LIKE 'Resposta de teste%'").fetchone())
+            t = self.c.post("/api/morgana/ia/testar", headers=self.h["admin"]).get_json()
+            self.assertTrue(t["ok"])
+        finally:
+            llm._chamar = orig
+            self.c.delete(u, headers=self.h["admin"])
+        self.assertFalse(self.c.get(u, headers=self.h["admin"]).get_json()["configurado"])
+
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
         self.assertTrue(ps)
