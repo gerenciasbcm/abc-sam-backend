@@ -1584,7 +1584,7 @@ async function api(method, path, body) {
     method,
     headers: { 'Content-Type': 'application/json' },
   };
-  if (TOKEN) opts.headers['Authorization'] = 'Bearer ' + TOKEN;
+  if (TOKEN) { opts.headers['Authorization'] = 'Bearer ' + TOKEN; try { marcarAtividade(); } catch (e) {} }
   if (body)  opts.body = JSON.stringify(body);
   const r = await fetch(API + path, opts);
   const j = await r.json();
@@ -1595,9 +1595,28 @@ async function api(method, path, body) {
 
 // ── Sessão (mantém o login ao atualizar a página) ───────────────────────────
 const SESSAO_KEY = 'abcsam_op_sessao';
-function salvarSessao() {
-  try { localStorage.setItem(SESSAO_KEY, JSON.stringify({ token: TOKEN, usuario: USUARIO })); } catch(e) {}
+const SESSAO_LIMITE_MS = 4 * 60 * 60 * 1000;   // desloga sozinho após 4 horas sem usar
+function salvarSessao(manterUltima) {
+  try {
+    let ult = Date.now();
+    if (manterUltima) { try { ult = (JSON.parse(localStorage.getItem(SESSAO_KEY)) || {}).ultima || ult; } catch (e) {} }
+    localStorage.setItem(SESSAO_KEY, JSON.stringify({ token: TOKEN, usuario: USUARIO, ultima: ult }));
+  } catch(e) {}
 }
+let _ultimaMarca = 0;
+function marcarAtividade() {
+  const t = Date.now(); if (t - _ultimaMarca < 30000 || !TOKEN) return; _ultimaMarca = t;
+  try { const s = JSON.parse(localStorage.getItem(SESSAO_KEY)); if (s) { s.ultima = t; localStorage.setItem(SESSAO_KEY, JSON.stringify(s)); } } catch (e) {}
+}
+['click', 'keydown', 'touchstart', 'scroll'].forEach(ev => window.addEventListener(ev, marcarAtividade, { passive: true }));
+function conferirSessaoParada() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSAO_KEY));
+    if (TOKEN && s && s.ultima && Date.now() - s.ultima > SESSAO_LIMITE_MS) { logout(); toast('Sessão encerrada após 4 horas sem uso. Entre de novo.'); }
+  } catch (e) {}
+}
+setInterval(conferirSessaoParada, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirSessaoParada(); });
 function limparSessao() {
   try { localStorage.removeItem(SESSAO_KEY); } catch(e) {}
 }
@@ -1607,6 +1626,7 @@ async function restaurarSessao() {
     if (!raw) return;
     const s = JSON.parse(raw);
     if (!s || !s.token || !s.usuario) { limparSessao(); return; }
+    if (s.ultima && Date.now() - s.ultima > SESSAO_LIMITE_MS) { limparSessao(); return; }   // ficou mais de 4h parado
     TOKEN = s.token;
     const me = await api('GET', '/api/auth/me');
     USUARIO = { ...s.usuario, nome: me.nome, perfil: me.perfil_slug, perfil_nome: me.perfil_nome, primeiro_acesso: false };
