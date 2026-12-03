@@ -72,7 +72,8 @@ svg { display: block; }
 
 /* ═══ Login ═══ */
 #mg-mascote { display: none; position: fixed; right: 14px; bottom: 6px; z-index: 900; width: 128px; user-select: none; -webkit-tap-highlight-color: transparent; }
-body.na-morgana #mg-mascote { display: block; }
+/* mascote desativado por enquanto: trocar none por block para reativar */
+body.na-morgana #mg-mascote { display: none; }
 #mg-mascote .mm-corpo { cursor: pointer; animation: mm-flutua 4.5s ease-in-out infinite; transform-origin: 50% 100%; }
 #mg-mascote.pula .mm-corpo { animation: mm-pula .7s ease-out; }
 #mg-mascote svg { width: 100%; height: auto; overflow: visible; display: block; filter: drop-shadow(0 6px 10px rgba(20, 8, 40, .45)); }
@@ -1898,7 +1899,9 @@ function mascoteClick() {
   mascoteFalar(`Oi${n ? ', ' + n : ''}! Me pergunta qualquer coisa.`);
   try { document.getElementById('mg-input').focus({ preventScroll: true }); } catch (e) {}
 }
+const MASCOTE_ATIVO = false;
 function mascoteIniciar() {
+  if (!MASCOTE_ATIVO) return;
   clearTimeout(MASC.t);
   if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const ciclo = () => { MASC.t = setTimeout(() => { mascoteTchau(); ciclo(); }, 22000 + Math.random() * 18000); };
