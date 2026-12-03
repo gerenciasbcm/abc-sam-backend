@@ -1,8 +1,8 @@
 // Coletor da Morgana: agenda as leituras de hora em hora e envia ao painel. Só leitura no GSPN.
 const PAINEL = 'https://abcsam.pythonanywhere.com/api/coletor/leitura';
-const VERSAO = '1.1.1', INTERVALO_MIN = 60, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const VERSAO = '1.2.0', INTERVALO_MIN = 60, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
 // rotinas que ela já aprendeu, na ordem em que roda: [tipo, função em coleta.js, nome]
-const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral']];
+const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral'], ['tecnicos', '__abcsamTecnicos', 'Estoque dos técnicos']];
 
 chrome.runtime.onInstalled.addListener(agendar);
 chrome.runtime.onStartup.addListener(agendar);
@@ -63,7 +63,7 @@ async function lerDeFato(manual, tentativa) {
         res = out && out[0] && out[0].result;
       } catch (e) { res = { erro: 'não consegui ler a aba do GSPN: ' + (e && e.message ? e.message : e) }; }
       if (!res) res = { erro: 'a leitura não devolveu resultado' };
-      if (!res.erro && !((res.os || res.itens || []).length)) res = { erro: 'nada lido' };
+      if (!res.erro && !((res.os || res.itens || []).length) && res.total !== 0) res = { erro: 'nada lido' };
       res.tipo = tipo; res.versao = VERSAO;
       const r = await enviar(res);
       if (!r.ok || res.erro) tudoOk = false;

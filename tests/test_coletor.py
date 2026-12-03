@@ -93,6 +93,28 @@ class Coletor(unittest.TestCase):
         st = c.get("/api/coletor/status", headers=self.h).get_json()
         self.assertEqual({r["tipo"]: r["modo"] for r in st["rotinas"]}["estoque"], "oficial")
 
+    def test_estoque_dos_tecnicos(self):
+        """Sombra só compara; oficial exige 3 leituras completas; leitura completa substitui o estoque de TODOS os técnicos."""
+        c = self.c; hk = {"X-Coletor-Chave": c.post("/api/coletor/chave", headers=self.h).get_json()["chave"]}
+        its = [{"codigo": "BN1", "descricao": "PLACA", "cod_tec": "6086000001", "tecnico": "Ana", "quantidade": 2, "map": 10.5},
+               {"codigo": "BN2", "descricao": "CABO", "cod_tec": "6086000002", "tecnico": "Beto", "quantidade": 1, "map": 3}]
+        self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial", "tipo": "tecnicos"}).status_code, 400)
+        for _ in range(3):
+            r = c.post("/api/coletor/leitura", headers=hk, json={"tipo": "tecnicos", "itens": its, "total": 2}).get_json()
+            self.assertEqual(r["modo"], "sombra"); self.assertFalse(r["aceita"])
+        self.assertEqual(c.get("/api/pecas/tecnicos", headers=self.h).get_json(), [])            # sombra não gravou nada
+        self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial", "tipo": "tecnicos"}).status_code, 200)
+        self.assertFalse(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "tecnicos", "itens": its, "total": 5}).get_json()["aceita"])
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "tecnicos", "itens": its, "total": 2}).get_json()["aceita"])
+        self.assertEqual(sorted(x["tecnico"] for x in c.get("/api/pecas/tecnicos", headers=self.h).get_json()), ["Ana", "Beto"])
+        # Beto devolveu a peça: a leitura completa seguinte vem sem ele e o estoque dele some
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "tecnicos", "itens": its[:1], "total": 1}).get_json()["aceita"])
+        self.assertEqual([x["tecnico"] for x in c.get("/api/pecas/tecnicos", headers=self.h).get_json()], ["Ana"])
+        # ninguém com peça: total 0 é leitura válida
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "tecnicos", "itens": [], "total": 0}).get_json()["aceita"])
+        self.assertEqual(c.get("/api/pecas/tecnicos", headers=self.h).get_json(), [])
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "tecnicos", "itens": []}).status_code, 400)   # vazio sem total: inválido
+
     def test_selo_do_painel_recebe_a_ultima_leitura(self):
         """O painel mostra a todos 'GSPN lido às…': /api/chat/novas leva a última leitura de cada rotina."""
         r = self.c.get("/api/chat/novas", headers=self.h).get_json()

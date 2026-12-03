@@ -57,7 +57,7 @@ window.__abcsamColetar = async function (op) {
         }
       }
     } catch (e) {}
-    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.1.1' };
+    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.2.0' };
   } catch (e) { return { erro: 'falha na leitura: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -77,6 +77,8 @@ window.__abcsamEstoque = async function (op) {
     if (!(await ate(() => area().location.pathname.includes('StockOverview') && typeof area().displaySearch === 'function' && typeof area().gridDraw === 'function', 20000))) return { erro: 'a tela de Estoque Geral não carregou' };
     const linhas = () => [...area().document.querySelectorAll('tr')].filter(t => t.cells && t.cells.length === 16 && /^\d{2}\.\d{2}\.\d{4}$/.test((t.cells[15].innerText || '').trim()));
     const total = () => { const m = /Total Search\s*:\s*([\d,]+)/.exec(area().document.body.innerText || ''); return m ? parseInt(m[1].replace(/,/g, ''), 10) : null; };
+    // garante a visão "Estoque" (a da loja), caso a tela tenha ficado em "Estoque do técnico"
+    const rEst = [...area().document.getElementsByName('stock')].find(r => r.value === '2'); if (rEst && !rEst.checked) { rEst.checked = true; if (typeof area().showHide === 'function') area().showHide(); await dorme(400); }
     area().displaySearch(0, 0);
     if (!(await ate(() => total() !== null && (total() === 0 || linhas().length > 0), op.esperaBusca))) return { erro: 'a busca do estoque não respondeu' };
     const n = total(); const itens = {}; const paginas = Math.ceil(n / 100);
@@ -87,6 +89,46 @@ window.__abcsamEstoque = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque incompleto: li ${lista.length} de ${n} peças` };
-    return { itens: lista, total: n, versao: '1.1.1' };
+    return { itens: lista, total: n, versao: '1.2.0' };
   } catch (e) { return { erro: 'falha na leitura do estoque: ' + (e && e.message ? e.message : e) }; }
+};
+
+
+// Estoque dos técnicos (somente leitura): mesma tela do Estoque Geral, opção "Estoque do técnico", técnico "-- All --".
+// Só devolve se leu exatamente o "Total Search" da tela.
+window.__abcsamTecnicos = async function (op) {
+  op = Object.assign({ esperaMenu: 6000, esperaBusca: 20000 }, op || {});
+  const dorme = ms => new Promise(r => setTimeout(r, ms));
+  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const num = v => { const n = parseFloat(String(v || '').replace(/,/g, '')); return isNaN(n) ? null : n; };
+  try {
+    if (!window.frames || window.frames.length < 2) return { erro: 'GSPN sem menu (deslogado ou em branco)' };
+    const td = [...window.frames[0].frames[0].document.querySelectorAll('td[onclick]')].find(e => (e.getAttribute('onclick') || '').includes('/invmgnt/inv/StockOverview.jsp'));
+    if (!td) return { erro: 'não achei a tela de Estoque Geral no menu do GSPN' };
+    td.click(); await dorme(op.esperaMenu);
+    const area = () => window.frames[1];
+    if (!(await ate(() => area().location.pathname.includes('StockOverview') && typeof area().displaySearch === 'function' && typeof area().showHide === 'function' && area().document.getElementsByName('engineer').length > 0, 20000))) return { erro: 'a tela de Estoque Geral não carregou' };
+    const d = () => area().document;
+    const rTec = [...d().getElementsByName('stock')].find(r => r.value === '1');
+    if (!rTec) return { erro: 'não achei a opção "Estoque do técnico"' };
+    rTec.checked = true; area().showHide(); await dorme(500);
+    d().getElementsByName('engineer')[0].value = '';   // -- All --: todos os técnicos de uma vez
+    const visivel = e => !!(e.offsetWidth || e.offsetHeight);
+    // linha de dado: 8 colunas, a 1ª é o número da linha e a 5ª o código do técnico
+    const linhas = () => [...d().querySelectorAll('tr')].filter(t => t.cells && t.cells.length === 8 && visivel(t) && /^\d+$/.test((t.cells[0].innerText || '').trim()) && /^\d{6,}$/.test((t.cells[4].innerText || '').trim()));
+    const total = () => { const m = /Total Search\s*:\s*([\d,]+)/.exec(d().body.innerText || ''); return m ? parseInt(m[1].replace(/,/g, ''), 10) : null; };
+    area().displaySearch(0, 0);
+    await dorme(1500);
+    if (!(await ate(() => total() !== null && (total() === 0 ? linhas().length === 0 : linhas().length > 0), op.esperaBusca))) return { erro: 'a busca do estoque dos técnicos não respondeu' };
+    await dorme(800);
+    const n = total(); const itens = {}; const paginas = Math.ceil(n / 100);
+    for (let p = 0; p < paginas; p++) {
+      if (p > 0) { const antes = linhas().length ? linhas()[0].cells[0].innerText : ''; area().gridDraw(p, 0); if (!(await ate(() => linhas().length > 0 && linhas()[0].cells[0].innerText !== antes, op.esperaBusca))) return { erro: 'a página ' + (p + 1) + ' do estoque dos técnicos não carregou' }; }
+      for (const t of linhas()) { const c = [...t.cells].map(x => (x.innerText || '').trim()); if (!c[2]) continue;
+        itens[c[2] + '|' + c[4]] = { codigo: c[2], descricao: c[3], cod_tec: c[4], tecnico: c[5], quantidade: num(c[6]), map: num(c[7]) }; }
+    }
+    const lista = Object.values(itens);
+    if (lista.length !== n) return { erro: `estoque dos técnicos incompleto: li ${lista.length} de ${n} linhas` };
+    return { itens: lista, total: n, versao: '1.2.0' };
+  } catch (e) { return { erro: 'falha na leitura do estoque dos técnicos: ' + (e && e.message ? e.message : e) }; }
 };

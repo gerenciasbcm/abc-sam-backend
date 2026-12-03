@@ -1579,7 +1579,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     """
     COLETOR_TOLERANCIA = 2
 
-    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
+    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral", "tecnicos": "Estoque dos técnicos"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
 
     def _col_garantir(db):
         db.executescript(COLETOR_TABELAS)
@@ -1600,10 +1600,44 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         return {"so_coletor": len(so_c), "so_oficial": len(so_o), "iguais": len(com) - len(dif), "status_diferentes": len(dif),
                 "exemplos": {"so_no_coletor": so_c[:8], "so_na_oficial": so_o[:8], "status": [f"{k}: oficial '{of[k]}' x coletor '{co[k]}'" for k in dif[:8]]}}
 
-    def _col_estoque_ok(db, n=3):
-        """Estoque: a própria leitura só é enviada se o que leu é igual ao 'Total Search' do GSPN. Três envios completos seguidos provam o caminho."""
-        rows = db.execute("SELECT n, total_monitor, erro FROM coletor_leituras WHERE tipo='estoque' AND modo='sombra' ORDER BY id DESC LIMIT ?", (n,)).fetchall()
-        return len(rows) == n and all((not r["erro"]) and r["n"] and r["n"] == r["total_monitor"] for r in rows)
+    def _col_estoque_ok(db, n=3, tipo="estoque"):
+        """Estoque (geral ou dos técnicos): a leitura só é enviada se o que leu é igual ao 'Total Search' do GSPN. Três envios completos seguidos provam o caminho."""
+        rows = db.execute("SELECT n, total_monitor, erro FROM coletor_leituras WHERE tipo=? AND modo='sombra' ORDER BY id DESC LIMIT ?", (tipo, n)).fetchall()
+        return len(rows) == n and all((not r["erro"]) and r["total_monitor"] is not None and r["n"] == r["total_monitor"] and (r["n"] or tipo == "tecnicos") for r in rows)
+
+    def _col_tecnicos(db, body, versao):
+        """Estoque dos técnicos, lido de uma vez com '-- All --' (todos os técnicos). Como a leitura é completa (confere com o total
+        do GSPN), em modo oficial substitui o estoque de todos: quem não veio ficou sem peça."""
+        itens = body.get("itens"); modo = _col_modo(db, "tecnicos")
+        tot = body.get("total") if isinstance(body.get("total"), int) else None
+        if not isinstance(itens, list) or len(itens) > 20000 or (not itens and tot != 0):
+            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao, tipo) VALUES (?,?,0,?,?, 'tecnicos')", (agora(), modo, "lista do estoque dos técnicos vazia ou inválida", versao)); db.commit()
+            return jsonify({"erro": "lista do estoque dos técnicos vazia ou inválida"}), 400
+        chave = lambda c, t: f"{str(c or '').strip()} com {str(t or '').strip()}"
+        lido = {chave(i.get("codigo"), i.get("tecnico")) for i in itens if str(i.get("codigo") or "").strip()}
+        atual = {chave(r["codigo"], r["tecnico"]) for r in db.execute("SELECT codigo, tecnico FROM pecas_tecnico_gspn WHERE quantidade > 0").fetchall()}
+        novas, fora = sorted(lido - atual), sorted(atual - lido)
+        aceita, motivo = 0, "modo sombra: só comparei, não alterei nada"
+        if modo == "oficial":
+            if tot is None or tot != len(itens):
+                motivo = "recusada: a quantidade lida não bate com o total do GSPN"
+            else:
+                aceita, motivo = 1, "aceita como leitura oficial do estoque dos técnicos"
+        cur = db.execute("""INSERT INTO coletor_leituras (em, modo, n, total_monitor, aceita, motivo, so_coletor, so_oficial, iguais, status_diferentes, exemplos, versao, tipo)
+                            VALUES (?,?,?,?,?,?,?,?,?,0,?,?, 'tecnicos')""", (agora(), modo, len(itens), tot, aceita, motivo, len(novas), len(fora), len(lido & atual),
+                                                                          json.dumps({"so_no_coletor": novas[:8], "so_na_oficial": fora[:8]}, ensure_ascii=False), versao))
+        db.commit()
+        if aceita:
+            adm = db.execute("SELECT u.id FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE p.slug='admin' AND u.ativo=1 ORDER BY u.id LIMIT 1").fetchone()
+            g.usuario_id, g.perfil = adm["id"], "admin"
+            todos = {str(r["cod_tecnico"]) for r in db.execute("SELECT DISTINCT cod_tecnico FROM pecas_tecnico_gspn").fetchall()} | {str(i.get("cod_tec") or "").strip() for i in itens}
+            g._corpo = {"itens": itens, "consultados": sorted(todos - {""}) or ["-"]}
+            try:
+                app.view_functions["importar_estoque_tecnico"].__wrapped__()
+            except Exception as e:
+                db.rollback()
+                db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar o estoque dos técnicos", str(e)[:300], cur.lastrowid)); db.commit()
+        return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
 
     def _col_estoque(db, body, versao):
         itens = body.get("itens")
@@ -1660,6 +1694,8 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             return jsonify({"ok": True, "registrado": "falha"})
         if tipo == "estoque":
             return _col_estoque(db, body, versao)
+        if tipo == "tecnicos":
+            return _col_tecnicos(db, body, versao)
         os_in = body.get("os")
         if not isinstance(os_in, list) or not os_in or len(os_in) > 5000:
             db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao) VALUES (?,?,0,?,?)", (agora(), modo, "lista de OS vazia ou inválida", versao)); db.commit()
@@ -1705,7 +1741,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         L = [{**dict(r), "exemplos": json.loads(r["exemplos"] or "{}")} for r in db.execute("SELECT * FROM coletor_leituras ORDER BY id DESC LIMIT 24").fetchall()]
         return jsonify({"modo": _col_modo(db), "chave_ativa": bool(k), "chave_criada_em": k["criada_em"] if k else None, "ultimo_uso": k["ultimo_uso"] if k else None,
                         "leituras": L, "pode_virar_oficial": _col_sombras_ok(db), "tolerancia": COLETOR_TOLERANCIA,
-                        "rotinas": [{"tipo": t, "nome": nome, "modo": _col_modo(db, t), "pode_aprovar": (_col_sombras_ok(db) if t == "os" else _col_estoque_ok(db)),
+                        "rotinas": [{"tipo": t, "nome": nome, "modo": _col_modo(db, t), "pode_aprovar": (_col_sombras_ok(db) if t == "os" else _col_estoque_ok(db, tipo=t)),
                                      "ultima": next(({"em": x["em"], "n": x["n"], "erro": x["erro"], "aceita": x["aceita"]} for x in L if (x.get("tipo") or "os") == t), None)} for t, nome in COLETOR_ROTINAS.items()],
                         "leituras_hoje": db.execute("SELECT COUNT(*) FROM coletor_leituras WHERE em >= ? AND erro IS NULL", (datetime.now(BRT).strftime("%Y-%m-%d"),)).fetchone()[0]})
 
@@ -1735,10 +1771,10 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         modo = b.get("modo"); tipo = b.get("tipo") if b.get("tipo") in COLETOR_ROTINAS else "os"
         if modo not in ("sombra", "oficial"):
             return jsonify({"erro": "Modo inválido"}), 400
-        if tipo == "estoque":
-            if modo == "oficial" and not _col_estoque_ok(db):
-                return jsonify({"erro": "Ainda não dá: preciso de 3 leituras completas do estoque em sombra."}), 400
-            db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('coletor_modo_estoque',?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em", (modo, agora()))
+        if tipo != "os":
+            if modo == "oficial" and not _col_estoque_ok(db, tipo=tipo):
+                return jsonify({"erro": "Ainda não dá: preciso de 3 leituras completas dessa rotina em sombra."}), 400
+            db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('coletor_modo_' || ?,?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em", (tipo, modo, agora()))
             db.commit()
             return jsonify({"ok": True, "modo": modo, "tipo": tipo})
         if modo == "oficial" and not _col_sombras_ok(db):
