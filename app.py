@@ -411,6 +411,10 @@ def requer_auth(*perfis_permitidos):
 
             g.usuario_id  = int(payload["sub"])
             g.perfil      = payload["perfil"]
+            try:   # marca o uso do sistema (para avisar o gerente de quem não abriu)
+                mensagens.registrar_atividade(get_db(), g.usuario_id)
+            except Exception:
+                pass
             return f(*args, **kwargs)
         return wrapped
     return decorator

@@ -164,6 +164,27 @@ class Previsao(unittest.TestCase):
         self.assertEqual(self.c.delete(e, headers=self.h["admin"]).status_code, 200)
         self.assertFalse(self.c.get(e, headers=self.h["admin"]).get_json()["configurado"])
 
+    def test_gerente_e_avisado_de_quem_nao_abriu_o_sistema(self):
+        import datetime as _dt, mensagens
+        orig = mensagens._agora_brt
+        try:
+            mensagens._agora_brt = lambda: _dt.datetime(2026, 12, 9, 15, 0)
+            with self.app.app.app_context():
+                db = self.app.get_db()
+                mensagens.registrar_atividade(db, 1)
+                lista, _ = mensagens.gerar(db, 1, "admin", "Gerente", "2026-12-09", "o.area_auto")
+                m = [x for x in lista if x["tipo"] == "sem_acesso"]
+                self.assertTrue(m)
+                self.assertEqual(m[0]["gravidade"], "grave")
+                mensagens._agora_brt = lambda: _dt.datetime(2026, 12, 9, 9, 0)
+                lista, _ = mensagens.gerar(db, 1, "admin", "Gerente", "2026-12-09", "o.area_auto")
+                self.assertFalse([x for x in lista if x["tipo"] == "sem_acesso" and x["status"] != "resolvida"])
+                mensagens._agora_brt = lambda: _dt.datetime(2026, 12, 12, 15, 0)   # sábado
+                lista, _ = mensagens.gerar(db, 1, "admin", "Gerente", "2026-12-12", "o.area_auto")
+                self.assertFalse([x for x in lista if x["tipo"] == "sem_acesso" and x["status"] != "resolvida"])
+        finally:
+            mensagens._agora_brt = orig
+
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
         self.assertTrue(ps)

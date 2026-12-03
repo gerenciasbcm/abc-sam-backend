@@ -184,6 +184,12 @@ def _candidatas(db, uid, perfil, nome, hoje, setor_sql):
                         "corpo": f"{p}, o rodízio ainda não distribuiu estas OS. Normalmente ele roda a cada leitura do GSPN.",
                         "passos": ["Em Sincronização, veja se a última leitura deu certo", "Se deu, confira se há pessoas ativas no setor", "Se não, peça a leitura manual da rotina das 09:40"],
                         "linhas": [], "pagina": "sync", "sub": ""})
+        try:
+            sa = _sem_acesso(db, hoje, p)
+            if sa:
+                out.append(sa)
+        except Exception:
+            pass
         # Equipe parada: avisos graves ignorados há mais de 24h
         lim = (dt.datetime.utcnow() - dt.timedelta(hours=3, days=1)).strftime("%Y-%m-%d %H:%M:%S")
         eq = _q(db, """SELECT u.nome, COUNT(*) n FROM ia_mensagens m JOIN usuarios u ON u.id=m.usuario_id
@@ -194,6 +200,45 @@ def _candidatas(db, uid, perfil, nome, hoje, setor_sql):
                         "passos": ["Fale com cada pessoa da lista", "Ajude a destravar o que estiver impedindo", "Eu confiro na próxima leitura e aviso se resolveu"],
                         "linhas": [f"{r['nome']}: {r['n']} aviso(s) grave(s)" for r in eq[:6]], "pagina": "usuarios", "sub": ""})
     return out
+
+
+def registrar_atividade(db, uid):
+    """Marca que a pessoa usou o sistema agora (no máximo uma escrita por minuto)."""
+    agora = (dt.datetime.utcnow() - dt.timedelta(hours=3))
+    dia, hm = agora.strftime("%Y-%m-%d"), agora.strftime("%Y-%m-%d %H:%M:%S")
+    db.execute("CREATE TABLE IF NOT EXISTS ia_atividade (usuario_id INTEGER, dia TEXT, primeira TEXT, ultima TEXT, PRIMARY KEY (usuario_id, dia))")
+    db.execute("INSERT INTO ia_atividade (usuario_id, dia, primeira, ultima) VALUES (?,?,?,?) "
+               "ON CONFLICT(usuario_id, dia) DO UPDATE SET ultima=excluded.ultima WHERE ultima < datetime(excluded.ultima, '-60 seconds')", (uid, dia, hm, hm))
+    db.commit()
+
+
+def _agora_brt():
+    return dt.datetime.utcnow() - dt.timedelta(hours=3)
+
+
+def _sem_acesso(db, hoje, p):
+    """Gerente: quem ainda não abriu o sistema hoje (dia útil, depois das 11h; grave depois das 14h)."""
+    ag = _agora_brt()
+    if ag.strftime("%Y-%m-%d") != hoje or ag.weekday() >= 5 or ag.hour < 11:
+        return None
+    try:
+        import previsao
+        if previsao._feriados(db, ag.date(), ag.date()):
+            return None
+    except Exception:
+        pass
+    db.execute("CREATE TABLE IF NOT EXISTS ia_atividade (usuario_id INTEGER, dia TEXT, primeira TEXT, ultima TEXT, PRIMARY KEY (usuario_id, dia))")
+    rows = _q(db, """SELECT u.nome FROM usuarios u JOIN perfis pf ON pf.id=u.perfil_id
+                     WHERE u.ativo=1 AND pf.slug<>'admin' AND date(u.criado_em) < ?
+                       AND NOT EXISTS (SELECT 1 FROM ia_atividade a WHERE a.usuario_id=u.id AND a.dia=?) ORDER BY u.nome""", hoje, hoje)
+    if not rows:
+        return None
+    grave = ag.hour >= 14
+    return {"chave": "sem_acesso", "tipo": "sem_acesso", "gravidade": "grave" if grave else "atencao",
+            "titulo": f"{len(rows)} pessoa(s) ainda não abriram o sistema hoje",
+            "corpo": f"{p}, passou das {'14h' if grave else '11h'} e estas pessoas não acessaram o painel hoje. Pode ser folga ou atestado; se não for, vale cobrar.",
+            "passos": ["Confirme se alguma delas está de folga ou fora", "Peça às demais que abram o painel e os Avisos da Morgana", "Eu confiro de novo na próxima abertura"],
+            "linhas": [r["nome"] for r in rows[:8]], "pagina": "usuarios", "sub": ""}
 
 
 def gerar(db, uid, perfil, nome, hoje, setor_sql):
