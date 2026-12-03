@@ -26,5 +26,19 @@
    "rolagem_lateral": 0,
    "vazia": 0
   }
+ },
+ {
+  "rodada": "2026-12-03 consolidação",
+  "resumo": {
+   "telas_inspecionadas": 136,
+   "erros_console": 0,
+   "cortados": 0,
+   "fora_da_tela": 0,
+   "sobrepostos": 25,
+   "contraste": 20,
+   "alvo_pequeno": 0,
+   "rolagem_lateral": 0,
+   "vazia": 0
+  }
  }
 ]

@@ -55,3 +55,11 @@ Camadas de memória da Morgana (todas já no banco, não recriar):
 
 Escada de evolução: `inteligencia.escada()` mede 10 níveis nos dados. Nível não é declarado por existir tela.
 Decisões: não usar banco vetorial nem vários agentes de IA enquanto houver 3 documentos e servidor grátis (custo e complexidade sem ganho medido).
+
+## Consolidação de 03/12/2026 (tarde)
+- **Quem dispara o quê**: a vigia (`inteligencia.vigiar`) é o único relógio. A cada rodada confere as OS; uma vez por dia roda `reflexao.rotina` e `vida.ciclo` (que já chama `evolucao`), registra em `ia_rotinas_dia` e grava falha em `sis_erros`. Antes esses ciclos só rodavam em dia de leitura do GSPN ou quando o gerente abria a tela.
+- **O que acorda a vigia**: (1) qualquer uso do painel; (2) o despertador do GitHub (`.github/workflows/vigia.yml`, seg a sáb, 8h às 18h, a cada 30 min). O plano grátis do PythonAnywhere não tem tarefa agendada nem processo contínuo.
+- **Investigação de piora**: `inteligencia.investigar` compara a autoavaliação de hoje com a anterior; se piorou além do mínimo, abre `ia_investigacoes` com causas e proposta e volta a medir em 2 dias (até 3 vezes). Só fecha como "melhorou" com o número de volta.
+- **Escada**: critérios por efeito medido (uso real de regra, pessoa que melhorou após aviso, rodada sem usuário, investigação que resolveu). Acumular dias não sobe nível (teste `test_escada_nao_sobe_por_acumulo`).
+- **Segurança**: teste `test_toda_rota_de_dados_exige_login` e `test_tecnico_so_abre_o_que_e_do_perfil` travam rota nova sem proteção. Sobreposição ainda existente e mantida de propósito: `vida` (achados do Diário) e `inteligencia` (alertas da vigia) olham coisas parecidas; não foram unificados por risco.
+- **Erro de 03/12 16:22** ("reading 'map'" na tela Inteligência): tela nova falando com servidor ainda antigo durante a publicação. Correção: a tela aceita campo ausente; teste `test_painel_entrega_tudo_que_a_tela_le`.

@@ -83,6 +83,10 @@ def add_cors(response):
     else:
         response.headers["Access-Control-Allow-Origin"]  = "https://abc-sam-app.netlify.app"
     response.headers["Access-Control-Allow-Credentials"] = "true"
+    # proteções básicas do navegador: não adivinhar tipo de arquivo, não abrir o painel dentro de outro site, não vazar endereço
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
     response.headers["Access-Control-Allow-Methods"]     = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
     response.headers["Access-Control-Allow-Headers"]     = "Content-Type, Authorization, X-Fundo"
     return response
@@ -1478,6 +1482,10 @@ def _pergunta_um(texto):
         bb = biblioteca.responder(db, texto) if biblioteca.fala_de_documento(texto) else None
         if bb:
             bb["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
+            try:
+                inteligencia.marcar_resposta_biblioteca(db, bb["id"])
+            except Exception:
+                pass
             db.commit()
             return jsonify(bb)
     except Exception:
@@ -1607,6 +1615,10 @@ def _pergunta_um(texto):
             bb = biblioteca.responder(db, texto)
             if bb:
                 bb["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
+                try:
+                    inteligencia.marcar_resposta_biblioteca(db, bb["id"])
+                except Exception:
+                    pass
                 db.commit()
                 return jsonify(bb)
         except Exception:
@@ -2218,6 +2230,13 @@ def _chat_morgana(db, texto, cid):
         if not (r or {}).get("ok"):
             import biblioteca
             r = biblioteca.responder(db, pergunta) or r
+        try:   # pergunta feita no chat também conta nos meus números (antes ficava de fora)
+            assistente.garantir_tabelas(db)
+            pid = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, pergunta, bool((r or {}).get("ok")), False)
+            if (r or {}).get("tipo") == "biblioteca":
+                inteligencia.marcar_resposta_biblioteca(db, pid)
+        except Exception:
+            pass
         if not (r or {}).get("ok"):
             return None
         txt = r.get("resposta") or ""
