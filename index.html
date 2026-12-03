@@ -1669,14 +1669,10 @@ function finGeralHtml(f) {
     + `<div style="font-size:11px;color:var(--text3);margin:-6px 0 18px">Situação: <b>${{ prejuizo: 'prejuízo', lucro_com_pendencia: 'lucro, com custos pendentes', lucro_coberto: 'lucro, custos cobertos', zerado: 'resultado zerado' }[f.situacao] || ''}</b> · posição em ${dataBR(f.ate)}</div>`;
 }
 function finMesHtml(f, rotulo) {
-  const lm = Number(f.lucro_mes), disp = Number(f.disponivel_ajustado);
-  return `<div class="info-card" style="margin-bottom:18px"><div class="info-card-title">Aportes e custos das peças — ${esc(rotulo || f.mes)}</div>${finBanner(f)}<div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:10px">`
-    + finCard('Custos das peças no mês', f.custo_mes, '', 'neutro')
+  return `<div class="info-card" style="margin-bottom:18px"><div class="info-card-title">Aportes das peças — ${esc(rotulo || f.mes)}</div><div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:10px">`
     + finCard('Aportes no mês', f.aportes_mes, f.qtd_aportes_mes ? `${f.qtd_aportes_mes} aporte(s) com data dentro do mês.` : 'Nenhum aporte neste mês.', 'neutro')
-    + finCard('Saldo acumulado de aportes', f.aportes_total, 'Até o fim deste mês.', 'neutro')
-    + finCard('Falta aportar', f.pendente, 'Acumulado até o fim do mês. Só acompanhamento, não reduz o lucro real.', Number(f.pendente) > 0.005 ? 'alerta' : 'bom')
-    + finCard('Lucro líquido do mês', lm, '', lm < 0 ? 'ruim' : 'bom')
-    + finCard('Lucro real acumulado', disp, 'Lucro líquido acumulado − aportes realizados até o fim do mês.', disp < 0 ? 'ruim' : 'bom')
+    + finCard('Aportes acumulados', f.aportes_total, 'Soma dos aportes até o fim deste mês.', 'neutro')
+    + finCard('Falta aportar', f.pendente, 'Custos das peças até o fim do mês − aportes. Só acompanhamento.', Number(f.pendente) > 0.005 ? 'alerta' : 'bom')
     + `</div><a href="#" data-ver-aportes style="font-size:12px">Ver histórico de aportes</a></div>`;
 }
 async function renderFinMes(mes, alvoId, rotulo) {
