@@ -93,6 +93,20 @@ class Coletor(unittest.TestCase):
         st = c.get("/api/coletor/status", headers=self.h).get_json()
         self.assertEqual({r["tipo"]: r["modo"] for r in st["rotinas"]}["estoque"], "oficial")
 
+    def test_pacote_da_extensao_esta_inteiro(self):
+        """Regressão de 03/12: o manifesto foi publicado vazio. O pacote que o gerente baixa tem de abrir no Chrome."""
+        import io, json, re, zipfile
+        z = zipfile.ZipFile(io.BytesIO(self.c.get("/api/coletor/extensao", headers=self.h).data))
+        nomes = set(z.namelist())
+        self.assertEqual(nomes, {"manifest.json", "background.js", "coleta.js", "popup.html", "popup.js"})   # tudo na raiz do zip
+        m = json.loads(z.read("manifest.json"))
+        self.assertEqual(m["manifest_version"], 3); self.assertEqual(m["background"]["service_worker"], "background.js")
+        bg = z.read("background.js").decode(); col = z.read("coleta.js").decode()
+        self.assertEqual(re.search(r"VERSAO = '([\d.]+)'", bg).group(1), m["version"])
+        for fn in re.findall(r"'(__abcsam\w+)'", bg):
+            self.assertIn("window." + fn + " = async function", col)
+        self.assertTrue(all(len(z.read(n)) > 100 for n in nomes))
+
     def test_leitura_no_gspn_simulado(self):
         """Roda o coleta.js de verdade num GSPN de mentira (mesma estrutura de frames) e confere o que ele devolve."""
         try:
