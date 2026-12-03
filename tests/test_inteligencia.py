@@ -81,3 +81,25 @@ class Intel(unittest.TestCase):
         p2 = self.c.post("/api/morgana/inteligencia/rodar", headers=self.h).get_json()["painel"]
         self.assertNotIn("conf_entrega7", {x["chave"] for x in p2["achados"]})
         self.assertTrue(any("Não é problema" in x["texto"] for x in p2["aprendizados"]))
+
+    def test_relogio_por_status(self):
+        import datetime as dt, sync_gspn
+        h = dt.date.today(); d = lambda n: (h - dt.timedelta(days=n)).isoformat()
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            ids = [db.execute("INSERT INTO gspn_execucoes (iniciada_em, concluida_em, status) VALUES (?,?, 'ok')", (d(n) + " 09:40:00", d(n) + " 09:45:00")).lastrowid for n in (10, 2, 0)]
+            # 9201: Reparo -> Reparo Completo há 2 dias (vi a mudança): dentro dos 7 dias mesmo aberta há 20
+            # 9202: SAW em duas leituras de dias diferentes: passou das 4 horas
+            for so, sts in (("9201", ["Reparo", "Reparo Completo", "Reparo Completo"]), ("9202", ["Reparo", "Pendente SAW", "Pendente SAW"])):
+                db.execute("INSERT OR REPLACE INTO gspn_os (so_nro, cliente, modelo, serie, status, motivo, criado, garantia, tipo_servico, ativa) VALUES (?,?,?,?,?,?,?,?,?,1)", (so, "Cid", "S23", "R1", sts[-1], "m", d(20), "LP", "Balcão"))
+                for ex, st in zip(ids, sts):
+                    db.execute("INSERT INTO gspn_os_hist (execucao_id, so_nro, status, motivo) VALUES (?,?,?,?)", (ex, so, st, "m"))
+            db.commit()
+            sync_gspn._REL_CACHE["ex"] = None
+            rel = sync_gspn.relogio(db)
+            self.assertEqual(rel["9201"]["desde"], d(2)); self.assertTrue(rel["9201"]["certo"])
+            p1 = sync_gspn._prazos({"so_nro": "9201", "status": "Reparo Completo", "criado": d(20), "garantia": "LP", "tipo_servico": "Balcão"}, None, h, rel)
+            self.assertFalse([x for x in p1["sugestoes"] if "sem entrega" in x])
+            p2 = sync_gspn._prazos({"so_nro": "9202", "status": "Pendente SAW", "motivo": "m", "criado": d(20), "garantia": "LP", "tipo_servico": "Balcão", "setor": "mx"}, None, h, rel)
+            self.assertTrue([x for x in p2["sugestoes"] if "passou do limite de 4 horas" in x])
+            db.execute("UPDATE gspn_os SET ativa=0 WHERE so_nro IN ('9201','9202')"); db.commit()

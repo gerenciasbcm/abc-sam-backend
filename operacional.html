@@ -2800,6 +2800,7 @@ async function carregarFila(setor) {
 // Só sugere; quem decide é o funcionário. Nada aqui altera o GSPN.
 function sugestoesOS(i) {
   const sug = [];
+  if (i.prazo && i.prazo.status_desde) sug.push([(i.prazo.status_desde_certo ? 'Neste status desde ' : 'Neste status pelo menos desde ') + i.prazo.status_desde.slice(8, 10) + '/' + i.prazo.status_desde.slice(5, 7) + ' (pelas leituras do GSPN).', '']);
   if (i.prazo) { (i.prazo.alertas || []).forEach(a => sug.push(['ALERTA: ' + a, ''])); (i.prazo.sugestoes || []).forEach(x => sug.push([x, ''])); (i.prazo.conferir || []).forEach(x => sug.push([x, ''])); }
   if (i.setor === 'pecas_chegada') { sug.push(['Peça já pedida (Disponível no Armazém Samsung): aguardar a chegada. Ao chegar, o estoque confere a peça e avisa o técnico responsável pela OS.', '']); return sug; }
   const t = (i.tipo_servico || '').toLowerCase();

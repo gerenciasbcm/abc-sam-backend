@@ -77,20 +77,20 @@ def conferir_os(db, hoje):
     rows = _q(db, f"""SELECT o.so_nro, o.cliente, o.modelo, o.serie, o.tipo_servico, o.status, o.motivo, o.criado, o.garantia,
                       {sync_gspn.SETOR_SQL} AS setor,
                       (SELECT t.responsavel_id FROM gspn_trabalho t WHERE t.so_nro=o.so_nro) AS responsavel_id FROM gspn_os o WHERE o.ativa=1""")
-    ts = _s(agora())
+    ts = _s(agora()); rel = sync_gspn.relogio(db)
     db.execute("DELETE FROM ia_conformidade")
     out = {"total": 0, "conforme": 0, "pendente": 0, "divergencia": 0, "tipos": {}, "por_pessoa": {}, "sem_dono": 0}
     for r in rows:
         r = dict(r)
         itens = []
         try:
-            p = sync_gspn._prazos(r, ow.get(r["so_nro"]), hoje)
+            p = sync_gspn._prazos(r, ow.get(r["so_nro"]), hoje, rel)
         except Exception:
             p = {"sugestoes": [], "conferir": ["Não consegui calcular o prazo desta OS"]}
         for s in p.get("sugestoes") or []:
             if s.startswith(sync_gspn.SAMSUNG):
                 t = s[len(sync_gspn.SAMSUNG):]
-                tipo = ("descarte60" if "60 dias" in t else "entrega7" if "sem entrega" in t else "fora_prazo" if "fora do prazo" in t else
+                tipo = ("horas_estourou" if "passou do limite" in t else "tecnico3" if "pelo técnico" in t else "descarte60" if "60 dias" in t else "entrega7" if "sem entrega" in t else "fora_prazo" if "fora do prazo" in t else
                         "pendente_sem_motivo" if "sem motivo" in t else "orcamento5" if "orçamento" in t else "horas")
                 if tipo == "horas":
                     continue   # lembrete de regra em horas: o painel não mede horas, então não conta como divergência
@@ -140,10 +140,10 @@ def _achado(db, vistos, chave, tipo, gravidade, identifiquei, importa, recomendo
 
 
 TEXTOS = {
-    "descarte60": ("grave", "{n} OS estão em Reparo Completo com mais de 60 dias desde a abertura",
+    "descarte60": ("grave", "{n} OS estão em Reparo Completo há mais de 60 dias",
                    "Pela Samsung, produto parado acima de 60 dias sem retirada segue o fluxo de descarte. Ficar parado ocupa espaço e vira anormalidade no STCM.",
                    "Fazer o último contato com o cliente, registrar e seguir o fluxo de descarte para as que não responderem."),
-    "entrega7": ("grave", "{n} OS têm reparo concluído e produto não entregue há mais de 7 dias (contados da abertura)",
+    "entrega7": ("grave", "{n} OS têm reparo concluído e produto não entregue há mais de 7 dias",
                  "Para a Samsung, reparo completo sem entrega por mais de 7 dias é anormalidade e pesa nos indicadores da loja.",
                  "Chamar os clientes para retirada (mensagem e ligação), registrar cada tentativa e dar baixa no GSPN quando entregar."),
     "fora_prazo": ("atencao", "{n} OS abertas estão fora do prazo total da Samsung (Balcão/Correios 3 dias, Domicílio 7)",
@@ -155,6 +155,12 @@ TEXTOS = {
     "orcamento5": ("atencao", "{n} orçamentos estão sem resposta do cliente há mais de 5 dias",
                    "Para a Samsung já é anormalidade depois de 5 dias; o painel só alerta em 7.",
                    "Cobrar o cliente hoje. Se quiser, mudo o alerta do painel de 7 para 5 dias: é só me autorizar."),
+    "horas_estourou": ("grave", "{n} OS passaram dos prazos em horas da Samsung (SAW, peça entregue ou OQC) e seguem paradas desde a leitura anterior",
+                       "São as etapas que a Samsung mede em horas. Paradas de um dia para o outro, já viraram anormalidade no STCM.",
+                       "Resolver hoje: abrir o SAW, iniciar o reparo da peça que chegou ou concluir o OQC."),
+    "tecnico3": ("atencao", "{n} OS aguardam diagnóstico ou reparo do técnico há mais de 3 dias no mesmo status",
+                 "Para a Samsung, mais de 3 dias pendente com o técnico é anormalidade.",
+                 "Ver com o técnico responsável o que trava e redistribuir se ele estiver sobrecarregado."),
     "incompleta": ("atencao", "{n} OS estão com informação ausente (modelo, série ou cliente)",
                    "Dados incompletos impedem conferir garantia e pedir peça, e o ESI 20240019 exige o cadastro completo.",
                    "Completar os dados na OS do GSPN."),
@@ -210,7 +216,8 @@ def _detectar(db, conf, hoje):
 
 ROTULO = {"descarte60": "em Reparo Completo há mais de 60 dias (fluxo de descarte)", "entrega7": "com reparo concluído há mais de 7 dias sem entrega",
           "fora_prazo": "fora do prazo da Samsung", "pendente_sem_motivo": "pendentes sem motivo", "orcamento5": "com orçamento sem resposta há mais de 5 dias",
-          "incompleta": "com dado faltando (modelo, série ou cliente)"}
+          "incompleta": "com dado faltando (modelo, série ou cliente)", "horas_estourou": "paradas além do prazo em horas (SAW, peça ou OQC)",
+          "tecnico3": "aguardando técnico há mais de 3 dias"}
 
 
 def _silenciados(db):
@@ -378,7 +385,7 @@ def painel(db):
         "ia_externa_hoje": llm_n, "custo": "R$ 0,00: as análises são regras e consultas ao banco; a IA gratuita só entra em pergunta que eu não entendi.",
         "limites": ["Validação técnica (defeito x diagnóstico x IT do modelo): ainda não consigo. O painel recebe do GSPN só status, motivo, modelo, série e datas; não recebe o defeito relatado, o diagnóstico nem o reparo feito.",
                     "A Biblioteca tem poucos documentos e nenhum IT de reparo por modelo. Sem o IT anexado eu digo que não validei, não invento.",
-                    "Prazos em dias são contados desde a abertura da OS; o painel não guarda a hora em que cada status começou.",
+                    "Relógio por status: sei desde qual leitura do GSPN cada OS está no status atual. A precisão é a frequência das leituras: com uma leitura por dia eu pego o que virou o dia parado, não o que passou de 4 horas no mesmo dia.",
                     "Fechamento financeiro fica em outro banco (Supabase), que este servidor não alcança: divergência financeira eu só aponto no chat, como método."],
     }
 

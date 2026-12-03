@@ -213,6 +213,37 @@ def _d(v):
 
 
 SAMSUNG = "Samsung (informativos): "
+_REL_CACHE = {"ex": None, "mapa": {}}
+
+
+def relogio(db):
+    """Relógio por status: desde qual leitura do GSPN cada OS está no status atual.
+    'certo' = eu vi a OS mudar para este status (sei a data); senão, ela já estava assim na primeira leitura (é 'pelo menos desde')."""
+    try:
+        ex = db.execute("SELECT MAX(id) FROM gspn_execucoes").fetchone()[0]
+        if ex == _REL_CACHE["ex"] and _REL_CACHE["mapa"]:
+            return _REL_CACHE["mapa"]
+        rows = db.execute("""SELECT h.so_nro, h.status, substr(COALESCE(e.concluida_em, e.iniciada_em),1,10) AS dia FROM gspn_os_hist h
+                             JOIN gspn_execucoes e ON e.id=h.execucao_id JOIN gspn_os o ON o.so_nro=h.so_nro AND o.ativa=1
+                             ORDER BY h.so_nro, h.execucao_id DESC""").fetchall()
+    except Exception:
+        return {}
+    mapa, fechado = {}, set()
+    for r in rows:
+        so = r["so_nro"]
+        if so in fechado:
+            continue
+        m = mapa.get(so)
+        if m is None:
+            mapa[so] = {"status": r["status"], "desde": r["dia"], "dias_vistos": {r["dia"]}, "certo": False}
+        elif (r["status"] or "") == (m["status"] or ""):
+            m["desde"] = r["dia"]; m["dias_vistos"].add(r["dia"])
+        else:
+            m["certo"] = True; fechado.add(so)
+    for m in mapa.values():
+        m["leituras"] = len(m.pop("dias_vistos"))
+    _REL_CACHE.update(ex=ex, mapa=mapa)
+    return mapa
 
 
 def _conferencia_samsung(r, ow, hoje, out):
@@ -224,11 +255,22 @@ def _conferencia_samsung(r, ow, hoje, out):
     st = (r.get("status") or "").lower(); motivo = (r.get("motivo") or "").strip()
     ab = _d(r.get("criado")); dias = (hoje - ab).days if ab else None
     inhome = (r.get("tipo_servico") or "") == "Em Domicílio"
+    rel = r.get("_rel") or {}
+    desde = _d(rel.get("desde")) if (rel.get("status") or "").lower() == st else None
+    dst = (hoje - desde).days if desde else None
+    certo = bool(rel.get("certo")) and desde is not None
+    quando = (f"desde {desde.strftime('%d/%m')}" if certo else f"pelo menos desde {desde.strftime('%d/%m')}") if desde else ""
     if "reparo completo" in st and dias is not None:
-        if dias >= 60:
+        if dst is not None and dst >= 60:
+            sug.append(SAMSUNG + f"em Reparo Completo {quando} ({dst} dias). Produto parado acima de 60 dias sem retirada segue o fluxo de descarte.")
+        elif dst is not None and dst > 7:
+            sug.append(SAMSUNG + f"reparo concluído sem entrega {quando} ({dst} dias; o limite é 7). Avisar o cliente hoje e registrar a tentativa de contato.")
+        elif certo:
+            pass   # vi o reparo terminar há 7 dias ou menos: dentro do prazo
+        elif dias >= 60:
             sug.append(SAMSUNG + f"OS aberta há {dias} dias e ainda em Reparo Completo. Produto parado acima de 60 dias sem retirada segue o fluxo de descarte.")
         elif dias > 7:
-            sug.append(SAMSUNG + "reparo concluído sem entrega por mais de 7 dias vira anormalidade. Avisar o cliente hoje e registrar a tentativa de contato.")
+            sug.append(SAMSUNG + "reparo concluído sem entrega por mais de 7 dias vira anormalidade (contado da abertura: não vi quando o reparo terminou). Avisar o cliente hoje e registrar a tentativa de contato.")
     elif dias is not None and not _d(ow.get("entregue_em")):
         lim = 7 if inhome else 3
         if dias > lim:
@@ -241,18 +283,26 @@ def _conferencia_samsung(r, ow, hoje, out):
         if 5 < dd <= 7:
             sug.append(SAMSUNG + f"orçamento sem resposta há {dd} dias. Para a Samsung já é anormalidade depois de 5 dias (o painel usa 7). Cobrar o cliente hoje.")
     ml = motivo.lower()
+    virou = dst is not None and dst >= 1 and (rel.get("leituras") or 0) >= 2   # visto no mesmo status em leituras de dias diferentes
     if "saw" in ml or "saw" in st:
-        sug.append(SAMSUNG + "pendência de SAW: o SAW deve ser criado em até 4 horas depois do status. Conferir se já foi aberto.")
+        sug.append(SAMSUNG + (f"pendência de SAW parada {quando}: passou do limite de 4 horas para criar o SAW. Abrir hoje." if virou else "pendência de SAW: o SAW deve ser criado em até 4 horas depois do status. Conferir se já foi aberto."))
     if "peça" in ml and ("entreg" in ml or "recebid" in ml):
-        sug.append(SAMSUNG + "peça entregue: confirmar o recebimento no sistema em até 2 horas e iniciar o reparo em até 3 horas.")
+        sug.append(SAMSUNG + (f"peça entregue e OS parada {quando}: passou do limite de 3 horas para iniciar o reparo." if virou else "peça entregue: confirmar o recebimento no sistema em até 2 horas e iniciar o reparo em até 3 horas."))
     if "oqc" in st or "controle de qualidade" in st:
-        sug.append(SAMSUNG + "OQC parado por mais de 4 horas vira anormalidade. Concluir o controle de qualidade hoje.")
+        sug.append(SAMSUNG + (f"OQC parado {quando}: passou do limite de 4 horas. Concluir o controle de qualidade hoje." if virou else "OQC parado por mais de 4 horas vira anormalidade. Concluir o controle de qualidade hoje."))
+    if ("diagn" in st or "técnico designado" in st or "tecnico designado" in st) and dst is not None and dst > 3:
+        sug.append(SAMSUNG + f"aguardando diagnóstico/reparo pelo técnico {quando} ({dst} dias; o limite é 3).")
     return sug
 
 
-def _prazos(r, ow, hoje):
+def _prazos(r, ow, hoje, rel=None):
     out = _prazos_base(r, ow, hoje)
     try:
+        if rel is not None:
+            r = {**r, "_rel": rel.get(r.get("so_nro"))}
+            x = r["_rel"]
+            if x and x.get("desde"):
+                out["status_desde"] = x["desde"]; out["status_desde_certo"] = bool(x.get("certo"))
         out["sugestoes"] = list(out.get("sugestoes") or []) + _conferencia_samsung(r, ow, hoje, out)
     except Exception:
         pass
@@ -1230,7 +1280,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             if r["setor"] not in resumo:
                 continue
             r["atrasada"] = bool(r["app_data"] and r["app_data"] < brt)
-            r["prazo"] = _prazos(r, ow_map.get(r["so_nro"]), hoje_d)
+            r["prazo"] = _prazos(r, ow_map.get(r["so_nro"]), hoje_d, relogio(db))
             r["ow"] = ow_map.get(r["so_nro"])
             r["subcat"] = _subcat(r["modelo"]) if r["setor"] == "mx" else None
             if minhas_cat and r["subcat"] and r["subcat"] not in minhas_cat:
@@ -1271,7 +1321,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                    {SETOR_SQL} AS setor FROM gspn_os o LEFT JOIN gspn_trabalho t ON t.so_nro=o.so_nro WHERE o.ativa=1""").fetchall()
         itens = []
         for r in rows_to_list(rows):
-            r["prazo"] = _prazos(r, ow_map.get(r["so_nro"]), hoje_d)
+            r["prazo"] = _prazos(r, ow_map.get(r["so_nro"]), hoje_d, relogio(db))
             r["ow"] = ow_map.get(r["so_nro"])
             tars = [t for t in r["prazo"]["tarefas"] if g.perfil == "admin" or t["destino"] == g.perfil or t["destino"] in meus]
             if g.perfil == "admin" or r["setor"] in meus or tars:
@@ -1328,7 +1378,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         itens = []
         for r in rows_to_list(db.execute(_orc_sql(), (ORC_LIKE,)).fetchall()):
             ow = ow_map.get(r["so_nro"]) or {}
-            p = _prazos(r, ow or None, hoje_d)
+            p = _prazos(r, ow or None, hoje_d, relogio(db))
             ab = _d(r.get("criado"))
             apres = _d(ow.get("apresentado_em"))
             r["dias"] = (hoje_d - ab).days + 1 if ab else None
