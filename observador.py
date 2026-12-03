@@ -5,7 +5,7 @@ sugestão do que fazer e para onde ir. Respeita o perfil de quem está logado.
 """
 from datetime import date, datetime, timedelta
 
-PERFIS_OS = {"admin", "balcao", "inhome", "dtv", "mx", "estoque"}
+PERFIS_OS = {"admin", "balcao", "inhome", "dtv", "mx", "estoque", "administrativo"}
 NOMES = {"balcao": "Balcão", "inhome": "In-Home", "mx": "MX", "dtv": "DTV", "troca": "Trocas",
          "pecas_chegada": "Peças a chegar", "estoque": "Pedidos de peça", "outros": "Outros"}
 ORDEM = {"alta": 0, "media": 1, "info": 2}

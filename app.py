@@ -247,7 +247,8 @@ def init_db():
         (3, 'Atendimento — In-Home',      'inhome'),
         (4, 'Estoque',                    'estoque'),
         (5, 'Técnico DTV — Balcão',       'dtv'),
-        (6, 'Técnico MX — Laboratório',   'mx');
+        (6, 'Técnico MX — Laboratório',   'mx'),
+        (7, 'Administrativo',             'administrativo');
     """)
     db.commit()
     db.executescript(sync_gspn.SCHEMA)
@@ -629,7 +630,7 @@ def listar_tarefas():
 
 
 @app.route("/api/tarefas", methods=["POST"])
-@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx", "administrativo")
 def criar_tarefa():
     data = request.get_json() or {}
     db   = get_db()
@@ -1626,7 +1627,7 @@ def _pergunta_um(texto):
     return jsonify(r)
 
 @app.route("/api/morgana/mensagens", methods=["GET"])
-@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx", "administrativo")
 def morgana_mensagens():
     """Avisos pessoais da Morgana (graves primeiro). A cada abertura ela reconfere os dados da pessoa."""
     db = get_db()
@@ -1638,7 +1639,7 @@ def morgana_mensagens():
                     "pendentes": len(abertas), "graves": sum(1 for m in abertas if m["gravidade"] == "grave")})
 
 @app.route("/api/morgana/mensagens/<int:mid>", methods=["POST"])
-@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx", "administrativo")
 def morgana_mensagem_acao(mid):
     db = get_db(); mensagens.garantir(db)
     b = request.get_json(silent=True) or {}
@@ -1647,7 +1648,7 @@ def morgana_mensagem_acao(mid):
     return jsonify(resp), st
 
 @app.route("/api/morgana/hoje", methods=["GET"])
-@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx", "administrativo")
 def morgana_hoje():
     """Resumo do dia: as 3 prioridades da pessoa; para o gerente, também a equipe, o que mudou e os modelos que atrasam."""
     db = get_db(); brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
@@ -1657,7 +1658,7 @@ def morgana_hoje():
     return jsonify(r)
 
 @app.route("/api/morgana/perfil", methods=["GET"])
-@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx", "administrativo")
 def morgana_perfil_api():
     import morgana_perfil
     db = get_db(); brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
@@ -1665,7 +1666,7 @@ def morgana_perfil_api():
     return jsonify(morgana_perfil.perfil(db, g.usuario_id, (u["nome"] if u else ""), brt))
 
 @app.route("/api/morgana/carinho", methods=["POST"])
-@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx", "administrativo")
 def morgana_carinho():
     import morgana_perfil
     db = get_db(); u = db.execute("SELECT nome FROM usuarios WHERE id=?", (g.usuario_id,)).fetchone()
@@ -2019,7 +2020,7 @@ def ia_observacoes():
     return jsonify(observador.observar(db, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL))
 
 @app.route("/api/ia/problema", methods=["POST"])
-@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx", "administrativo")
 def ia_problema():
     """Qualquer usuário avisa de um erro ou dúvida; o gerente lê junto com as sugestões da Morgana."""
     b = request.get_json(silent=True) or {}

@@ -2128,6 +2128,7 @@ const DICAS_PERFIL = {
   inhome:  ['Abra "Minha fila GSPN": é o seu trabalho do dia, já separado e com prazo.', 'A "Mesa de orçamentos" mostra o que espera a resposta do cliente.', 'Dúvida ou erro? Use "Reportar um problema" no fim do menu.'],
   estoque: ['Em "Pedidos de peças" e "Peças aguardando chegada" fica o seu trabalho do dia.', 'Em "Estoque" use os filtros Loja, Técnico e Técnico sem nome. Em "Peças pendentes (GSPN)" estão os pedidos parados.', 'Dúvida ou erro? Use "Reportar um problema" no fim do menu.'],
   dtv:     ['Abra "Minha fila GSPN": é o seu trabalho do dia, já separado e com prazo.', 'Marque a situação da OS (aguardando peça, aguardando cliente, agendado) para o gerente acompanhar.', 'Dúvida ou erro? Use "Reportar um problema" no fim do menu.'],
+  administrativo: ['Abra "Mesa de orçamentos": ali estão os orçamentos para apresentar, os que esperam a resposta do cliente e os recusados para cobrar a retirada.', 'Em "Minhas Tarefas" ficam os contatos com o cliente que vencem hoje.', 'Dúvida ou erro? Use "Reportar um problema" no fim do menu.'],
   mx:      ['Abra "Minha fila GSPN": é o seu trabalho do dia, já separado e com prazo.', 'Marque a situação da OS (aguardando peça, aguardando cliente, agendado) para o gerente acompanhar.', 'Dúvida ou erro? Use "Reportar um problema" no fim do menu.']
 };
 function boasVindas() {
@@ -2199,7 +2200,7 @@ function construirSidebar() {
   else if (p === 'inhome') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'inhome' }); operacao.push({ icon:'tarefas', label:'DTV In-Home (acompanhamento)', page:'fila', sub:'dtv_inhome' }); }
   else if (['dtv','mx','estoque'].includes(p)) operacao.push({ icon:'tarefas', label:p === 'estoque' ? 'Pedidos de peças (GSPN)' : 'Minha fila GSPN', page:'fila', sub:p });
   if (p === 'estoque') operacao.push({ icon:'tarefas', label:'Peças aguardando chegada', page:'fila', sub:'pecas_chegada' });
-  if (['admin','inhome'].includes(p)) operacao.unshift({ icon:'money', label:'Mesa de orçamentos', page:'orcamentos' });
+  if (['admin','administrativo'].includes(p)) operacao.unshift({ icon:'money', label:'Mesa de orçamentos', page:'orcamentos' });
   operacao.push({ icon:'clock', label:'Prazos LP × OW', page:'prazos' });
   operacao.push({ icon:'morgana', label:'Central de ajuda', page:'ajuda' });
   const admin = [], fechamento = [];

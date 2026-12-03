@@ -297,15 +297,15 @@ def _prazos(r, ow, hoje):
         out["fase"], out["prio"] = "OW recusada: finalizar como ORÇAMENTO RECUSADO e pedir a retirada", "emergencia"
         out["etapa"] = "recusada"
         if not concl:
-            tar("inhome", f"OS {so}: finalizar como ORÇAMENTO RECUSADO (procedimento autorizado, manual no GSPN).", True)
+            tar("administrativo", f"OS {so}: finalizar como ORÇAMENTO RECUSADO (procedimento autorizado, manual no GSPN).", True)
         if not ow.get("msg_enviada_em"):
-            tar("inhome", f"OS {so}: enviar mensagem ao cliente pedindo a retirada do produto (lembrete diário até registrar o envio).", True)
+            tar("administrativo", f"OS {so}: enviar mensagem ao cliente pedindo a retirada do produto (lembrete diário até registrar o envio).", True)
             out["alertas"].append("Mensagem de retirada ainda não enviada")
         else:
             out["fase"] = "OW recusada: aguardando retirada pelo cliente"
             out["etapa"] = "retirada"
             out["prio"] = "urgente"
-            tar("inhome", f"OS {so}: produto aguardando retirada (mensagem enviada em {ow['msg_enviada_em']}). Cobrar o cliente.", True)
+            tar("administrativo", f"OS {so}: produto aguardando retirada (mensagem enviada em {ow['msg_enviada_em']}). Cobrar o cliente.", True)
     elif res == "aprovado":
         if not ow.get("pecas_pedidas_em"):
             out["fase"], out["prio"] = "OW aprovada: aguardando pedido de peças", "urgente"
@@ -334,7 +334,7 @@ def _prazos(r, ow, hoje):
         else:
             out["fase"], out["prio"] = "OW: aguardando apresentação do orçamento ao cliente", "urgente" if dia > 2 else "normal"
             out["etapa"] = "apresentar"
-            tar("inhome", f"OS {so}: apresentar o orçamento ao cliente ({r.get('cliente') or '—'}; valor: {ow.get('valor') or CONFERIR}) e registrar a data de apresentação.", dia > 2)
+            tar("administrativo", f"OS {so}: apresentar o orçamento ao cliente ({r.get('cliente') or '—'}; valor: {ow.get('valor') or CONFERIR}) e registrar a data de apresentação.", dia > 2)
             if "custo" in motivo:
                 out["conferir"].append("GSPN indica custo aguardando confirmação, mas a data de apresentação não vem do GSPN: " + CONFERIR)
         if inhome and visita and dia >= 6:
@@ -348,17 +348,17 @@ def _prazos(r, ow, hoje):
             out["etapa"] = "venc7"
             out["alertas"].append(out["fase"])
             if not concl:
-                tar("inhome", f"OS {so}: finalizar como ORÇAMENTO RECUSADO (procedimento autorizado).", True)
+                tar("administrativo", f"OS {so}: finalizar como ORÇAMENTO RECUSADO (procedimento autorizado).", True)
             if not ow.get("msg_enviada_em"):
-                tar("inhome", f"OS {so}: enviar mensagem ao cliente pedindo a retirada (lembrete diário até registrar o envio).", True)
+                tar("administrativo", f"OS {so}: enviar mensagem ao cliente pedindo a retirada (lembrete diário até registrar o envio).", True)
         elif falta <= 2:
             out["fase"], out["prio"] = f"OW próxima do vencimento: faltam {falta} dia(s) para os 7 de aprovação", "urgente"
             out["etapa"] = "proximo"
-            tar("inhome", f"OS {so}: cliente ainda não respondeu; faltam {falta} dia(s). Entrar em contato.", True)
+            tar("administrativo", f"OS {so}: cliente ainda não respondeu; faltam {falta} dia(s). Entrar em contato.", True)
         else:
             out["fase"], out["prio"] = f"OW aguardando aprovação: faltam {falta} dia(s)", "normal"
             out["etapa"] = "aprovacao"
-            tar("inhome", f"OS {so}: acompanhar aprovação ({falta} dia(s) restantes).")
+            tar("administrativo", f"OS {so}: acompanhar aprovação ({falta} dia(s) restantes).")
     if concl and not entregue:
         out["sugestoes"].append(f"Serviço concluído há {(hoje - concl).days} dia(s) e produto ainda não entregue: avisar o cliente e registrar a entrega.")
         tar(setor, f"OS {so}: produto ainda não entregue (concluído em {ow.get('concluido_em')}).", True)
@@ -953,7 +953,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         return jsonify({"execucao_id": cur.lastrowid}), 201
 
     @app.route("/api/sync/frescor", methods=["GET"])
-    @requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+    @requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx", "administrativo")
     def sync_frescor():
         """Só a data da última leitura bem-sucedida, para avisar quando os dados estão velhos."""
         db = get_db()
@@ -1027,7 +1027,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
 
     PERFIS_DO_SETOR = {"balcao": ["balcao"], "troca": ["balcao"], "inhome": ["inhome"], "dtv": ["dtv"], "mx": ["mx"],
                        "estoque": ["estoque"], "pecas_chegada": [], "dtv_inhome": ["inhome", "dtv"],
-                       "tradeup": ["balcao"], "descarte": ["balcao"], "outros": ["admin"]}
+                       "tradeup": ["balcao"], "descarte": ["balcao"], "outros": ["admin"], "administrativo": ["administrativo"]}
 
     def _elegiveis(db, setor, subcat=None):
         perfis = PERFIS_DO_SETOR.get(setor, ["admin"])
@@ -1234,7 +1234,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         return jsonify({"itens": itens, "perfil": g.perfil, "hoje": hoje_d.isoformat()})
 
     @app.route("/api/gspn/ow/<so_nro>", methods=["PATCH"])
-    @requer_auth("admin", "balcao", "inhome", "dtv", "mx", "estoque")
+    @requer_auth("admin", "balcao", "inhome", "dtv", "mx", "estoque", "administrativo")
     def gspn_ow_registrar(so_nro):
         db = get_db()
         o = db.execute("SELECT garantia FROM gspn_os WHERE so_nro=?", (so_nro,)).fetchone()
@@ -1273,7 +1273,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                    WHERE o.ativa=1 AND o.motivo LIKE ?"""
 
     @app.route("/api/gspn/orcamentos", methods=["GET"])
-    @requer_auth("admin", "inhome")
+    @requer_auth("admin", "administrativo")
     def gspn_orcamentos():
         db = get_db()
         hoje_d = datetime.now(BRT).date()
@@ -1292,11 +1292,11 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             itens.append(r)
         ordem = {"apresentar": 0, "aguardando": 1, "resolvido": 2}
         itens.sort(key=lambda x: (ordem[x["etapa"]], -(x["dias"] or 0)))
-        equipe = [e for e in _elegiveis(db, "inhome") if not e["usuario"].endswith("01")]
+        equipe = [e for e in _elegiveis(db, "administrativo") if not e["usuario"].endswith("01")]
         return jsonify({"itens": itens, "equipe": equipe, "eu": g.usuario_id, "hoje": hoje_d.isoformat()})
 
     @app.route("/api/gspn/orcamentos/<so_nro>", methods=["PATCH"])
-    @requer_auth("admin", "inhome")
+    @requer_auth("admin", "administrativo")
     def gspn_orcamento_atualizar(so_nro):
         db = get_db()
         o = db.execute("SELECT so_nro FROM gspn_os WHERE so_nro=?", (so_nro,)).fetchone()
@@ -1315,7 +1315,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             novo = b.get("responsavel_id") or None
             if g.perfil != "admin" and novo not in (None, g.usuario_id):
                 return jsonify({"erro": "Você só pode pegar a OS para você ou devolvê-la"}), 403
-            if novo is not None and novo not in [p["id"] for p in _elegiveis(db, "inhome")] and g.perfil != "admin":
+            if novo is not None and novo not in [p["id"] for p in _elegiveis(db, "administrativo")] and g.perfil != "admin":
                 return jsonify({"erro": "Pessoa fora do setor"}), 400
             resp = novo
         if "situacao" in b and b["situacao"] in SITUACOES:
@@ -1353,7 +1353,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         """Reparte as OS sem responsável entre as pessoas escolhidas (mais antigas primeiro, sempre para quem tem menos)."""
         db = get_db()
         b = request.get_json(silent=True) or {}
-        equipe = {e["id"]: e for e in _elegiveis(db, "inhome")}
+        equipe = {e["id"]: e for e in _elegiveis(db, "administrativo")}
         pessoas = [int(x) for x in (b.get("pessoas") or []) if int(x) in equipe]
         if not pessoas:
             return jsonify({"erro": "Escolha ao menos uma pessoa do In-Home"}), 400

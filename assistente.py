@@ -6,7 +6,7 @@ respeita o perfil de quem pergunta. Quando não entende, diz que não entendeu.
 import re
 import unicodedata
 
-PERFIS_OS = {"admin", "balcao", "inhome", "dtv", "mx", "estoque"}
+PERFIS_OS = {"admin", "balcao", "inhome", "dtv", "mx", "estoque", "administrativo"}
 SETORES_NOME = {"balcao": "Balcão", "inhome": "In-Home", "mx": "MX", "dtv": "DTV", "troca": "Trocas",
                 "pecas_chegada": "Peças a chegar", "estoque": "Pedidos de peça", "outros": "Outros"}
 SETOR_PALAVRAS = [("in-home", "inhome"), ("in home", "inhome"), ("inhome", "inhome"), ("troca", "troca"),

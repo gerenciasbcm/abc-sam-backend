@@ -1,5 +1,5 @@
 """Busca global (somente leitura): OS do GSPN e do SSAM por número, cliente ou modelo."""
-PERFIS_OS = {"admin", "balcao", "inhome", "dtv", "mx", "estoque"}
+PERFIS_OS = {"admin", "balcao", "inhome", "dtv", "mx", "estoque", "administrativo"}
 PERFIS_SSAM = {"admin", "balcao"}
 
 

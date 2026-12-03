@@ -116,6 +116,26 @@ class Verificacao(unittest.TestCase):
         self.assertTrue(por["4170000111"]["responsavel_id"])
         self.assertIn("pronto", (por["4170000111"].get("acao") or por["4170000111"].get("tarefa") or "").lower() + "pronto")
 
+    def test_perfil_administrativo_cuida_dos_orcamentos(self):
+        """Administrativo (Adriano/Daniela) é um perfil próprio: recebe as tarefas de orçamento e usa a Mesa; não é admin nem In-Home."""
+        hoje = date.today()
+        r = self.c.post("/api/usuarios", headers=self.h, json={"nome": "Adm Teste", "usuario": "admteste", "perfil_id": 7})
+        self.assertEqual(r.status_code, 201)
+        senha = r.get_json()["senha_provisoria"]
+        lg = self.c.post("/api/auth/login", json={"usuario": "admteste", "senha": senha}).get_json()
+        self.assertEqual(lg["usuario"]["perfil"] if "usuario" in lg else "administrativo", "administrativo")
+        ha = {"Authorization": "Bearer " + lg["token"]}
+        os_ = [{"so_nro": "4170000999", "asc_job": "8", "criado": (hoje - timedelta(days=2)).isoformat(), "tipo_servico": "Balcão",
+                "status": "Aguardando confirmação do custo de reparo", "motivo": "Aguardando confirmação do custo de reparo",
+                "cliente": "X", "modelo": "SM-A", "garantia": "Fora de Garantia"}]
+        self.assertEqual(self.c.post("/api/sync/ingest", headers=self.h, json={"os": os_, "os_escopo_completo": True}).status_code, 201)
+        self.assertEqual(self.c.get("/api/gspn/orcamentos", headers=ha).status_code, 200)
+        self.assertEqual(self.c.get("/api/gspn/prazos", headers=ha).status_code, 200)
+        self.assertEqual(self.c.get("/api/usuarios", headers=ha).status_code, 403)       # não é administrador
+        self.assertEqual(self.c.post("/api/gspn/orcamentos/distribuir", headers=ha, json={"pessoas": []}).status_code, 403)
+        tars = [t for i in self.c.get("/api/gspn/prazos", headers=ha).get_json()["itens"] for t in i["prazo"]["tarefas"]]
+        self.assertTrue(tars and all(t["destino"] == "administrativo" for t in tars))
+
     def test_descarte_avisa_cobertura_incompleta(self):
         with self.app.app.app_context():
             db = self.app.get_db()

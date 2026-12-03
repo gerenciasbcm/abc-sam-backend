@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS ia_acompanha (id INTEGER PRIMARY KEY AUTOINCREMENT, s
 PADRAO_PASSO = cerebro.proximo_passo("zzz", "", "", "")
 CATEGORIAS = {"tecnica": "Técnica", "atendimento": "Atendimento", "pecas": "Peças", "gestao": "Gestão"}
 # quem enxerga e responde cada categoria (o gerente enxerga todas)
-SETOR_DA_CATEGORIA = {"tecnica": ("inhome", "dtv", "mx"), "atendimento": ("balcao",), "pecas": ("estoque",), "gestao": ()}
+SETOR_DA_CATEGORIA = {"tecnica": ("inhome", "dtv", "mx"), "atendimento": ("balcao", "administrativo"), "pecas": ("estoque",), "gestao": ()}
 KW_PECAS = ("peca", "pecas", "estoque", "codigo", "devolu", "doa", "pedido")
 KW_ATEND = ("cliente", "orcamento", "entrega", "retirada", "retirar", "buscar", "busca", "cobrar", "ligar", "prazo", "reparo completo", "produto entregue", "agendad", "atendimento")
 SEMENTES = [
