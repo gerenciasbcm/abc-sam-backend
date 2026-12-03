@@ -300,7 +300,7 @@ class Previsao(unittest.TestCase):
         self.assertEqual(self.c.get("/api/morgana/reflexoes", headers=self.h["carlos"]).status_code, 403)
         r = self.c.post("/api/morgana/reflexoes/executar", headers=self.h["admin"]).get_json()
         self.assertTrue(r["metas"]); self.assertTrue(r["reflexoes"])
-        x = next(i for i in r["reflexoes"] if i["status"] == "nova" and not i["tipo"].endswith("_duvida"))
+        x = next(i for i in r["reflexoes"] if i["status"] == "nova" and i["tipo"] != "samsung" and not i["tipo"].endswith("_duvida"))
         self.assertEqual(self.c.post("/api/morgana/reflexoes/executar", headers=self.h["admin"]).get_json()["novas"], 0)  # não repete
         self.assertEqual(self.c.post(f"/api/morgana/reflexoes/{x['id']}", headers=self.h["admin"], json={"acao": "aceitar"}).status_code, 200)
         self.assertEqual(self.c.post(f"/api/morgana/reflexoes/{x['id']}", headers=self.h["admin"], json={"acao": "xx"}).status_code, 400)
