@@ -363,39 +363,59 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .fech-box { height: 100vh; margin: -30px -36px -56px; background: var(--bg); }
 
 /* ── Chat Interno ── */
-#page-chat .ch-box { display:grid; grid-template-columns: 300px 1fr; height: calc(100vh - 150px); min-height: 440px; background: var(--surface1); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
-#page-chat .ch-lista { border-right: 1px solid var(--border); display:flex; flex-direction:column; min-width:0; }
-#page-chat .ch-topo { padding: 12px; display:flex; gap:8px; border-bottom:1px solid var(--border); }
-#page-chat .ch-itens { overflow-y:auto; flex:1; }
-#page-chat .ch-item { display:flex; gap:10px; padding:11px 12px; cursor:pointer; border-bottom:1px solid var(--border); align-items:center; }
-#page-chat .ch-item:hover, #page-chat .ch-item.ativo { background: var(--surface3); }
-#page-chat .ch-av { width:38px; height:38px; border-radius:50%; background: var(--blue); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; flex:none; position:relative; }
-#page-chat .ch-av.mg { background:#2B1F42; color:#F2B84B; }
-#page-chat .ch-on { position:absolute; right:-1px; bottom:-1px; width:11px; height:11px; border-radius:50%; background:#22c55e; border:2px solid var(--surface1); }
-#page-chat .ch-nome { font-weight:600; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-#page-chat .ch-prev { font-size:12px; color: var(--text2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-#page-chat .ch-badge { background:#ef4444; color:#fff; border-radius:10px; padding:1px 7px; font-size:11px; font-weight:700; }
-#page-chat .ch-conv { display:flex; flex-direction:column; min-width:0; min-height:0; }
-#page-chat .ch-cab { padding:10px 14px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; }
-#page-chat .ch-msgs { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:8px; background: var(--surface2); }
-#page-chat .ch-m { max-width:76%; padding:8px 11px; border-radius:12px; background: var(--surface1); border:1px solid var(--border); font-size:14px; line-height:1.4; word-wrap:break-word; white-space:pre-wrap; }
-#page-chat .ch-m.eu { align-self:flex-end; background: var(--blue); color:#fff; border-color: var(--blue); }
-#page-chat .ch-m.mg { align-self:center; max-width:88%; background:#2B1F42; color:#EDE7F6; border:1px solid #B9A6E0; }
-#page-chat .ch-m .ch-q { font-size:12px; opacity:.8; border-left:3px solid #B9A6E0; padding-left:7px; margin-bottom:5px; }
-#page-chat .ch-m .ch-aut { font-size:11px; font-weight:700; opacity:.75; margin-bottom:2px; }
-#page-chat .ch-m .ch-hr { font-size:10px; opacity:.6; margin-top:3px; text-align:right; }
-#page-chat .ch-m img { max-width:240px; max-height:200px; border-radius:8px; display:block; margin-bottom:4px; cursor:pointer; }
-#page-chat .ch-resp { cursor:pointer; font-size:11px; opacity:.6; margin-left:8px; }
-#page-chat .ch-env { border-top:1px solid var(--border); padding:10px; display:flex; gap:8px; align-items:flex-end; }
-#page-chat .ch-env .btn { flex:none; width:auto; }
-#page-chat .ch-env textarea { flex:1 1 auto; width:auto; min-width:0; display:block; resize:none; min-height:38px; max-height:110px; padding:8px 10px; border:1px solid var(--border2); border-radius:10px; background: var(--surface1); color: var(--text); font: inherit; }
-#page-chat .ch-aviso { font-size:12px; color: var(--text2); padding:6px 14px; background: var(--surface3); }
-#page-chat .ch-vazio { margin:auto; color: var(--text2); text-align:center; padding:20px; }
-#page-chat .ch-resp-barra { padding:6px 12px; font-size:12px; background: var(--surface3); border-top:1px solid var(--border); display:flex; justify-content:space-between; }
-@media (max-width: 760px) { #page-chat .ch-box { grid-template-columns: 1fr; height: calc(100vh - 120px); } #page-chat .ch-box.conv-aberta .ch-lista { display:none; } #page-chat .ch-box:not(.conv-aberta) .ch-conv { display:none; } #page-chat .ch-voltar { display:inline-block !important; } }
-#page-chat .ch-voltar { display:none; }
+#ch-dock .ch-box { display:grid; grid-template-columns: 300px 1fr; height: calc(100vh - 150px); min-height: 440px; background: var(--surface1); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+#ch-dock .ch-lista { border-right: 1px solid var(--border); display:flex; flex-direction:column; min-width:0; }
+#ch-dock .ch-topo { padding: 12px; display:flex; gap:8px; border-bottom:1px solid var(--border); }
+#ch-dock .ch-itens { overflow-y:auto; flex:1; }
+#ch-dock .ch-item { display:flex; gap:10px; padding:11px 12px; cursor:pointer; border-bottom:1px solid var(--border); align-items:center; }
+#ch-dock .ch-item:hover, #ch-dock .ch-item.ativo { background: var(--surface3); }
+#ch-dock .ch-av { width:38px; height:38px; border-radius:50%; background: var(--blue); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; flex:none; position:relative; }
+#ch-dock .ch-av.mg { background:#2B1F42; color:#F2B84B; }
+#ch-dock .ch-on { position:absolute; right:-1px; bottom:-1px; width:11px; height:11px; border-radius:50%; background:#22c55e; border:2px solid var(--surface1); }
+#ch-dock .ch-nome { font-weight:600; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#ch-dock .ch-prev { font-size:12px; color: var(--text2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#ch-dock .ch-badge { background:#ef4444; color:#fff; border-radius:10px; padding:1px 7px; font-size:11px; font-weight:700; }
+#ch-dock .ch-conv { display:flex; flex-direction:column; min-width:0; min-height:0; }
+#ch-dock .ch-cab { padding:10px 14px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; }
+#ch-dock .ch-msgs { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:8px; background: var(--surface2); }
+#ch-dock .ch-m { max-width:76%; padding:8px 11px; border-radius:12px; background: var(--surface1); border:1px solid var(--border); font-size:14px; line-height:1.4; word-wrap:break-word; white-space:pre-wrap; }
+#ch-dock .ch-m.eu { align-self:flex-end; background: var(--blue); color:#fff; border-color: var(--blue); }
+#ch-dock .ch-m.mg { align-self:center; max-width:88%; background:#2B1F42; color:#EDE7F6; border:1px solid #B9A6E0; }
+#ch-dock .ch-m .ch-q { font-size:12px; opacity:.8; border-left:3px solid #B9A6E0; padding-left:7px; margin-bottom:5px; }
+#ch-dock .ch-m .ch-aut { font-size:11px; font-weight:700; opacity:.75; margin-bottom:2px; }
+#ch-dock .ch-m .ch-hr { font-size:10px; opacity:.6; margin-top:3px; text-align:right; }
+#ch-dock .ch-m img { max-width:240px; max-height:200px; border-radius:8px; display:block; margin-bottom:4px; cursor:pointer; }
+#ch-dock .ch-resp { cursor:pointer; font-size:11px; opacity:.6; margin-left:8px; }
+#ch-dock .ch-env { border-top:1px solid var(--border); padding:10px; display:flex; gap:8px; align-items:flex-end; }
+#ch-dock .ch-env .btn { flex:none; width:auto; }
+#ch-dock .ch-env textarea { flex:1 1 auto; width:auto; min-width:0; display:block; resize:none; min-height:38px; max-height:110px; padding:8px 10px; border:1px solid var(--border2); border-radius:10px; background: var(--surface1); color: var(--text); font: inherit; }
+#ch-dock .ch-aviso { font-size:12px; color: var(--text2); padding:6px 14px; background: var(--surface3); }
+#ch-dock .ch-vazio { margin:auto; color: var(--text2); text-align:center; padding:20px; }
+#ch-dock .ch-resp-barra { padding:6px 12px; font-size:12px; background: var(--surface3); border-top:1px solid var(--border); display:flex; justify-content:space-between; }
 
-#ch-pop { position:fixed; right:18px; bottom:18px; z-index:9998; display:flex; gap:10px; align-items:center; max-width:340px; padding:11px 14px; border-radius:14px; background: var(--surface1); color: var(--text); border:1px solid var(--blue-lt); box-shadow:0 10px 30px rgba(0,0,0,.35); cursor:pointer; animation: chPop .45s cubic-bezier(.2,1.4,.4,1) both; }
+#ch-dock { position:fixed; right:16px; bottom:16px; z-index:9990; width:380px; height:min(560px, calc(100vh - 32px)); background: var(--surface1); border:1px solid var(--border2); border-radius:16px; box-shadow:0 18px 50px rgba(0,0,0,.45); display:none; flex-direction:column; overflow:hidden; color: var(--text); }
+#ch-dock.aberto { display:flex; animation: chPop .3s cubic-bezier(.2,1.2,.4,1) both; }
+#ch-dock.grande { width:min(820px, calc(100vw - 32px)); height:min(640px, calc(100vh - 32px)); }
+#ch-dock .ch-dock-cab { background: var(--blue); color:#fff; padding:9px 12px; display:flex; justify-content:space-between; align-items:center; font-weight:700; cursor:pointer; }
+#ch-dock .ch-dock-cab button { background:transparent; border:0; color:#fff; font-size:17px; cursor:pointer; padding:2px 8px; border-radius:6px; }
+#ch-dock .ch-dock-cab button:hover { background: rgba(255,255,255,.2); }
+#ch-dock .ch-box { flex:1; min-height:0; height:auto; border:0; border-radius:0; grid-template-columns:1fr; }
+#ch-dock.grande .ch-box { grid-template-columns: 290px 1fr; }
+#ch-dock:not(.grande) .ch-box.conv-aberta .ch-lista { display:none; }
+#ch-dock:not(.grande) .ch-box:not(.conv-aberta) .ch-conv { display:none; }
+#ch-dock:not(.grande) .ch-voltar { display:inline-block; }
+#ch-dock.grande .ch-voltar { display:none; }
+#ch-dock .ch-lista { border-right:0; } #ch-dock.grande .ch-lista { border-right:1px solid var(--border); }
+#ch-dock .ch-m { max-width:86%; }
+#ch-launcher { position:fixed; right:18px; bottom:18px; z-index:9989; width:56px; height:56px; border-radius:50%; background: var(--blue); color:#fff; display:none; align-items:center; justify-content:center; font-size:26px; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,.4); }
+#ch-launcher.mostrar { display:flex; }
+#ch-launcher:hover { transform: scale(1.06); }
+#ch-launcher .ch-ln { position:absolute; top:-4px; right:-4px; background:#ef4444; color:#fff; border-radius:11px; min-width:21px; height:21px; font-size:12px; font-weight:700; display:none; align-items:center; justify-content:center; padding:0 5px; animation: chPulso 1.6s ease-in-out infinite; }
+#ch-launcher.tem { animation: chBalanca 1s ease 2; }
+@media (max-width: 760px) { #ch-dock, #ch-dock.grande { right:0; bottom:0; width:100vw; height:100vh; border-radius:0; } #ch-dock .ch-dock-cab .ch-gr { display:none; } }
+
+
+#ch-pop { position:fixed; right:18px; bottom:88px; z-index:9998; display:flex; gap:10px; align-items:center; max-width:340px; padding:11px 14px; border-radius:14px; background: var(--surface1); color: var(--text); border:1px solid var(--blue-lt); box-shadow:0 10px 30px rgba(0,0,0,.35); cursor:pointer; animation: chPop .45s cubic-bezier(.2,1.4,.4,1) both; }
 #ch-pop.mg { background:#2B1F42; color:#EDE7F6; border-color:#F2B84B; }
 #ch-pop .ch-pop-av { width:38px; height:38px; border-radius:50%; background: var(--blue); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; flex:none; animation: chBalanca 1s ease .4s 2; }
 #ch-pop.mg .ch-pop-av { background:#F2B84B; color:#2B1F42; }
@@ -1286,17 +1306,6 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
       <div class="page" id="page-duvidas">
         <div id="mgp-hero-duv"></div>
         <div id="mg-duv-painel" style="max-width:1040px"><div id="mg-duv"></div></div>
-      </div>
-      <!-- ── Chat Interno ── -->
-      <div class="page" id="page-chat">
-        <div class="page-header"><div><div class="page-title">Chat Interno</div><div class="page-sub">Converse com a equipe. A Morgana acompanha as conversas e só avisa quando achar algo importante.</div></div></div>
-        <div class="ch-box" id="ch-box">
-          <div class="ch-lista">
-            <div class="ch-topo"><button class="btn btn-primary" style="flex:1" onclick="chNova(false)">+ Conversa</button><button class="btn btn-ghost" style="flex:1" onclick="chNova(true)">+ Grupo</button><button class="btn btn-ghost" id="ch-som-btn" style="flex:none;padding:0 10px" title="Som das mensagens" onclick="chSomAlterna()">🔔</button></div>
-            <div class="ch-itens" id="ch-itens"></div>
-          </div>
-          <div class="ch-conv" id="ch-conv"><div class="ch-vazio">Escolha uma conversa ou comece uma nova.</div></div>
-        </div>
       </div>
       <div class="page" id="page-mensagens">
         <div id="mgp-hero-msg"></div>
@@ -2310,6 +2319,7 @@ let _paginaAtual = '';
 let _subAtual    = '';
 
 function navegarPara(page, sub = '') {
+  if (page === 'chat') { chDock(true); return; }
   try { iniciarAjuda(); } catch (e) {}
   if (window.MODO_MORGANA) {   // aplicativo só da Morgana: botão e tecla Voltar levam de volta a ela
     let v = document.getElementById('mm-voltar');
@@ -2365,8 +2375,6 @@ function navegarPara(page, sub = '') {
   if (page === 'pecaspend') carregarPecasAntigas();
   if (page === 'ajuda') carregarAjudaCentral();
   if (page === 'mensagens') carregarMensagens();
-  if (page === 'chat') chAbrir();
-  else chParar();
   if (page === 'dashboard') { try { avisoMorgana(); carregarHoje(); } catch (e) {} }
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
@@ -4792,10 +4800,34 @@ iniciarPergunta();
 restaurarSessao();
 
 // ── Chat Interno ─────────────────────────────────────────────────────────────
-let CH = { conv: null, ultimo: 0, timer: null, resp: null, lista: [], usuarios: [], ultimoAviso: 0, bloqueio: false };
+
+function chMontar() {
+  if (document.getElementById('ch-dock') || window.MODO_MORGANA) return;
+  const l = document.createElement('div'); l.id = 'ch-launcher'; l.title = 'Chat Interno'; l.innerHTML = '💬<span class="ch-ln" id="ch-ln"></span>'; l.onclick = () => chDock(true);
+  const d = document.createElement('div'); d.id = 'ch-dock';
+  d.innerHTML = `<div class="ch-dock-cab" onclick="chDock(false)"><span>💬 Chat Interno</span><span onclick="event.stopPropagation()"><button class="ch-gr" title="Aumentar / diminuir" onclick="chGrande()">⤢</button><button title="Minimizar" onclick="chDock(false)">—</button></span></div>
+  <div class="ch-box" id="ch-box">
+    <div class="ch-lista"><div class="ch-topo"><button class="btn btn-primary" style="flex:1" onclick="chNova(false)">+ Conversa</button><button class="btn btn-ghost" style="flex:1" onclick="chNova(true)">+ Grupo</button><button class="btn btn-ghost" id="ch-som-btn" style="flex:none;padding:0 10px" title="Som das mensagens (clique para testar)" onclick="chSomAlterna()">🔔</button></div><div class="ch-itens" id="ch-itens"></div></div>
+    <div class="ch-conv" id="ch-conv"><div class="ch-vazio">Escolha uma conversa ou comece uma nova.</div></div>
+  </div>`;
+  document.body.appendChild(l); document.body.appendChild(d);
+  try { CH.grande = localStorage.getItem('abcsam_chat_grande') === '1'; d.classList.toggle('grande', CH.grande); if (localStorage.getItem('abcsam_chat_aberto') === '1') chDock(true); } catch (e) {}
+  chLauncher();
+}
+function chLauncher() { const l = document.getElementById('ch-launcher'); if (l) l.classList.toggle('mostrar', !CH.aberto); }
+function chDock(abrir) {
+  chMontar(); const d = document.getElementById('ch-dock'); if (!d) return;
+  CH.aberto = !!abrir; d.classList.toggle('aberto', CH.aberto); chLauncher();
+  try { localStorage.setItem('abcsam_chat_aberto', CH.aberto ? '1' : '0'); } catch (e) {}
+  if (CH.aberto) { chAbrir(); chBalaoFechar(); } else chParar();
+}
+function chGrande() { CH.grande = !CH.grande; document.getElementById('ch-dock').classList.toggle('grande', CH.grande); try { localStorage.setItem('abcsam_chat_grande', CH.grande ? '1' : '0'); } catch (e) {} }
+function chBalaoFechar() { document.getElementById('ch-pop')?.remove(); }
+let CH = { aberto: false, grande: false, conv: null, ultimo: 0, timer: null, resp: null, lista: [], usuarios: [], ultimoAviso: 0, bloqueio: false };
 function chIni(n) { return String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase(); }
 function chHora(t) { if (!t) return ''; const d = String(t).replace(' ', 'T'); const hoje = new Date().toISOString().slice(0, 10); return (String(t).slice(0, 10) === hoje ? '' : String(t).slice(8, 10) + '/' + String(t).slice(5, 7) + ' ') + String(t).slice(11, 16); }
 async function chAbrir() {
+  chParar();
   await chLista();
   clearInterval(CH.timer);
   CH.timer = setInterval(() => { if (document.hidden) return; chLista(); if (CH.conv) chBuscar(false); }, 4000);
@@ -4893,11 +4925,12 @@ async function chArquivo(inp) {
 // ── Som, balão e aviso de mensagens novas ──
 let CH_AC = null;
 function chSomLigado() { try { return localStorage.getItem('abcsam_chat_som') !== '0'; } catch (e) { return true; } }
-function chSomAlterna() { const on = !chSomLigado(); try { localStorage.setItem('abcsam_chat_som', on ? '1' : '0'); } catch (e) {} chSomBtn(); if (on) chSom('msg'); toast(on ? 'Som das mensagens ligado' : 'Som das mensagens desligado'); }
+function chSomAlterna() { chDestravar(); const on = !chSomLigado(); try { localStorage.setItem('abcsam_chat_som', on ? '1' : '0'); } catch (e) {} chSomBtn(); if (on) { setTimeout(() => chSom('msg'), 80); setTimeout(() => chSom('morgana'), 700); } toast(on ? 'Som ligado. Você ouviu o toque de pessoa e o da Morgana?' : 'Som das mensagens desligado'); }
 function chSomBtn() { const b = document.getElementById('ch-som-btn'); if (b) b.textContent = chSomLigado() ? '🔔' : '🔕'; }
-document.addEventListener('click', () => { try { if (!CH_AC) CH_AC = new (window.AudioContext || window.webkitAudioContext)(); if (CH_AC.state === 'suspended') CH_AC.resume(); } catch (e) {} }, { once: false });
+function chDestravar() { try { if (!CH_AC) CH_AC = new (window.AudioContext || window.webkitAudioContext)(); if (CH_AC.state === 'suspended') CH_AC.resume(); } catch (e) {} }
+['pointerdown', 'keydown', 'touchstart', 'click'].forEach(ev => document.addEventListener(ev, chDestravar, { passive: true }));
 function chSom(tipo) {
-  if (!chSomLigado() || !CH_AC || CH_AC.state !== 'running') return;
+  if (!chSomLigado()) return; chDestravar(); if (!CH_AC || CH_AC.state !== 'running') return;
   const notas = tipo === 'morgana' ? [[523.25, 0], [659.25, .13], [783.99, .26], [1046.5, .39]] : [[880, 0], [1318.5, .11]];
   const t0 = CH_AC.currentTime;
   notas.forEach(([f, d]) => {
@@ -4912,7 +4945,7 @@ function chBalao(u) {
   const mg = u.nome === 'Morgana';
   const el = document.createElement('div'); el.id = 'ch-pop'; el.className = mg ? 'mg' : '';
   el.innerHTML = `<div class="ch-pop-av">${mg ? '🤖' : esc(chIni(u.nome))}</div><div style="min-width:0;flex:1"><div class="ch-pop-n">${mg ? 'Morgana tem um aviso' : esc(u.nome) + ' mandou mensagem'}</div><div class="ch-pop-t">${esc(u.texto)}</div></div><span class="ch-pop-x" onclick="event.stopPropagation();this.parentNode.remove()">✕</span>`;
-  el.onclick = () => { el.remove(); navegarPara('chat'); setTimeout(() => chEntrar(u.conversa_id), 700); };
+  el.onclick = () => { el.remove(); chDock(true); setTimeout(() => { if (u.conversa_id) chEntrar(u.conversa_id); }, 700); };
   document.body.appendChild(el);
   setTimeout(() => { if (el.isConnected) el.remove(); }, 9000);
 }
@@ -4927,13 +4960,15 @@ async function chContar() {
   const l = document.querySelector('.nav-item[data-page="chat"] .nav-label'); if (!l) return;
   let b = document.getElementById('nav-chat-n'); if (!b) { l.insertAdjacentHTML('afterend', '<span id="nav-chat-n" style="display:none;background:#ef4444;color:#fff;border-radius:10px;padding:0 7px;font-size:11px;font-weight:700;margin-left:6px"></span>'); b = document.getElementById('nav-chat-n'); }
   b.textContent = r.nao_lidas || ''; b.style.display = r.nao_lidas ? '' : 'none';
-  chSomBtn();
+  chSomBtn(); chMontar();
+  const ln = document.getElementById('ch-ln'); if (ln) { ln.textContent = r.nao_lidas > 99 ? '99+' : (r.nao_lidas || ''); ln.style.display = r.nao_lidas ? 'flex' : 'none'; }
+  document.getElementById('ch-launcher')?.classList.toggle('tem', !!r.nao_lidas);
   const u = r.ultima;
   if (u && u.id > CH.ultimoAviso) {
-    const vendo = document.getElementById('page-chat')?.classList.contains('active') && CH.conv === u.conversa_id && !document.hidden;
+    const vendo = CH.aberto && CH.conv === u.conversa_id && !document.hidden;
     if (CH.ultimoAviso && !vendo) {
       chSom(u.nome === 'Morgana' ? 'morgana' : 'msg');
-      if (!document.getElementById('page-chat')?.classList.contains('active')) chBalao(u);
+      if (!(CH.aberto && !document.hidden)) chBalao(u);
       if (document.hidden) { chPiscar(r.nao_lidas); if ('Notification' in window && Notification.permission === 'granted') { try { new Notification(u.nome, { body: u.texto }); } catch (e) {} } }
     }
     CH.ultimoAviso = u.id;
