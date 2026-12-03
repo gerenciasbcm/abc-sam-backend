@@ -810,6 +810,12 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 #instalar-faixa { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 9999; background: #1f3a5f; color: #fff; border-radius: 12px; padding: 12px 14px; display: none; gap: 10px; align-items: center; font-size: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.3); }
 #instalar-faixa button { background: #d9822b; color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
 #instalar-faixa .x { background: none; color: #fff; padding: 4px 8px; }
+#btn-instalar { position: fixed; top: 10px; right: 10px; z-index: 9998; display: none; background: #d9822b; color: #fff; border: 0; border-radius: 999px; padding: 10px 16px; font-weight: 700; font-size: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.3); cursor: pointer; }
+.modo-morgana-pagina #btn-instalar { background: #F2B84B; color: #1E1530; }
+@media (max-width: 900px), (pointer: coarse) { #btn-instalar.pode { display: block; } }
+#instalar-ajuda { position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; padding: 20px; }
+#instalar-ajuda .caixa { background: #fff; color: #222; border-radius: 14px; padding: 20px; max-width: 360px; font-size: 15px; line-height: 1.5; }
+#instalar-ajuda button { margin-top: 12px; background: #1f3a5f; color: #fff; border: 0; border-radius: 8px; padding: 9px 18px; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -2930,6 +2936,30 @@ function mostrarFaixaInstalar() {
 async function instalarApp() { if (!_eventoInstalar) return; _eventoInstalar.prompt(); try { await _eventoInstalar.userChoice; } catch (x) {} _eventoInstalar = null; fecharFaixaInstalar(true); }
 function fecharFaixaInstalar(definitivo) { const f = document.getElementById('instalar-faixa'); if (f) f.style.display = 'none'; try { localStorage.setItem('abcsam_instalar_fechado' + (window.MODO_MORGANA ? '_m' : ''), '1'); } catch (x) {} }
 window.addEventListener('load', () => { if (/iphone|ipad|ipod/i.test(navigator.userAgent)) setTimeout(mostrarFaixaInstalar, 1500); });
+function _jaInstalado() { return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone; }
+function prepararBotaoInstalar() {
+  if (_jaInstalado()) return;
+  let b = document.getElementById('btn-instalar');
+  if (!b) {
+    b = document.createElement('button'); b.id = 'btn-instalar'; b.type = 'button';
+    b.textContent = window.MODO_MORGANA ? '⬇ Instalar a Morgana' : '⬇ Instalar o ABC SAM';
+    b.onclick = botaoInstalar; document.body.appendChild(b);
+    if (window.MODO_MORGANA) document.body.classList.add('modo-morgana-pagina');
+  }
+  b.classList.add('pode');
+}
+async function botaoInstalar() {
+  if (_eventoInstalar) { await instalarApp(); return; }
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent), nome = window.MODO_MORGANA ? 'a Morgana' : 'o ABC SAM';
+  let a = document.getElementById('instalar-ajuda');
+  if (!a) { a = document.createElement('div'); a.id = 'instalar-ajuda'; a.onclick = e => { if (e.target === a) a.style.display = 'none'; }; document.body.appendChild(a); }
+  a.innerHTML = `<div class="caixa"><b>Instalar ${nome}</b><br>` + (ios
+    ? 'No iPhone, abra esta página no <b>Safari</b>, toque em <b>Compartilhar</b> (quadrado com seta para cima) e depois em <b>Adicionar à Tela de Início</b>.'
+    : 'Toque nos <b>três pontinhos</b> do Chrome (canto superior direito) e escolha <b>Instalar aplicativo</b> ou <b>Adicionar à tela inicial</b>. Se aparecer só o ABC SAM, saia da página, limpe os dados do site e abra de novo este endereço.') + `<br><button onclick="document.getElementById('instalar-ajuda').style.display='none'">Entendi</button></div>`;
+  a.style.display = 'flex';
+}
+window.addEventListener('load', prepararBotaoInstalar);
+window.addEventListener('appinstalled', () => { const b = document.getElementById('btn-instalar'); if (b) b.remove(); });
 function avisarNovas(msgs, pend, graves) {
   try { document.title = (pend ? `(${pend}) ` : '') + 'ABC SAM — Painel Operacional'; } catch (e) {}
   const ids = new Set(msgs.filter(m => ['nova'].includes(m.status) && m.gravidade !== 'info').map(m => m.id));
