@@ -118,21 +118,27 @@ class Coletor(unittest.TestCase):
         menu = "<table><tr><td onclick=\"parent.parent.abrir('/svctracking/lite/ServiceOrderListLite.jsp')\">SO</td><td onclick=\"parent.parent.abrir('/svctracking/monitor/SVCJobSummarybyStatus.jsp')\">Mon</td></tr></table>"
         lista = '<input name="status1" value=""><input name="req_date_to1"><input name="req_date_from1"><script>var jsonObj=null;function displaySearch(){var s=document.getElementsByName("status1")[0].value;setTimeout(function(){jsonObj={etSvcInfo:parent.DADOS[s]};},120);}</script>'
         monitor = '<table><tr><td>Total</td><td>0-1</td><td>31-60</td></tr><tr><td>3</td><td>2</td><td>1</td></tr><tr><td>Status</td><td>Motivo</td><td>Total</td></tr></table><script>function displaySearch(){}</script>'
-        pagina = """<html><body><iframe id="f0"></iframe><iframe id="f1"></iframe><script>
-        window.DADOS = { '': [{service_order_no:'41001',asc_job_no:'186.359',request_date:'11.28.2026',model:'SM-A556',serial_no:'R1',customer_name:' Ana ',status_desc:'Pendente',reason_desc:'Peça',anticipated_date:'00.00.0000',wty_type:'Em garantia',service_type_desc:'Balcão'}],
+        # GSPN de mentira com endereços de verdade; começa na tela de Estoque (que também tem displaySearch) e a tela
+        # pedida demora 1,5 s para chegar — foi assim que a primeira leitura real falhou em 03/12
+        estoque = '<p>Estoque</p><script>function displaySearch(){} function gridDraw(){}</script>'
+        pagina = """<html><body><iframe id="f0" src="/menuwrap"></iframe><iframe id="f1" src="/invmgnt/inv/StockOverview.jsp"></iframe><script>
+        window.DADOS = { '': [{service_order_no:'41001',asc_job_no:'186.359',request_date:'11.28.2026',model:'SM-A556',serial_no:'R1',customer_name:' Ana ',status_desc:'Pendente',reason_desc:'Peça',anticipated_date:'00.00.0000',wty_type:'Em garantia',service_type_desc:'CI'}],
           ST010: [{service_order_no:'41002',request_date:'12.01.2026',status_desc:'Técnico designado',customer_name:'Bia'}], ST015: [],
           ST025: [{service_order_no:'41001',request_date:'11.28.2026',status_desc:'Pendente',customer_name:'Ana'}], ST030: [{service_order_no:'41003',status_desc:'Produto Entregue'}],
           ST035: [{service_order_no:'41004',request_date:'12.02.2026',status_desc:'Reparo Completo',customer_name:'Caio'}] };
         window.cliques = [];
-        function escreve(doc, html) { doc.open(); doc.write(html); doc.close(); }
-        window.abrir = function (c) { window.cliques.push(c); escreve(document.getElementById('f1').contentDocument, c.includes('ServiceOrderListLite') ? LISTA : MONITOR); };
-        const LISTA = __LISTA__, MONITOR = __MONITOR__;
-        const d0 = document.getElementById('f0').contentDocument; escreve(d0, '<iframe id="m"></iframe>');
-        escreve(d0.getElementById('m').contentDocument, __MENU__);
-        </script></body></html>""".replace("__LISTA__", _j.dumps(lista).replace("</", "<\\/")).replace("__MONITOR__", _j.dumps(monitor).replace("</", "<\\/")).replace("__MENU__", _j.dumps(menu))
+        window.abrir = function (c) { window.cliques.push(c); document.getElementById('f1').src = c; };
+        </script></body></html>"""
+        import time as _t
+        paginas = {"/gspn/operate.do": pagina, "/menuwrap": '<iframe id="m" src="/menu"></iframe>', "/menu": menu,
+                   "/invmgnt/inv/StockOverview.jsp": estoque, "/svctracking/lite/ServiceOrderListLite.jsp": lista, "/svctracking/monitor/SVCJobSummarybyStatus.jsp": monitor}
+        def serve(route):
+            caminho = route.request.url.split("gspn.test", 1)[1].split("?")[0]
+            if "svctracking" in caminho: _t.sleep(1.5)
+            route.fulfill(status=200, content_type="text/html; charset=utf-8", body="<html><body>" + paginas.get(caminho, "") + "</body></html>")
         with sync_playwright() as p:
             br = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
-            pg = br.new_page(); pg.set_content(pagina); pg.wait_for_timeout(600)
+            pg = br.new_page(); pg.route("**/*", serve); pg.goto("https://gspn.test/gspn/operate.do"); pg.wait_for_timeout(800)
             pg.add_script_tag(content=js)
             r = pg.evaluate("() => window.__abcsamColetar({esperaMenu: 300, esperaBusca: 3000, pausa: 50})")
             salvou = pg.evaluate("() => window.cliques")

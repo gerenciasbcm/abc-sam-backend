@@ -16,7 +16,8 @@ window.__abcsamColetar = async function (op) {
     const campo = n => { const d = area().document; return (d.getElementsByName(n)[0]) || d.getElementById(n); };
     if (!abrir('/svctracking/lite/ServiceOrderListLite.jsp')) return { erro: 'não achei a tela de Service Orders no menu do GSPN' };
     await dorme(op.esperaMenu);
-    if (!(await ate(() => typeof area().displaySearch === 'function', 15000))) return { erro: 'a tela de Service Orders não carregou' };
+    // espera a tela CERTA: a anterior (ex.: Estoque) também tem displaySearch e enganava a leitura (falha real de 03/12)
+    if (!(await ate(() => area().location.pathname.includes('ServiceOrderListLite') && typeof area().displaySearch === 'function' && !!campo('status1'), 20000))) return { erro: 'a tela de Service Orders não carregou' };
     const todas = {}; const porStatus = {};
     for (const st of [null, 'ST010', 'ST015', 'ST025', 'ST030', 'ST035']) {
       if (st) { const s = campo('status1'); if (!s) return { erro: 'campo de status não encontrado' }; s.value = st; }
@@ -46,7 +47,7 @@ window.__abcsamColetar = async function (op) {
     try {
       if (abrir('/svctracking/monitor/SVCJobSummarybyStatus.jsp')) {
         await dorme(op.esperaMenu);
-        if (await ate(() => typeof area().displaySearch === 'function', 10000)) {
+        if (await ate(() => area().location.pathname.includes('SVCJobSummarybyStatus') && typeof area().displaySearch === 'function', 15000)) {
           area().displaySearch(); await dorme(op.esperaMenu);
           // a tabela do topo tem uma linha de títulos que começa com "Total" e, logo abaixo, a linha dos números: o total é a 1ª célula dela
           const trs = [...area().document.querySelectorAll('tr')].filter(t => t.cells && t.cells.length > 1);
@@ -56,7 +57,7 @@ window.__abcsamColetar = async function (op) {
         }
       }
     } catch (e) {}
-    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.1.0' };
+    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.1.1' };
   } catch (e) { return { erro: 'falha na leitura: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -73,7 +74,7 @@ window.__abcsamEstoque = async function (op) {
     if (!td) return { erro: 'não achei a tela de Estoque Geral no menu do GSPN' };
     td.click(); await dorme(op.esperaMenu);
     const area = () => window.frames[1];
-    if (!(await ate(() => typeof area().displaySearch === 'function' && typeof area().gridDraw === 'function', 15000))) return { erro: 'a tela de Estoque Geral não carregou' };
+    if (!(await ate(() => area().location.pathname.includes('StockOverview') && typeof area().displaySearch === 'function' && typeof area().gridDraw === 'function', 20000))) return { erro: 'a tela de Estoque Geral não carregou' };
     const linhas = () => [...area().document.querySelectorAll('tr')].filter(t => t.cells && t.cells.length === 16 && /^\d{2}\.\d{2}\.\d{4}$/.test((t.cells[15].innerText || '').trim()));
     const total = () => { const m = /Total Search\s*:\s*([\d,]+)/.exec(area().document.body.innerText || ''); return m ? parseInt(m[1].replace(/,/g, ''), 10) : null; };
     area().displaySearch(0, 0);
@@ -86,6 +87,6 @@ window.__abcsamEstoque = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque incompleto: li ${lista.length} de ${n} peças` };
-    return { itens: lista, total: n, versao: '1.1.0' };
+    return { itens: lista, total: n, versao: '1.1.1' };
   } catch (e) { return { erro: 'falha na leitura do estoque: ' + (e && e.message ? e.message : e) }; }
 };
