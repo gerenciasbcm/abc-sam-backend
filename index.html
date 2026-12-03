@@ -1939,6 +1939,32 @@ function abrirIdentificar(mes) {
   renderGerenciar();
 }
 
+// Aba antiga da planilha, mostrada de forma legível: blocos separados, títulos em destaque, só as colunas que têm conteúdo.
+function gradeArquivoHtml(linhas) {
+  const vazio = c => c === null || c === undefined || String(c).trim() === '';
+  const blocos = []; let atual = [];
+  (linhas || []).forEach(r => { const row = (r || []).map(c => (c === null || c === undefined ? '' : String(c).trim())); if (row.every(vazio)) { if (atual.length) blocos.push(atual); atual = []; } else atual.push(row); });
+  if (atual.length) blocos.push(atual);
+  const ehNum = t => /^[-−]?\s*(R\$\s*)?[-−]?[\d.]+(,\d+)?%?$/.test(t) && /\d/.test(t);
+  let h = '<div style="margin-top:10px;max-height:70vh;overflow:auto;padding-right:4px">';
+  blocos.forEach(b => {
+    const cols = []; for (let c = 0; c < Math.max(...b.map(r => r.length)); c++) if (b.some(r => !vazio(r[c]))) cols.push(c);
+    const unica = r => r.filter(c => !vazio(c)).length === 1;
+    if (b.length === 1 && unica(b[0])) { h += `<div style="font-size:14px;font-weight:600;margin:16px 0 6px">${esc(b[0].find(c => !vazio(c)))}</div>`; return; }
+    h += '<div style="overflow-x:auto;margin:6px 0 14px;border:1px solid var(--border);border-radius:8px"><table class="data-table" style="width:100%;border-collapse:collapse"><tbody>';
+    b.forEach((r, i) => {
+      if (unica(r)) { h += `<tr><td colspan="${cols.length}" style="font-weight:600;background:var(--surface2);padding:8px 12px;white-space:normal">${esc(r.find(c => !vazio(c)))}</td></tr>`; return; }
+      const cab = i === 0;
+      h += '<tr' + (cab ? ' style="background:var(--surface2)"' : '') + '>' + cols.map(c => {
+        const t = r[c] || ''; const longo = t.length > 48;
+        return `<td style="padding:7px 12px;vertical-align:top;${longo ? 'min-width:240px;max-width:420px;white-space:normal' : 'white-space:nowrap'};${cab ? 'font-weight:600;' : ''}${!cab && ehNum(t) ? 'text-align:right;font-variant-numeric:tabular-nums' : ''}">${esc(t)}</td>`;
+      }).join('') + '</tr>';
+    });
+    h += '</tbody></table></div>';
+  });
+  return h + '</div>';
+}
+
 async function gerItens(mes, corpo) {
   invalidarMes(mes);
   const d = await carregarMes(mes);
@@ -1949,7 +1975,7 @@ async function gerItens(mes, corpo) {
     try {
       const aba = 'CUSTO OPERACIONAL ' + MESES_ROT[+mes.slice(5)].toUpperCase();
       const a = await sb('/rest/v1/fech_arquivo?select=valores&aba=eq.' + encodeURIComponent(aba));
-      if (a[0]) arq = '<div style="overflow-x:auto;max-height:420px;margin-top:10px"><table class="data-table"><tbody>' + a[0].valores.map(r => '<tr>' + r.map(c => `<td style="white-space:normal">${esc(c)}</td>`).join('') + '</tr>').join('') + '</tbody></table></div>';
+      if (a[0]) arq = gradeArquivoHtml(a[0].valores);
     } catch (e) {}
     html += `<div class="info-card" style="margin-bottom:14px"><div class="info-card-title">${d.resumo.itens_a_identificar || 0} itens a identificar — ${esc(DASH_MONTH_LABELS[mes] || mes)} (layout antigo)</div><p style="font-size:13px;color:var(--text2);margin:6px 0 0">Este mês veio da planilha no formato antigo, só com o resumo. Abaixo está a aba original preservada, para você identificar cada item. Para registrar a identificação no banco, use <b>+ Adicionar</b> em "Pendências / para decidir" ou nos blocos abaixo.</p>${arq}</div>`;
   } else if (pend.length) {
