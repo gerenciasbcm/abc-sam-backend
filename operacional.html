@@ -3753,6 +3753,7 @@ function aplicarTema(t) {
   if (t === 'escuro') document.documentElement.setAttribute('data-tema', 'escuro'); else document.documentElement.removeAttribute('data-tema');
   try { localStorage.setItem('abcsam_tema', t); } catch (e) {}
   const b = document.getElementById('btn-tema'); if (b) { b.textContent = t === 'escuro' ? '☀️' : '🌙'; b.title = t === 'escuro' ? 'Mudar para o modo claro' : 'Mudar para o modo noturno'; b.setAttribute('aria-label', b.title); }
+  try { const f = document.querySelector('#fechamento-box iframe'); if (f && f.contentWindow) f.contentWindow.postMessage({ type: 'abc-tema', tema: t }, location.origin); } catch (e) {}
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = t === 'escuro' ? '#10171D' : (window.MODO_MORGANA ? '#1E1530' : '#1f3a5f');
 }
 window.addEventListener('load', () => {

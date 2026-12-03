@@ -705,6 +705,27 @@ html.embed .badge-red   { background:#FDECEF; color:#B42336; }
 html.embed .badge-amber { background:#FFF4DC; color:#9A5B00; }
 html.embed .badge-blue  { background:#EAF0FF; color:#2243C9; }
 html.embed .stat-value.blue { color:#2954E5; }
+/* Modo escuro do fechamento embutido: segue o botão de tema do painel */
+html.embed.escuro { color-scheme:dark;
+  --samsung-blue:#6C8BFF; --samsung-blue-lt:#8AA2FF; --samsung-blue-dk:#4D6BE0;
+  --samsung-grey1:#172029; --samsung-grey2:#1C2732; --samsung-grey3:#223040; --samsung-grey4:#37495A;
+  --samsung-grey5:#7F8C99; --samsung-grey6:#A9B4C0; --samsung-line:#2A3846; --samsung-white:#E6EBF0;
+  --green:#5AD6A0; --red:#FF8E9C; --amber:#F2B84B;
+  --bg:#0E1318; --surface:#172029; --surface2:#1C2732; --border:#2A3846; --accent:#6C8BFF;
+  --text:#E6EBF0; --text2:#A9B4C0; --text3:#7F8C99; }
+html.embed.escuro .stat-card, html.embed.escuro .table-wrap, html.embed.escuro .info-card, html.embed.escuro .semana-card, html.embed.escuro .lucro-real-pill,
+html.embed.escuro .table-header-bar { background:#172029; border-color:#2A3846; box-shadow:0 1px 2px rgba(0,0,0,.4); }
+html.embed.escuro .stat-card:hover, html.embed.escuro .semana-card:hover { box-shadow:0 8px 20px -6px rgba(0,0,0,.5); border-color:#37495A; }
+html.embed.escuro .semana-card.active { background:#1B2A4A; border-color:#34508F; }
+html.embed.escuro .data-table th { background:#1C2732; color:#7F8C99; }
+html.embed.escuro .data-table td { border-bottom-color:#223040; }
+html.embed.escuro .data-table tr:hover td { background:#1C2732; }
+html.embed.escuro .select-styled, html.embed.escuro .table-search, html.embed.escuro .btn-page, html.embed.escuro .despesas-toggle,
+html.embed.escuro input, html.embed.escuro select, html.embed.escuro textarea { background:#1C2732; border-color:#37495A; color:#E6EBF0; }
+html.embed.escuro .badge-red   { background:#3C1B22; color:#FF8E9C; }
+html.embed.escuro .badge-amber { background:#3C2F10; color:#F2B84B; }
+html.embed.escuro .badge-blue  { background:#1B2A4A; color:#9DB2FF; }
+html.embed.escuro .stat-value.blue { color:#8AA2FF; }
 @media (max-width:900px) { html.embed .main { padding:20px 14px 40px; } }
 
 body.somente-leitura .nav-item[data-page="gerenciar"]{display:none}
@@ -1050,6 +1071,11 @@ const SB_URL = 'https://davnzhbpotqsxlrvkwgh.supabase.co';
 const SB_KEY = 'sb_publishable_14bBtrhvpFBJdow_QYWT1Q_ILh6Dorl';
 const SESS_KEY = 'abcsam_fech_sb';
 const EMBED = new URLSearchParams(location.search).get('embed') === '1' && window.parent !== window;
+function aplicarTemaEmbed(t) { document.documentElement.classList.toggle('escuro', t === 'escuro'); }
+if (EMBED) {
+  try { aplicarTemaEmbed(localStorage.getItem('abcsam_tema')); } catch (e) {}
+  window.addEventListener('message', (ev) => { if (ev.origin === location.origin && ev.data && ev.data.type === 'abc-tema') aplicarTemaEmbed(ev.data.tema); });
+}
 let currentUser = null;
 let SB = null;     // sessão {access_token, refresh_token, expires_at, user}
 let PERFIL = null; // 'admin' | 'leitura'
