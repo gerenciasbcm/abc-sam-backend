@@ -327,10 +327,13 @@ RE_AVISO_LEGAL = re.compile(r"confidencial|reproduzid|autoriza[cç][aã]o expres
 def regras_do_documento(texto, limite=12):
     """Frases do informativo que dizem o que a Samsung exige (prazo, obrigação, proibição). Só leitura."""
     out, vistos = [], set()
-    for fr in re.split(r"(?<=[.;!?])\s+|\n+", texto or ""):
+    t = re.sub(r"\n{2,}", "\n\n", texto or "")
+    t = re.sub(r"(?<!\n)\n(?!\n)", " ", t)                              # junta linhas quebradas do PDF
+    t = re.sub(r"\s+(?=(?:\d{1,2}\)|\[\d{4}\]|•)\s*)", "\n", t)       # itens numerados começam nova frase
+    for fr in re.split(r"(?<=[.;!?])\s+|\n+", t):
         fr = re.sub(r"\s+", " ", fr).strip(" -•*\t")
         fr = re.sub(r"^(importante|aten[cç][aã]o|observa[cç][aã]o|nota)\s*:\s*", "", fr, flags=re.I)
-        if RE_AVISO_LEGAL.search(fr):
+        if RE_AVISO_LEGAL.search(fr) or (fr[:1].islower()):   # aviso legal ou pedaço de frase
             continue
         if not 40 <= len(fr) <= 300 or not RE_FORTE.search(fr) or not RE_REGRA.search(fr):
             continue
