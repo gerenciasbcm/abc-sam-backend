@@ -168,6 +168,11 @@ CREATE TABLE IF NOT EXISTS ssam_leituras (
     id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT NOT NULL, total INTEGER, novas INTEGER, saidas INTEGER,
     sem_gspn INTEGER, escopo_completo INTEGER, usuario_id INTEGER
 );
+CREATE TABLE IF NOT EXISTS gspn_contatos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, so_nro TEXT NOT NULL, usuario_id INTEGER, resultado TEXT NOT NULL,
+    obs TEXT, criado_em TEXT NOT NULL DEFAULT (datetime('now','-3 hours'))
+);
+CREATE INDEX IF NOT EXISTS ix_gspn_contatos_so ON gspn_contatos (so_nro, id);
 CREATE TABLE IF NOT EXISTS feriados_extra (
     data TEXT PRIMARY KEY, descricao TEXT NOT NULL, criado_por INTEGER,
     criado_em TEXT NOT NULL DEFAULT (datetime('now'))
@@ -644,6 +649,11 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                    (agora(), len(os_in), novas, atual, saidas, atrasadas, novas_pend, pecas_atual,
                     int(body.get("devolucoes_atencao") or 0), body.get("mensagem"), ex))
         db.commit()
+        try:   # resumo da manhã no Teams (se o gerente configurou); nunca atrapalha a leitura
+            import notificacoes
+            notificacoes.enviar_resumo_diario(db, datetime.now(BRT).strftime("%Y-%m-%d"), SETOR_SQL)
+        except Exception:
+            pass
         return jsonify({"execucao_id": ex, "total_os_consultadas": len(os_in), "novas_os": novas, "os_atualizadas": atual,
                         "os_saidas_pendentes": saidas, "os_atrasadas": atrasadas, "pecas_atualizadas": pecas_atual,
                         "os_ativas_no_abc_sam": total_os}), 201
@@ -1173,6 +1183,16 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             m["a_fazer"] += 1 if r["situacao"] == "A fazer" else 0
             if not setor or r["setor"] == setor:
                 itens.append(r)
+        try:
+            cont = {}
+            for c in db.execute("SELECT so_nro, resultado, criado_em FROM gspn_contatos ORDER BY id").fetchall():
+                d = cont.setdefault(c["so_nro"], {"n": 0, "seguidas": 0, "ultimo": None, "resultado": None})
+                d["n"] += 1; d["ultimo"] = c["criado_em"]; d["resultado"] = c["resultado"]
+                d["seguidas"] = d["seguidas"] + 1 if c["resultado"] == "sem_resposta" else 0
+            for r in itens:
+                r["contatos"] = cont.get(r["so_nro"])
+        except Exception:
+            pass
         ult = db.execute("SELECT concluida_em FROM gspn_execucoes WHERE status='ok' ORDER BY id DESC LIMIT 1").fetchone()
         for k, m in resumo.items():
             m["minhas"] = sum(1 for r in itens if r["setor"] == k and r["responsavel_id"] == g.usuario_id) if not setor else 0
@@ -1354,6 +1374,52 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             db.execute("UPDATE gspn_os SET garantia='LP' WHERE so_nro=?", (so,))
         db.commit()
         return jsonify({"lp": len(lp)})
+
+    RESULTADOS_CONTATO = {"falei": "Falei com o cliente", "sem_resposta": "Sem resposta", "recado": "Deixei recado", "agendado": "Combinei data/retirada", "recusou": "Cliente recusou"}
+
+    def _acesso_os(db, so_nro):
+        o = db.execute(f"SELECT {SETOR_SQL} AS setor FROM gspn_os o WHERE so_nro=?", (so_nro,)).fetchone()
+        if not o:
+            return None, (jsonify({"erro": "OS não encontrada"}), 404)
+        if o["setor"] not in _setores_do_perfil(g.perfil):
+            return None, (jsonify({"erro": "Acesso negado para este setor"}), 403)
+        return o, None
+
+    @app.route("/api/gspn/os/<so_nro>/contato", methods=["POST"])
+    @requer_auth()
+    def gspn_contato_registrar(so_nro):
+        """Registra uma tentativa de contato com o cliente (ligação, mensagem). Só anotação interna: nada vai ao GSPN."""
+        db = get_db()
+        _o, erro = _acesso_os(db, so_nro)
+        if erro:
+            return erro
+        b = request.get_json(silent=True) or {}
+        res = b.get("resultado")
+        if res not in RESULTADOS_CONTATO:
+            return jsonify({"erro": "Resultado inválido"}), 400
+        obs = (b.get("obs") or "").strip()[:300] or None
+        db.execute("INSERT INTO gspn_contatos (so_nro, usuario_id, resultado, obs) VALUES (?,?,?,?)", (so_nro, g.usuario_id, res, obs))
+        # o contato conta como atualização da OS (tira da lista de "sem movimento")
+        db.execute("""INSERT INTO gspn_trabalho (so_nro, atualizado_por, atualizado_em) VALUES (?,?,?)
+                      ON CONFLICT(so_nro) DO UPDATE SET atualizado_por=excluded.atualizado_por, atualizado_em=excluded.atualizado_em""", (so_nro, g.usuario_id, agora()))
+        db.commit()
+        seg = 0
+        for c in db.execute("SELECT resultado FROM gspn_contatos WHERE so_nro=? ORDER BY id DESC", (so_nro,)).fetchall():
+            if c["resultado"] != "sem_resposta":
+                break
+            seg += 1
+        return jsonify({"ok": True, "sem_resposta_seguidas": seg})
+
+    @app.route("/api/gspn/os/<so_nro>/contatos", methods=["GET"])
+    @requer_auth()
+    def gspn_contato_listar(so_nro):
+        db = get_db()
+        _o, erro = _acesso_os(db, so_nro)
+        if erro:
+            return erro
+        rows = db.execute("""SELECT c.id, c.resultado, c.obs, c.criado_em, u.nome FROM gspn_contatos c LEFT JOIN usuarios u ON u.id=c.usuario_id
+                             WHERE c.so_nro=? ORDER BY c.id DESC LIMIT 30""", (so_nro,)).fetchall()
+        return jsonify({"contatos": [dict(r, texto=RESULTADOS_CONTATO.get(r["resultado"], r["resultado"])) for r in rows]})
 
     @app.route("/api/gspn/fila/<so_nro>", methods=["PATCH"])
     @requer_auth()

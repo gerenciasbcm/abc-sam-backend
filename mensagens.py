@@ -107,6 +107,15 @@ def _candidatas(db, uid, perfil, nome, hoje, setor_sql):
                         "corpo": f"{p}, quando o cliente some, a OS fica parada e o prazo corre. Um novo contato hoje costuma destravar.",
                         "passos": ["Ligue ou mande mensagem ao cliente", "Registre o contato na situação da OS", "Sem resposta após novas tentativas, combine com o gerente o que fazer"],
                         "linhas": [f"{r['so_nro']} · {r['cliente'] or '—'} · {r['modelo'] or '—'}" for r in c[:3]], "pagina": "fila", "sub": sub or ""})
+        ns = previsao._q(db, """SELECT c.so_nro FROM gspn_contatos c JOIN gspn_trabalho t ON t.so_nro=c.so_nro JOIN gspn_os o ON o.so_nro=c.so_nro
+            WHERE o.ativa=1 AND t.responsavel_id=? AND c.resultado='sem_resposta'
+            AND c.id > COALESCE((SELECT MAX(x.id) FROM gspn_contatos x WHERE x.so_nro=c.so_nro AND x.resultado<>'sem_resposta'), 0) GROUP BY c.so_nro HAVING COUNT(*)>=3""", uid)
+        if ns:
+            out.append({"chave": "contato_sem_resposta", "tipo": "contato_sem_resposta", "gravidade": "atencao",
+                        "titulo": f"{len(ns)} cliente(s) sem resposta após 3 tentativas",
+                        "corpo": f"{p}, você já tentou várias vezes e o cliente não respondeu. Insistir do mesmo jeito costuma não resolver; é hora de mudar a abordagem ou escalar.",
+                        "passos": ["Tente outro canal (mensagem, e-mail) e outro horário", "Se continuar sem resposta, toque em Preciso de ajuda para o gerente decidir", "Registre a nova tentativa na OS"],
+                        "linhas": [f"OS {r['so_nro']}" for r in ns[:4]], "pagina": "fila", "sub": sub or ""})
         if len(cz["vencida_sem_toque"]) >= 3:
             c = cz["vencida_sem_toque"]
             out.append({"chave": "vencida_sem_toque", "tipo": "vencida_sem_toque", "gravidade": "grave" if len(c) >= 8 else "atencao",

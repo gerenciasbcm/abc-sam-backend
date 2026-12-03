@@ -54,6 +54,11 @@ def analisar_pessoa(db, uid, hoje):
             m, c = modelos.most_common(1)[0]
             out["hipoteses"].append(f"{c} OS vencidas são do mesmo modelo ({m}): pode faltar a mesma peça ou haver um procedimento repetido travando.")
             out["dicas"].append(f"Faça um único pedido de peça para as {c} OS do {m} e trate todas na mesma rodada.")
+    sem = previsao._q(db, """SELECT c.so_nro, SUM(1) n FROM gspn_contatos c JOIN gspn_trabalho t ON t.so_nro=c.so_nro WHERE t.responsavel_id=? AND c.resultado='sem_resposta'
+        AND c.id > COALESCE((SELECT MAX(x.id) FROM gspn_contatos x WHERE x.so_nro=c.so_nro AND x.resultado<>'sem_resposta'), 0) GROUP BY c.so_nro HAVING n>=3""", uid)
+    if sem:
+        out["hipoteses"].append(f"{len(sem)} OS têm 3 ou mais tentativas seguidas sem resposta do cliente: insistir pelo mesmo canal provavelmente não vai funcionar.")
+        out["dicas"].append("Mude o canal (ligação, mensagem, e-mail) e o horário; se ainda assim não responder, leve ao gerente para decidir o próximo passo.")
     cli = Counter(r["cliente"] for r in rows if r["cliente"])
     rep = [c for c, n in cli.items() if n >= 2]
     if rep:

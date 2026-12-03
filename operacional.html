@@ -1182,6 +1182,8 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
           <button class="btn" onclick="carregarSync()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>Atualizar</button>
         </div>
         <div id="sync-aviso"></div>
+        <div class="panel" style="margin-bottom:14px"><div class="panel-head"><div><div class="panel-title">Resumo da manhã no Teams</div><div class="panel-sub">A Morgana posta no canal do Teams depois da leitura do GSPN (uma vez por dia útil)</div></div></div>
+          <div class="panel-body" id="teams-config"></div></div>
         <div class="stats-row" id="sync-stats"></div>
         <div class="dash-grid">
           <div class="panel wide"><div class="panel-head"><div><div class="panel-title">Mudanças da última consulta</div><div class="panel-sub">Comparativo com a consulta anterior</div></div></div><div class="panel-body" id="sync-eventos"></div></div>
@@ -2380,7 +2382,10 @@ function renderFila() {
         ${i.atualizado_por ? `<div class="text-sm text-muted">${esc(i.atualizado_por)} · ${fmtDH(i.atualizado_em)}</div>` : ''}</td>
     </tr>
     <tr class="sug-row ${i.atrasada ? 'atrasada' : ''}"><td colspan="${USUARIO.perfil === 'admin' ? 7 : 6}">${celulaSugestao(i)}
-        <label class="fila-obs text-sm"><b>Observação</b><input type="text" class="form-input" maxlength="500" value="${esc(i.obs || '')}" placeholder="Anotação interna (não altera o GSPN)" onchange="salvarFila('${esc(i.so_nro)}','obs',this.value,this)"></label></td></tr>`).join('') + '</tbody></table></div>';
+        <label class="fila-obs text-sm"><b>Observação</b><input type="text" class="form-input" maxlength="500" value="${esc(i.obs || '')}" placeholder="Anotação interna (não altera o GSPN)" onchange="salvarFila('${esc(i.so_nro)}','obs',this.value,this)"></label>
+        <div class="text-sm" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><b>Contato com o cliente:</b>
+          ${[['falei','Falei'],['sem_resposta','Sem resposta'],['recado','Deixei recado'],['agendado','Combinei data'],['recusou','Recusou']].map(c => `<button type="button" class="btn" style="padding:3px 9px" onclick="registrarContato('${esc(i.so_nro)}','${c[0]}')">${c[1]}</button>`).join('')}
+          <span id="ct-${esc(i.so_nro)}" class="text-muted">${i.contatos ? `${i.contatos.n} registro(s); último: ${esc({falei:'falei',sem_resposta:'sem resposta',recado:'recado',agendado:'combinou data',recusou:'recusou'}[i.contatos.resultado] || '')} em ${fmtDH(i.contatos.ultimo)}${i.contatos.seguidas >= 3 ? ' — ' + i.contatos.seguidas + ' sem resposta seguidas' : ''}` : 'nenhum registro'}</span></div></td></tr>`).join('') + '</tbody></table></div>';
 }
 async function salvarFila(so, campo, valor, el) {
   try {
@@ -2760,6 +2765,7 @@ async function checarMensagens(abrir) {
     (r.resolvidas_agora || []).forEach(t => toast('Resolvido: ' + t + '. Parabéns!'));
     if (abrir && r.graves) toast(`Morgana: ${r.graves} aviso(s) grave(s) esperando por você.`, 'erro');
     avisoMorgana();
+    avisarNovas(_msgs, r.pendentes, r.graves);
     return r;
   } catch (e) { return null; }
 }
@@ -2774,8 +2780,9 @@ async function carregarMensagens() {
 }
 function desenharMensagens() {
   const box = document.getElementById('msg-lista'); if (!box) return;
-  if (!_msgs.length) { box.innerHTML = '<div class="panel"><div class="panel-body">Nada pendente por aqui. Eu volto a avisar se aparecer algo.</div></div>'; return; }
-  box.innerHTML = _msgs.map(m => {
+  const barra = `<div style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn" onclick="alternarNotificacoes()">${notificacoesAtivas() ? 'Desligar notificações neste aparelho' : 'Ativar notificações neste aparelho'}</button><span class="text-sm text-muted">Com o painel aberto em outra aba, eu aviso quando surgir algo importante.</span></div>`;
+  if (!_msgs.length) { box.innerHTML = barra + '<div class="panel"><div class="panel-body">Nada pendente por aqui. Eu volto a avisar se aparecer algo.</div></div>'; return; }
+  box.innerHTML = barra + _msgs.map(m => {
     const fim = m.status === 'resolvida';
     const passos = (m.passos || []).map((s, i) => `<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" ${(m.feitos || []).includes(i) ? 'checked' : ''} ${fim ? 'disabled' : ''} onchange="msgAcao(${m.id},'passo',${i})"><span>${esc(s)}</span></label>`).join('');
     const linhas = (m.linhas || []).map(l => `<div class="text-sm" style="padding:4px 0;border-top:1px solid var(--line,#eee)">${esc(l)}</div>`).join('');
@@ -2812,6 +2819,63 @@ async function carregarHoje() {
   }
   box.innerHTML = h;
 }
+
+
+async function registrarContato(so, resultado) {
+  try {
+    const r = await api('POST', '/api/gspn/os/' + encodeURIComponent(so) + '/contato', { resultado });
+    const el = document.getElementById('ct-' + so);
+    if (el) el.textContent = 'Contato registrado' + (r.sem_resposta_seguidas >= 3 ? ` — ${r.sem_resposta_seguidas} sem resposta seguidas: tente outro canal ou avise o gerente` : '');
+    toast('Contato registrado.');
+  } catch (e) { toast(e.message, 'erro'); }
+}
+
+
+async function carregarTeams() {
+  const box = document.getElementById('teams-config'); if (!box) return;
+  let s; try { s = await api('GET', '/api/morgana/teams'); } catch (e) { box.textContent = ''; return; }
+  box.innerHTML = s.configurado
+    ? `<div class="text-sm">Conectado a <b>${esc(s.destino)}</b>${s.ultimo_envio ? ` · último resumo: ${esc(s.ultimo_envio.slice(8, 10) + '/' + s.ultimo_envio.slice(5, 7))}` : ''}</div>
+       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" onclick="testarTeams(false)">Enviar teste</button><button class="btn" onclick="testarTeams(true)">Enviar resumo agora</button><button class="btn" onclick="removerTeams()">Desconectar</button></div>`
+    : `<div class="text-sm" style="margin-bottom:8px">No Teams, no canal da loja: <b>Mais opções (…) → Workflows → "Publicar em um canal quando uma solicitação de webhook for recebida"</b>. Copie o link gerado e cole aqui.</div>
+       <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="teams-url" class="form-input" style="flex:1;min-width:240px" placeholder="https://…webhook / powerplatform…"><button class="btn btn-primary" onclick="salvarTeams()">Conectar</button></div>
+       <div class="text-sm text-muted" style="margin-top:8px">O resumo leva números e nomes da equipe, sem dados pessoais de clientes.</div>`;
+}
+async function salvarTeams() {
+  const url = (document.getElementById('teams-url') || {}).value || '';
+  try { await api('POST', '/api/morgana/teams', { url }); toast('Teams conectado. Envie um teste para conferir.'); carregarTeams(); } catch (e) { toast(e.message, 'erro'); }
+}
+async function testarTeams(resumo) {
+  try { const r = await api('POST', '/api/morgana/teams/testar', { resumo }); toast(r.mensagem || 'Enviado.'); carregarTeams(); } catch (e) { toast(e.message, 'erro'); }
+}
+async function removerTeams() {
+  if (!confirm('Desconectar o Teams? O resumo da manhã deixa de ser enviado.')) return;
+  try { await api('DELETE', '/api/morgana/teams'); carregarTeams(); } catch (e) { toast(e.message, 'erro'); }
+}
+
+// ── Notificações do aplicativo: avisos novos chamam a atenção mesmo com outra aba aberta ──
+let _notifVistas = null;
+function notificacoesAtivas() { try { return localStorage.getItem('abcsam_notif') === '1' && 'Notification' in window && Notification.permission === 'granted'; } catch (e) { return false; } }
+async function alternarNotificacoes() {
+  if (!('Notification' in window)) { toast('Este navegador não permite notificações.', 'erro'); return; }
+  if (notificacoesAtivas()) { try { localStorage.setItem('abcsam_notif', '0'); } catch (e) {} toast('Notificações desligadas.'); desenharMensagens(); return; }
+  const perm = await Notification.requestPermission();
+  if (perm === 'granted') { try { localStorage.setItem('abcsam_notif', '1'); } catch (e) {} toast('Notificações ligadas neste aparelho.'); new Notification('Morgana', { body: 'Pronto! Eu aviso quando surgir algo importante para você.' }); }
+  else toast('Permissão negada no navegador.', 'erro');
+  desenharMensagens();
+}
+function avisarNovas(msgs, pend, graves) {
+  try { document.title = (pend ? `(${pend}) ` : '') + 'ABC SAM — Painel Operacional'; } catch (e) {}
+  const ids = new Set(msgs.filter(m => ['nova'].includes(m.status) && m.gravidade !== 'info').map(m => m.id));
+  if (_notifVistas === null) { _notifVistas = ids; return; }   // primeira leitura: só guarda
+  const novas = msgs.filter(m => ids.has(m.id) && !_notifVistas.has(m.id));
+  _notifVistas = ids;
+  if (novas.length && notificacoesAtivas() && document.hidden) {
+    const n = new Notification(novas.length === 1 ? 'Morgana: ' + novas[0].titulo : `Morgana: ${novas.length} avisos novos`, { body: novas[0].corpo || '', tag: 'abcsam-avisos' });
+    n.onclick = () => { window.focus(); navegarPara('mensagens'); n.close(); };
+  }
+}
+setInterval(() => { if (typeof USUARIO !== 'undefined' && USUARIO && document.getElementById('app-screen') && document.getElementById('app-screen').style.display !== 'none') checarMensagens(false); }, 180000);
 
 async function msgAcao(id, acao, valor) {
   try {
@@ -3636,6 +3700,7 @@ const EV_ROTULO = {
 };
 function fmtDH(d) { if (!d) return '—'; const [a, h] = d.split(' '); return fmtData(a) + (h ? ' ' + h.slice(0, 5) : ''); }
 async function carregarSync() {
+  try { carregarTeams(); } catch (e) {}
   document.getElementById('sync-eventos').innerHTML = skeleton(4);
   try {
     const [ex, rel, fer] = await Promise.all([api('GET', '/api/sync/execucoes'), api('GET', '/api/sync/relatorio'), api('GET', '/api/feriados')]);

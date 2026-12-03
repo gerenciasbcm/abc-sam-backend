@@ -134,6 +134,46 @@ class Previsao(unittest.TestCase):
         rep = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "por que?"}).get_json()
         self.assertIn("última leitura", rep["resposta"])
 
+    def test_contato_com_cliente(self):
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            db.execute("INSERT OR REPLACE INTO gspn_os (so_nro, cliente, modelo, status, app_data, ativa, area_auto) VALUES ('K1','Zé','SM-K','Aguardando cliente',?,1,'inhome')", (dia(2),))
+            db.execute("INSERT OR REPLACE INTO gspn_trabalho (so_nro, responsavel_id, situacao) VALUES ('K1', ?, 'A fazer')", (self.cid,))
+            db.commit()
+        u = "/api/gspn/os/K1/contato"
+        self.assertEqual(self.c.post(u, headers=self.h["carlos"], json={"resultado": "xx"}).status_code, 400)
+        for _ in range(3):
+            r = self.c.post(u, headers=self.h["carlos"], json={"resultado": "sem_resposta"})
+        self.assertEqual(r.status_code, 200, r.get_json())
+        self.assertEqual(r.get_json()["sem_resposta_seguidas"], 3)
+        self.assertEqual(len(self.c.get(u.replace("contato", "contatos"), headers=self.h["carlos"]).get_json()["contatos"]), 3)
+        ms = self.c.get("/api/morgana/mensagens", headers=self.h["carlos"]).get_json()["mensagens"]
+        self.assertIn("contato_sem_resposta", {m["tipo"] for m in ms})
+        self.assertEqual(self.c.post("/api/gspn/os/NAOEXISTE/contato", headers=self.h["carlos"], json={"resultado": "falei"}).status_code, 404)
+
+    def test_teams_so_gerente_e_so_enderecos_aceitos(self):
+        e = "/api/morgana/teams"
+        self.assertEqual(self.c.get(e, headers=self.h["carlos"]).status_code, 403)
+        self.assertEqual(self.c.post(e, headers=self.h["carlos"], json={"url": "https://x.webhook.office.com/a"}).status_code, 403)
+        self.assertEqual(self.c.post(e, headers=self.h["admin"], json={"url": "https://evil.example.com/hook"}).status_code, 400)
+        self.assertEqual(self.c.post(e, headers=self.h["admin"], json={"url": "http://x.webhook.office.com/a"}).status_code, 400)
+        self.assertEqual(self.c.post("/api/morgana/teams/testar", headers=self.h["admin"], json={}).status_code, 400)
+        r = self.c.post(e, headers=self.h["admin"], json={"url": "https://contoso.webhook.office.com/webhookb2/segredo"})
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("segredo", str(r.get_json()))
+        self.assertEqual(self.c.delete(e, headers=self.h["admin"]).status_code, 200)
+        self.assertFalse(self.c.get(e, headers=self.h["admin"]).get_json()["configurado"])
+
+    def test_resumo_da_manha_monta_texto(self):
+        with self.app.app.app_context():
+            import notificacoes
+            titulo, linhas = notificacoes.resumo_manha(self.app.get_db(), HOJE, "o.area_auto")
+            self.assertIn("Morgana", titulo)
+            self.assertTrue(linhas)
+            self.assertEqual(notificacoes.enviar_resumo_diario(self.app.get_db(), HOJE, "o.area_auto")[0], False)
+            c = notificacoes.montar_cartao("t", ["a"], "r")
+            self.assertEqual(c["attachments"][0]["content"]["type"], "AdaptiveCard")
+
     def test_correcao_vai_para_aprovacao(self):
         self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "quantas OS vencidas tem"})
         r = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "errado, o certo é: confira também as agendadas para hoje"}).get_json()

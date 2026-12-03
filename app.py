@@ -20,6 +20,7 @@ import morgana_voz
 import cerebro
 import mensagens
 import previsao
+import notificacoes
 import evolucao
 import observador
 import busca
@@ -1578,6 +1579,41 @@ def morgana_hoje():
     if g.perfil == "admin":
         r.update(previsao.resumo_equipe(db, brt))
     return jsonify(r)
+
+@app.route("/api/morgana/teams", methods=["GET"])
+@requer_auth("admin")
+def teams_estado():
+    return jsonify(notificacoes.estado(get_db()))
+
+@app.route("/api/morgana/teams", methods=["POST"])
+@requer_auth("admin")
+def teams_configurar():
+    db = get_db(); b = request.get_json(silent=True) or {}
+    url = (b.get("url") or "").strip()
+    if not notificacoes.url_valida(url):
+        return jsonify({"erro": "Link não aceito. Cole o endereço do webhook do canal do Teams (Workflows)."}), 400
+    notificacoes.put(db, "teams_webhook", url)
+    return jsonify({"ok": True, **notificacoes.estado(db)})
+
+@app.route("/api/morgana/teams", methods=["DELETE"])
+@requer_auth("admin")
+def teams_remover():
+    db = get_db(); notificacoes.put(db, "teams_webhook", None); notificacoes.put(db, "teams_ultimo_envio", None)
+    return jsonify({"ok": True})
+
+@app.route("/api/morgana/teams/testar", methods=["POST"])
+@requer_auth("admin")
+def teams_testar():
+    db = get_db(); brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+    b = request.get_json(silent=True) or {}
+    url = notificacoes.get(db, "teams_webhook")
+    if not url:
+        return jsonify({"erro": "Configure o Teams primeiro."}), 400
+    if b.get("resumo"):
+        ok, msg = notificacoes.enviar_resumo_diario(db, brt, sync_gspn.SETOR_SQL, forcar=True)
+    else:
+        ok, msg = notificacoes.enviar_teams(url, "Morgana · teste de conexão", ["Se você está vendo esta mensagem, o Teams está conectado ao ABC SAM."], "Mensagem de teste.")
+    return jsonify({"ok": ok, "mensagem": msg}), (200 if ok else 502)
 
 @app.route("/api/pergunta/deixar", methods=["POST"])
 @requer_auth()
