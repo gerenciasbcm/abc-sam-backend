@@ -1831,7 +1831,16 @@ function iniciarApp() {
   salvarSessao();
   construirSidebar();
   if (window.MODO_MORGANA) { document.body.classList.add('modo-morgana'); navegarPara('morgana'); }
-  else navegarPara('dashboard');
+  else {   // F5 volta para a mesma tela (a página fica no endereço, depois do #)
+    let alvo = ['dashboard', ''];
+    try {
+      const h = decodeURIComponent((location.hash || '').replace(/^#/, '')).split('/');
+      const pg = h[0], sb = h[1] || '';
+      const existe = pg && document.getElementById('page-' + pg) && [...document.querySelectorAll('.nav-item')].some(el => el.dataset.page === pg);
+      if (existe) alvo = [pg, sb];
+    } catch (e) {}
+    navegarPara(alvo[0], alvo[1]);
+  }
   try { boasVindas(); } catch (e) {}
   try { checarMensagens(true); } catch (e) {}
 }
@@ -1969,6 +1978,7 @@ function navegarPara(page, sub = '') {
   }
   _paginaAtual = page;
   _subAtual    = sub;
+  if (!window.MODO_MORGANA) { try { history.replaceState(null, '', '#' + encodeURIComponent(page) + (sub ? '/' + encodeURIComponent(sub) : '')); } catch (e) {} }
 
   // Marcar ativo na sidebar
   document.querySelectorAll('.nav-item').forEach(el => {
