@@ -201,6 +201,14 @@ class Previsao(unittest.TestCase):
         finally:
             mensagens._agora_brt = orig
 
+    def test_aplicativo_instalavel_usa_o_mesmo_painel(self):
+        m = self.c.get("/manifest.webmanifest"); self.assertEqual(m.status_code, 200)
+        self.assertEqual(m.get_json()["start_url"], "/painel")
+        self.assertEqual(self.c.get("/sw.js").status_code, 200)
+        self.assertEqual(self.c.get("/pwa/icone-192.png").status_code, 200)
+        self.assertEqual(self.c.get("/pwa/../app.py").status_code, 404)
+        self.assertIn(b"manifest.webmanifest", self.c.get("/painel").data)
+
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
         self.assertTrue(ps)

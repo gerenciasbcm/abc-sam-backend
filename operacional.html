@@ -4,6 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>ABC SAM — Painel Operacional</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#1f3a5f">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="apple-touch-icon" href="/pwa/icone-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -2888,10 +2892,18 @@ async function alternarNotificacoes() {
   if (!('Notification' in window)) { toast('Este navegador não permite notificações.', 'erro'); return; }
   if (notificacoesAtivas()) { try { localStorage.setItem('abcsam_notif', '0'); } catch (e) {} toast('Notificações desligadas.'); desenharMensagens(); return; }
   const perm = await Notification.requestPermission();
-  if (perm === 'granted') { try { localStorage.setItem('abcsam_notif', '1'); } catch (e) {} toast('Notificações ligadas neste aparelho.'); new Notification('Morgana', { body: 'Pronto! Eu aviso quando surgir algo importante para você.' }); }
+  if (perm === 'granted') { try { localStorage.setItem('abcsam_notif', '1'); } catch (e) {} toast('Notificações ligadas neste aparelho.'); mostrarNotificacao('Morgana', 'Pronto! Eu aviso quando surgir algo importante para você.'); }
   else toast('Permissão negada no navegador.', 'erro');
   desenharMensagens();
 }
+async function mostrarNotificacao(titulo, corpo) {
+  try {
+    const reg = ('serviceWorker' in navigator) ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg) { await reg.showNotification(titulo, { body: corpo, tag: 'abcsam-avisos', icon: '/pwa/icone-192.png' }); return; }
+    const n = new Notification(titulo, { body: corpo, tag: 'abcsam-avisos' }); n.onclick = () => { window.focus(); navegarPara('mensagens'); n.close(); };
+  } catch (e) {}
+}
+if ('serviceWorker' in navigator) { window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); }); }
 function avisarNovas(msgs, pend, graves) {
   try { document.title = (pend ? `(${pend}) ` : '') + 'ABC SAM — Painel Operacional'; } catch (e) {}
   const ids = new Set(msgs.filter(m => ['nova'].includes(m.status) && m.gravidade !== 'info').map(m => m.id));
@@ -2899,8 +2911,7 @@ function avisarNovas(msgs, pend, graves) {
   const novas = msgs.filter(m => ids.has(m.id) && !_notifVistas.has(m.id));
   _notifVistas = ids;
   if (novas.length && notificacoesAtivas() && document.hidden) {
-    const n = new Notification(novas.length === 1 ? 'Morgana: ' + novas[0].titulo : `Morgana: ${novas.length} avisos novos`, { body: novas[0].corpo || '', tag: 'abcsam-avisos' });
-    n.onclick = () => { window.focus(); navegarPara('mensagens'); n.close(); };
+    mostrarNotificacao(novas.length === 1 ? 'Morgana: ' + novas[0].titulo : `Morgana: ${novas.length} avisos novos`, novas[0].corpo || '');
   }
 }
 setInterval(() => { if (typeof USUARIO !== 'undefined' && USUARIO && document.getElementById('app-screen') && document.getElementById('app-screen').style.display !== 'none') checarMensagens(false); }, 180000);

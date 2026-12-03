@@ -1,0 +1,2 @@
+{"name":"ABC SAM — Painel e Morgana","short_name":"ABC SAM","start_url":"/painel","scope":"/","display":"standalone","background_color":"#1f3a5f","theme_color":"#1f3a5f","lang":"pt-BR",
+ "icons":[{"src":"/pwa/icone-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},{"src":"/pwa/icone-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}

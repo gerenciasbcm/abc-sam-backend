@@ -1834,6 +1834,24 @@ def painel_html():
     r.headers["Cache-Control"] = "no-cache"
     return r
 
+@app.route("/manifest.webmanifest", methods=["GET"])
+def pwa_manifest():
+    r = send_from_directory(os.path.join(_BASE_DIR, "static_pwa"), "manifest.webmanifest", mimetype="application/manifest+json")
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+@app.route("/sw.js", methods=["GET"])
+def pwa_sw():
+    r = send_from_directory(os.path.join(_BASE_DIR, "static_pwa"), "sw.js", mimetype="application/javascript")
+    r.headers["Cache-Control"] = "no-cache"; r.headers["Service-Worker-Allowed"] = "/"
+    return r
+
+@app.route("/pwa/<path:nome>", methods=["GET"])
+def pwa_arquivo(nome):
+    if nome not in ("icone-192.png", "icone-512.png"):
+        return jsonify({"erro": "não encontrado"}), 404
+    return send_from_directory(os.path.join(_BASE_DIR, "static_pwa"), nome)
+
 @app.route("/index.html", methods=["GET"])
 def fechamento_html():
     r = send_from_directory(_BASE_DIR, "index.html")
