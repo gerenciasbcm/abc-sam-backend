@@ -1396,6 +1396,10 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
         <div id="mgp-hero-pensei"></div>
         <div id="mg-refl-painel" style="max-width:1040px"><div id="mg-refl"></div></div>
       </div>
+      <div class="page" id="page-inteligencia">
+        <div id="mgp-hero-intel"></div>
+        <div id="mg-intel" style="max-width:1180px"></div>
+      </div>
       <!-- ── Diário da Morgana (ciclo de vida, objetivos, lições) ── -->
       <div class="page" id="page-diario">
         <div id="mgp-hero-dia"></div>
@@ -2250,6 +2254,7 @@ function construirSidebar() {
     { icon:'alert',     label:'Avisos',         page:'mensagens' },
   ];
   morgana.push({ icon:'os', label:'Biblioteca', page:'biblioteca' });
+  if (p === 'admin') morgana.push({ icon:'chart', label:'Inteligência', page:'inteligencia' });
   if (p === 'admin') morgana.push({ icon:'morgana', label:'Reflexões', page:'pensei' });
   if (p === 'admin') morgana.push({ icon:'tarefas', label:'Diário', page:'diario' });
   if (['admin','estoque','balcao'].includes(p)) morgana.push({ icon:'estoque', label:'Aparelhos e peças', page:'radar' });
@@ -2361,6 +2366,7 @@ function navegarPara(page, sub = '') {
   if (page === 'biblioteca') mgBib();
   if (page === 'diario')    mgDiario();
   if (page === 'pensei')    mgReflexoes();
+  if (page === 'inteligencia') mgIntel();
   if (page === 'tarefas')   carregarTarefas();
   if (page === 'ordens')    carregarOrdens(sub);
   if (page === 'estoque')   carregarEstoque();
@@ -4976,6 +4982,47 @@ async function chContar() {
 }
 setInterval(() => { if (typeof USUARIO !== 'undefined' && USUARIO && document.getElementById('app-screen') && document.getElementById('app-screen').style.display !== 'none') chContar(); }, 5000);
 setTimeout(() => { try { if (USUARIO) { chContar(); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } } catch (e) {} }, 4000);
+
+// ── Inteligência da Morgana (vigia, conformidade das OS, alertas) ──
+async function mgIntel(rodar) {
+  const box = document.getElementById('mg-intel'); if (!box) return;
+  let p; try { p = rodar ? (await api('POST', '/api/morgana/inteligencia/rodar')).painel : await api('GET', '/api/morgana/inteligencia'); } catch (e) { box.innerHTML = '<div class="panel"><div class="panel-body">' + esc(e.message) + '</div></div>'; return; }
+  const c = p.conformidade, tot = c.conforme + c.pendente + c.divergencia || 1;
+  const pc = n => Math.round(n * 100 / tot);
+  const hero = document.getElementById('mgp-hero-intel');
+  const quando = p.minutos_desde == null ? 'ainda não rodei' : (p.minutos_desde < 1 ? 'agora mesmo' : 'há ' + p.minutos_desde + ' min');
+  if (hero) hero.innerHTML = mgHero('Inteligência da Morgana', `Eu vigio as OS sozinha no servidor: a cada ${p.intervalo_min} min enquanto alguém usa o painel, e uma vez por dia quando não há ninguém. Última verificação: ${quando}.`,
+    [{ n: p.achados_abertos, l: 'alertas abertos', alerta: p.achados_abertos > 0 }, { n: pc(c.conforme) + '%', l: 'OS conformes' }, { n: p.online, l: 'online agora' }], `<button class="mgp-ouro" onclick="mgIntel(true)">Verificar agora</button>`);
+  const card = (n, l) => `<div class="panel" style="flex:1;min-width:150px;margin:0"><div class="panel-body" style="padding:12px 14px"><div style="font-size:22px;font-weight:700">${n}</div><div style="font-size:12px;color:var(--text2)">${l}</div></div></div>`;
+  const cor = { grave: '#ef4444', atencao: '#f59e0b', info: '#3b82f6' };
+  const evid = e => Object.entries(e || {}).map(([k, v]) => `<b>${esc(k)}:</b> ${esc(Array.isArray(v) ? v.join(', ') : v)}`).join(' · ');
+  box.innerHTML = `
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+    ${card(esc(p.status), 'status da vigia')}${card(p.vigias_hoje, 'verificações hoje')}${card(p.os_analisadas, 'OS analisadas na última')}${card(c.divergencia, 'OS com possível divergência')}
+    ${card(p.achados_resolvidos, 'alertas já resolvidos')}${card(p.chat_intervencoes, 'intervenções no chat')}${card(p.nao_soube_7d + ' de ' + p.perguntas_7d, 'perguntas sem resposta (7 dias)')}${card(p.tempo_medio_ms == null ? '—' : (p.tempo_medio_ms / 1000).toFixed(1) + ' s', 'tempo médio de resposta')}
+    ${card(p.falhas, 'falhas de processamento')}${card(p.ia_externa_hoje, 'chamadas de IA externa hoje')}${card(p.conhecimento.documentos + ' docs · ' + p.conhecimento.regras_aprendidas + ' regras', 'base de conhecimento')}
+  </div>
+  <div class="panel"><div class="panel-header"><div class="panel-title">Conformidade das OS com a Samsung</div></div><div class="panel-body">
+    <div style="display:flex;height:16px;border-radius:8px;overflow:hidden;background:var(--surface3)"><div style="width:${pc(c.conforme)}%;background:#22c55e"></div><div style="width:${pc(c.pendente)}%;background:#94a3b8"></div><div style="width:${pc(c.divergencia)}%;background:#ef4444"></div></div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:13px"><span>🟢 ${c.conforme} conformes</span><span>⚪ ${c.pendente} não consegui validar</span><span>🔴 ${c.divergencia} com possível divergência</span>
+    <a href="#" onclick="mgIntelOS('divergencia');return false">ver as divergentes</a><a href="#" onclick="mgIntelOS('pendente');return false">ver as não validadas</a></div>
+    <div style="font-size:12px;color:var(--text2);margin-top:8px">Confiro prazo, status, motivo e preenchimento. Custo: ${esc(p.custo)}</div><div id="mg-intel-os"></div></div></div>
+  <div class="panel"><div class="panel-header"><div class="panel-title">O que identifiquei sozinha</div></div><div class="panel-body">
+    ${p.achados.length ? p.achados.map(a => `<div style="border-left:4px solid ${cor[a.gravidade] || '#94a3b8'};padding:10px 12px;margin-bottom:12px;background:var(--surface2);border-radius:8px">
+      <div style="font-weight:700">${esc(a.identifiquei)}${a.estado === 'aceito' ? ' <span style="font-size:11px;color:#22c55e">· em andamento</span>' : ''}${a.vezes > 1 ? ` <span style="font-size:11px;color:var(--text2)">· voltou ${a.vezes}x</span>` : ''}</div>
+      <div style="font-size:13px;margin-top:6px"><b>Por que isso importa:</b> ${esc(a.importa)}</div>
+      <div style="font-size:13px;margin-top:4px"><b>O que recomendo:</b> ${esc(a.recomendo)}</div>
+      <div style="font-size:12px;margin-top:4px;color:var(--text2)"><b>Evidências:</b> ${evid(a.evidencias)} · fonte: ${esc(a.fonte || '')} · confiança ${esc(a.confianca || '')}</div>
+      <div style="margin-top:8px;display:flex;gap:8px">${a.estado === 'aberto' ? `<button class="btn btn-primary" onclick="mgIntelDec(${a.id},'aceitar')">Vamos resolver</button>` : ''}<button class="btn btn-ghost" onclick="mgIntelDec(${a.id},'descartar')">Não é problema</button></div></div>`).join('') : 'Nada preocupante agora. Continuo de olho.'}
+    <div style="font-size:12px;color:var(--text2)">Cada alerta aparece uma vez só e fecha sozinho quando o problema some dos dados.</div></div></div>
+  <div class="panel"><div class="panel-header"><div class="panel-title">O que eu ainda não consigo (sem enrolar)</div></div><div class="panel-body"><ul style="margin:0;padding-left:18px;font-size:13px">${p.limites.map(l => `<li style="margin-bottom:6px">${esc(l)}</li>`).join('')}</ul>
+    ${p.nao_soube.length ? `<div style="font-size:13px;margin-top:10px"><b>Últimas perguntas que não soube responder:</b> ${p.nao_soube.map(esc).join(' · ')}</div>` : ''}</div></div>`;
+}
+async function mgIntelDec(id, acao) { try { await api('POST', '/api/morgana/vigia/alertas/' + id, { acao }); mgIntel(); } catch (e) { toast(e.message, 'erro'); } }
+async function mgIntelOS(estado) {
+  const el = document.getElementById('mg-intel-os'); let r; try { r = await api('GET', '/api/morgana/conformidade?estado=' + estado); } catch (e) { return; }
+  el.innerHTML = `<div style="max-height:360px;overflow:auto;margin-top:10px"><table class="table" style="width:100%;font-size:13px"><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Status</th><th>O que encontrei</th></tr></thead><tbody>${r.itens.map(i => `<tr><td>${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td>${esc(i.status || '—')}</td><td>${i.itens.map(x => esc(x.texto)).join('<br>')}</td></tr>`).join('') || '<tr><td colspan="5">Nenhuma.</td></tr>'}</tbody></table></div>`;
+}
 </script>
 </body>
 </html>

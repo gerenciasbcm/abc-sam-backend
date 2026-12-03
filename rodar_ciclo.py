@@ -13,3 +13,8 @@ if __name__ == "__main__":
         print("vida", vida.ciclo(db, (_dt.datetime.utcnow() - _dt.timedelta(hours=3)).strftime("%Y-%m-%d"), "agendado"))
     except Exception as e:
         print("vida falhou:", e)
+    try:
+        import inteligencia
+        print("vigia", inteligencia.vigiar(db, "agendado"))
+    except Exception as e:
+        print("vigia falhou:", e)

@@ -20,6 +20,7 @@ import morgana_voz
 import cerebro
 import mensagens
 import chat
+import inteligencia
 import previsao
 import notificacoes
 import evolucao
@@ -2213,6 +2214,7 @@ def _chat_morgana(db, texto, cid):
 
 
 chat.registrar(app, get_db, requer_auth, rows_to_list, os.path.join(os.path.dirname(DB_PATH), "chat_arquivos"), _chat_morgana)
+inteligencia.registrar(app, get_db, requer_auth, DB_PATH)
 
 # ─── Health check ─────────────────────────────────────────────────────────────
 @app.route("/api/health", methods=["GET"])

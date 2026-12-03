@@ -1,0 +1,45 @@
+"""Vigia da Morgana: conformidade das OS, achados sem repetição, fechamento automático e painel."""
+import os, sys, unittest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_seguranca import carregar_app
+
+
+class Intel(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app, _ = carregar_app()
+        c = cls.c = cls.app.app.test_client()
+        cls.h = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"usuario": "admin", "senha": "Teste#12345"}).get_json()["token"]}
+
+    def test_vigia_conformidade_achados(self):
+        import datetime as dt
+        velha = (dt.date.today() - dt.timedelta(days=20)).isoformat(); nova = dt.date.today().isoformat()
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            for so, st, cr, mod in (("9001", "Reparo Completo", velha, "S23"), ("9002", "Reparo", nova, "S24"), ("9003", "Reparo", nova, "")):
+                db.execute("INSERT OR REPLACE INTO gspn_os (so_nro, cliente, modelo, serie, status, motivo, criado, garantia, tipo_servico, ativa) VALUES (?,?,?,?,?,?,?,?,?,1)",
+                           (so, "Ana", mod, "R58X", st, "m", cr, "LP", "Balcão"))
+            db.commit()
+        self.assertEqual(self.c.get("/api/morgana/inteligencia").status_code, 401)
+        r = self.c.post("/api/morgana/inteligencia/rodar", headers=self.h).get_json()
+        self.assertTrue(r["ok"]); self.assertEqual(r["os_analisadas"], 3); self.assertEqual(r["divergencias"], 2)
+        p = r["painel"]
+        self.assertEqual(p["conformidade"], {"conforme": 1, "pendente": 0, "divergencia": 2})
+        chaves = {a["chave"] for a in p["achados"]}
+        self.assertIn("conf_entrega7", chaves); self.assertIn("conf_incompleta", chaves)
+        a = next(x for x in p["achados"] if x["chave"] == "conf_entrega7")
+        self.assertIn("9001", a["evidencias"]["os"]); self.assertTrue(a["importa"] and a["recomendo"])
+        # rodar de novo não duplica
+        r2 = self.c.post("/api/morgana/inteligencia/rodar", headers=self.h).get_json()
+        self.assertEqual(r2["achados_novos"], 0)
+        self.assertEqual(self.c.post(f"/api/morgana/vigia/alertas/{a['id']}", headers=self.h, json={"acao": "aceitar"}).status_code, 200)
+        # problema some dos dados -> achado fecha sozinho
+        with self.app.app.app_context():
+            db = self.app.get_db(); db.execute("UPDATE gspn_os SET ativa=0 WHERE so_nro='9001'"); db.commit()
+        r3 = self.c.post("/api/morgana/inteligencia/rodar", headers=self.h).get_json()
+        self.assertGreaterEqual(r3["resolvidos"], 1)
+        self.assertNotIn("conf_entrega7", {x["chave"] for x in r3["painel"]["achados"]})
+        d = self.c.get("/api/morgana/conformidade?estado=divergencia", headers=self.h).get_json()["itens"]
+        self.assertEqual([x["so_nro"] for x in d], ["9003"])
+        self.c.post("/api/pergunta", headers=self.h, json={"texto": "Quais OS vencem hoje?"})
+        self.assertGreaterEqual(self.c.get("/api/morgana/inteligencia", headers=self.h).get_json()["respostas_medidas"], 1)
