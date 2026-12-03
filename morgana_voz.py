@@ -45,7 +45,7 @@ def conversar(texto, nome, perfil, hora, dia_iso=""):
     # Saudação (só quando a frase é basicamente a saudação)
     if len(t) <= 28 and re.fullmatch(r"(oi+|ola+|e ai|eae|opa|bom dia|boa tarde|boa noite|hey|salve|oie)( morgana)?( tudo bem)?\??", t):
         base = _periodo(hora)
-        return {"ok": True, "tipo": "conversa", "resposta": _pick([
+        return {"ok": True, "tipo": "conversa", "saudacao": True, "resposta": _pick([
             f"{base}{quem}! Estou por aqui. Quer que eu faça o resumo do dia ou prefere perguntar alguma coisa?",
             f"{base}{quem}! Bora ver o que merece atenção hoje? É só pedir o resumo do dia.",
             f"{base}{quem}! Pode mandar a pergunta que eu corro nos dados."], sem)}

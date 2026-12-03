@@ -50,3 +50,45 @@ class Voz(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Cerebro(unittest.TestCase):
+    def test_base_entende_o_sentido(self):
+        import cerebro
+        for q, trecho in [("por que minha os sumiu", "Três causas"), ("como faço pra mudar a senha", "senha"), ("cliente tá reclamando que demora", "calma"),
+                          ("a peça veio errada", "Não use a peça"), ("o painel altera o gspn?", "Nada"), ("como cadastro um usuario", "Usuários")]:
+            r, _ = cerebro.responder_conhecimento(q)
+            self.assertTrue(r and trecho in r["resposta"], q)
+
+    def test_nao_inventa_fora_do_assunto(self):
+        import cerebro
+        for q in ["qual o horario da pizzaria", "quem é o presidente", "receita de bolo"]:
+            r, _ = cerebro.responder_conhecimento(q)
+            self.assertIsNone(r, q)
+
+    def test_contas_e_datas(self):
+        import cerebro
+        self.assertIn("34,50", cerebro.conta("quanto é 15% de 230")["resposta"])
+        self.assertIn("300", cerebro.conta("quanto é 1200/4")["resposta"])
+        self.assertIsNone(cerebro.conta("quanto é __import__('os')"))
+        self.assertIn("05/12/2026", cerebro.datas("quando vence uma os lp aberta hoje", "2026-12-02")["resposta"])
+        self.assertIn("11/12/2026", cerebro.datas("daqui a 7 dias uteis", "2026-12-02")["resposta"])
+        self.assertIn("24 dias", cerebro.datas("quantos dias entre 01/12 e 25/12", "2026-12-02")["resposta"])
+
+    def test_proximo_passo(self):
+        import cerebro
+        self.assertIn("entregue", cerebro.proximo_passo("Reparo Completo"))
+        self.assertIn("Reconheça", cerebro.proximo_passo("Reconhecimento(ASC)"))
+
+    def test_endpoint_ensinar_diagnostico_e_kb(self):
+        app, _ = carregar_app()
+        c = app.app.test_client()
+        h = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"usuario": "admin", "senha": "Teste#12345"}).get_json()["token"]}
+        p = lambda t: c.post("/api/pergunta", headers=h, json={"texto": t}).get_json()
+        self.assertIn("Aprendi", p("ensine: qual o ramal do estoque = Ramal 204")["resposta"])
+        self.assertIn("204", p("qual o ramal do estoque")["resposta"])
+        self.assertEqual(p("diagnóstico do sistema")["tipo"], "diagnostico")
+        self.assertIn("34,50", p("quanto é 15% de 230")["resposta"])
+        self.assertIn("Nada", p("o painel altera o gspn?")["resposta"])
+        r = p("ensine: x = y y y y")
+        self.assertTrue(r["ok"] or "Não consegui" in r["resposta"])

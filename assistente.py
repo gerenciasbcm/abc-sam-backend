@@ -313,6 +313,11 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
             return {"ok": True, "resposta": f"Não achei a OS {m.group(1)} entre as pendentes do GSPN. Ela pode já ter sido concluída ou ainda não ter sido lida."}
         nome = SETORES_NOME.get(r["setor"], r["setor"])
         txt = f"OS {r['so_nro']}: {r['cliente'] or '—'}, {r['modelo'] or '—'}. Fila: {nome}. Status {r['status'] or '—'}" + (f" ({r['motivo']})" if r["motivo"] else "") + f". Atendimento previsto: {r['app_data'] or 'sem data'}." + (lambda a: f" Cor: {a[0]}." if a else "")(cor_ensinada(db, r["modelo"]))
+        try:
+            import cerebro
+            txt += " Próximo passo: " + cerebro.proximo_passo(r["status"], r["motivo"], r["setor"], r["tipo_servico"])
+        except Exception:
+            pass
         return {"ok": True, "resposta": txt}
 
     # OS pelo nome do cliente ou modelo: "OS da Maria", "cliente João", "modelo S911"
@@ -365,6 +370,15 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
             rows = db.execute(f"SELECT so_nro, cliente, modelo, status, app_data {base} AND app_data IS NOT NULL AND app_data < ? ORDER BY app_data LIMIT 8", [hoje_brt]).fetchall()
             return {"ok": True, "resposta": f"{n} OS estão com a data de atendimento vencida. Mostrando as 8 mais antigas.", "itens": _itens(rows)}
 
+    try:
+        import cerebro
+        kb, sug = cerebro.responder_conhecimento(texto)
+        if kb:
+            return kb
+        if sug:
+            return {"ok": False, "resposta": "Ainda não entendi essa pergunta.", "quis_dizer": sug}
+    except Exception:
+        pass
     return {"ok": False, "resposta": "Ainda não entendi essa pergunta. Tente algo como: " + "; ".join(SUGESTOES[:3]) + ". Se for assunto de fora do sistema, escreva \"pesquise no Google ...\"."}
 
 

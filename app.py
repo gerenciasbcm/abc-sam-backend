@@ -17,6 +17,7 @@ from flask import Flask, request, jsonify, g, send_from_directory, send_file
 import jwt as pyjwt
 import assistente
 import morgana_voz
+import cerebro
 import evolucao
 import observador
 import busca
@@ -1400,9 +1401,43 @@ def pergunta():
     hora_brt = (datetime.utcnow() - timedelta(hours=3)).hour
     conv = morgana_voz.conversar(texto, nome, g.perfil, hora_brt, brt)
     if conv:
+        if conv.get("saudacao"):
+            try:
+                _obs = [o for o in observador.observar(db, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL) if o["titulo"] != "Nada urgente agora"]
+                if _obs:
+                    conv["resposta"] += f" Já que está aqui: o mais importante agora é \"{_obs[0]['titulo']}\"."
+            except Exception:
+                pass
         conv["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
         db.commit()
         return jsonify(conv)
+    # Comando do gerente: "ensine: pergunta = resposta" (já vale na hora, só para admin)
+    mt = re.match(r"^\s*(?:ensine|aprenda|memorize)\s*:?\s*(.{4,200}?)\s*(?:=>|->|=)\s*(.{4,700})$", texto, re.I | re.S)
+    if mt:
+        if g.perfil != "admin":
+            return jsonify({"ok": False, "resposta": "Só o gerente pode me ensinar direto. Você pode marcar Não ajudou e sugerir a resposta certa: ela vai para aprovação."})
+        rid = assistente.propor_regra(db, g.usuario_id, mt.group(1), mt.group(2))
+        if rid:
+            assistente.decidir_regra(db, rid, "aprovar", g.usuario_id)
+            db.commit()
+            return jsonify({"ok": True, "tipo": "conversa", "resposta": f"Aprendi, {nome.split(' ')[0] or 'chefe'}! Daqui para frente, quando perguntarem \"{mt.group(1).strip()}\", eu respondo isso. Você pode desfazer em Memória da Morgana."})
+        return jsonify({"ok": False, "resposta": "Não consegui guardar. Escreva assim: ensine: pergunta = resposta."})
+    # Contas e datas
+    cd = cerebro.conta(texto) or cerebro.datas(texto, brt)
+    if cd:
+        cd["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False); db.commit()
+        return jsonify(morgana_voz.temperar(cd, nome, brt))
+    # Diagnóstico do sistema
+    if any(x in morgana_voz._n(texto) for x in [morgana_voz._n(y) for y in cerebro.GATILHOS_DIAGNOSTICO]):
+        d = cerebro.diagnostico(db, brt, sync_gspn.SETOR_SQL, g.perfil)
+        d["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False); db.commit()
+        return jsonify(d)
+    # Perguntas de "como/por que/o que fazer": a base de conhecimento vem antes dos números
+    if re.match(r"^\s*(como|por que|porque|pq|o que (e|eh|significa|faco|fazer|devo|fazemos)|o que e|quando|posso|devo|qual a diferenca|quem (pode|ve|acessa)|onde)\b", morgana_voz._n(texto)):
+        kb, _sug = cerebro.responder_conhecimento(texto)
+        if kb and not observador.pede_resumo(texto):
+            kb["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False); db.commit()
+            return jsonify(kb)
     # Pergunta de continuação ("e no MX?"): reaproveita a pergunta anterior desta pessoa, trocando só o setor
     try:
         tn = morgana_voz._n(texto)
