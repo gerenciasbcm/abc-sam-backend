@@ -1120,6 +1120,7 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
             <button type="button" id="mg-instalar" class="mg-instalar" onclick="location.href='/morgana/?instalar=1'" style="display:none">📲 Baixar só a Morgana no celular</button>
           </section>
           <aside class="mg-lado">
+            <div class="panel" id="mg-refl-painel" style="display:none"><div class="panel-head"><div><div class="panel-title">O que eu pensei</div><div class="panel-sub">Minhas metas, hipóteses e sugestões. Eu só sugiro; você decide.</div></div><button class="btn" onclick="mgReflexoes(true)">Pensar agora</button></div><div class="panel-body" id="mg-refl"></div></div>
             <div class="panel mg-card-noite"><div class="panel-body" id="mg-eu"><div class="text-sm" style="color:#B9A6E0">Carregando…</div></div></div>
             <div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">O que notei hoje</div>
               <div class="panel-sub">Olho os dados sozinha e separo o que merece você.</div></div></div>
@@ -2628,9 +2629,29 @@ async function carregarMorgana() {
   document.getElementById('mg-sugs').innerHTML = MG_SUGS.map(t => `<button type="button" data-q="${esc(t)}" onclick="mgUsar(this.dataset.q)">${esc(t)}</button>`).join('');
   mgRender();
   mgNotas();
+  mgReflexoes();
   mgEu();
   mgDeixadas(true);
 }
+async function mgReflexoes(executar) {
+  const box = document.getElementById('mg-refl'), pn = document.getElementById('mg-refl-painel'); if (!box) return;
+  let r; try { r = executar ? await api('POST', '/api/morgana/reflexoes/executar') : await api('GET', '/api/morgana/reflexoes'); } catch (e) { return; }
+  pn.style.display = '';
+  const metas = r.metas.map(m => `<div style="display:inline-block;margin:0 14px 8px 0"><b>${m.atual}</b> <span class="text-sm">${esc(m.nome)} · meta <input type="number" min="0" value="${m.alvo}" style="width:56px" onchange="mgMeta('${m.chave}', this.value)"></span></div>`).join('');
+  const rot = { melhorou: 'Melhorou', piorou: 'Piorou', igual: 'Ficou igual' };
+  const lista = r.reflexoes.map(x => {
+    const abre = x.status === 'nova';
+    const duv = (x.tipo || '').endsWith('_duvida');
+    return `<div class="mg-nota"><b>${esc(x.titulo)}</b><span>${esc(x.observacao || '')}</span>${x.hipotese ? `<span><i>Minha hipótese:</i> ${esc(x.hipotese)}</span>` : ''}${x.sugestao ? `<span><i>${duv ? 'Pergunta' : 'Sugestão'}:</i> ${esc(x.sugestao)}</span>` : ''}
+      ${x.resultado ? `<span><i>Conferi depois:</i> ${rot[x.resultado]} (${x.antes} → ${x.depois})</span>` : x.status === 'aceita' ? `<span class="text-sm text-muted">Aceita. Confiro em ${esc((x.verificar_em || '').slice(8, 10) + '/' + (x.verificar_em || '').slice(5, 7))}.</span>` : ''}
+      ${abre && !duv ? `<div><button class="btn" onclick="mgDecidir(${x.id},'aceitar')">Vou fazer</button> <button class="btn" onclick="mgDecidir(${x.id},'descartar')">Não faz sentido</button></div>` : ''}
+      ${abre && duv ? `<div><input id="mg-rsp-${x.id}" class="form-input" placeholder="Sua resposta" style="margin-bottom:6px"><button class="btn" onclick="mgResponder(${x.id})">Responder</button></div>` : ''}</div>`;
+  }).join('') || '<div class="text-sm text-muted">Ainda não pensei em nada. Clique em Pensar agora.</div>';
+  box.innerHTML = metas + lista;
+}
+async function mgDecidir(id, acao) { try { await api('POST', '/api/morgana/reflexoes/' + id, { acao }); mgReflexoes(); } catch (e) { toast(e.message, 'erro'); } }
+async function mgResponder(id) { const t = document.getElementById('mg-rsp-' + id); try { await api('POST', '/api/morgana/reflexoes/' + id, { acao: 'responder', resposta: t.value }); toast('Aprendi. Obrigada!'); mgReflexoes(); } catch (e) { toast(e.message, 'erro'); } }
+async function mgMeta(chave, alvo) { try { await api('POST', '/api/morgana/metas', { chave, alvo: Number(alvo) }); toast('Meta salva.'); mgReflexoes(); } catch (e) { toast(e.message, 'erro'); } }
 async function mgEu() {
   const box = document.getElementById('mg-eu'); if (!box) return;
   try {

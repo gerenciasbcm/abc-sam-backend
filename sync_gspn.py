@@ -655,6 +655,11 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             notificacoes.enviar_pessoais_todos(db, datetime.now(BRT).strftime("%Y-%m-%d"), SETOR_SQL)
         except Exception:
             pass
+        try:   # a Morgana reflete sobre os números, confere sugestões antigas e levanta novas (só sugere)
+            import reflexao
+            reflexao.rotina(db, datetime.now(BRT).strftime("%Y-%m-%d")); db.commit()
+        except Exception:
+            pass
         return jsonify({"execucao_id": ex, "total_os_consultadas": len(os_in), "novas_os": novas, "os_atualizadas": atual,
                         "os_saidas_pendentes": saidas, "os_atrasadas": atrasadas, "pecas_atualizadas": pecas_atual,
                         "os_ativas_no_abc_sam": total_os}), 201

@@ -1460,6 +1460,16 @@ def _pergunta_um(texto):
         conv["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
         db.commit()
         return jsonify(conv)
+    if g.perfil == "admin":
+        try:
+            import reflexao
+            rr = reflexao.responder(db, texto, brt)
+            if rr:
+                rr["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
+                db.commit()
+                return jsonify(rr)
+        except Exception:
+            pass
     # Comando do gerente: "ensine: pergunta = resposta" (já vale na hora, só para admin)
     mt = re.match(r"^\s*(?:ensine|aprenda|memorize)\s*:?\s*(.{4,200}?)\s*(?:=>|->|=)\s*(.{4,700})$", texto, re.I | re.S)
     if mt:
@@ -1615,6 +1625,46 @@ def morgana_carinho():
     db = get_db(); u = db.execute("SELECT nome FROM usuarios WHERE id=?", (g.usuario_id,)).fetchone()
     r, st = morgana_perfil.carinho(db, g.usuario_id, g.perfil, (u["nome"] if u else ""), (request.get_json(silent=True) or {}).get("texto"))
     return jsonify(r), st
+
+def _hoje_brt():
+    return (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+
+@app.route("/api/morgana/reflexoes", methods=["GET"])
+@requer_auth("admin")
+def morgana_reflexoes():
+    import reflexao
+    return jsonify(reflexao.painel(get_db(), _hoje_brt()))
+
+@app.route("/api/morgana/reflexoes/executar", methods=["POST"])
+@requer_auth("admin")
+def morgana_reflexoes_executar():
+    import reflexao
+    db = get_db(); n = reflexao.rotina(db, _hoje_brt()); db.commit()
+    return jsonify({"ok": True, "novas": len(n), **reflexao.painel(db, _hoje_brt())})
+
+@app.route("/api/morgana/reflexoes/<int:rid>", methods=["POST"])
+@requer_auth("admin")
+def morgana_reflexao_decidir(rid):
+    import reflexao
+    b = request.get_json(silent=True) or {}
+    db = get_db(); reflexao.garantir(db)
+    if not reflexao.decidir(db, rid, b.get("acao"), b.get("resposta"), g.usuario_id):
+        return jsonify({"erro": "Reflexão ou ação inválida."}), 400
+    db.commit(); return jsonify({"ok": True})
+
+@app.route("/api/morgana/metas", methods=["POST"])
+@requer_auth("admin")
+def morgana_metas():
+    import reflexao
+    b = request.get_json(silent=True) or {}
+    db = get_db()
+    try:
+        ok = reflexao.definir_meta(db, b.get("chave"), b.get("alvo"))
+    except (TypeError, ValueError):
+        ok = False
+    if not ok:
+        return jsonify({"erro": "Meta inválida."}), 400
+    db.commit(); return jsonify({"ok": True})
 
 @app.route("/api/morgana/ia", methods=["GET", "POST", "DELETE"])
 @requer_auth("admin")

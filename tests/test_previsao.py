@@ -295,6 +295,28 @@ class Previsao(unittest.TestCase):
             self.c.delete(u, headers=self.h["admin"])
         self.assertFalse(self.c.get(u, headers=self.h["admin"]).get_json()["configurado"])
 
+    def test_reflexao_metas_verificacao_e_pergunta(self):
+        import reflexao
+        self.assertEqual(self.c.get("/api/morgana/reflexoes", headers=self.h["carlos"]).status_code, 403)
+        r = self.c.post("/api/morgana/reflexoes/executar", headers=self.h["admin"]).get_json()
+        self.assertTrue(r["metas"]); self.assertTrue(r["reflexoes"])
+        x = next(i for i in r["reflexoes"] if i["status"] == "nova" and not i["tipo"].endswith("_duvida"))
+        self.assertEqual(self.c.post("/api/morgana/reflexoes/executar", headers=self.h["admin"]).get_json()["novas"], 0)  # não repete
+        self.assertEqual(self.c.post(f"/api/morgana/reflexoes/{x['id']}", headers=self.h["admin"], json={"acao": "aceitar"}).status_code, 200)
+        self.assertEqual(self.c.post(f"/api/morgana/reflexoes/{x['id']}", headers=self.h["admin"], json={"acao": "xx"}).status_code, 400)
+        self.assertEqual(self.c.post("/api/morgana/metas", headers=self.h["admin"], json={"chave": "vencidas", "alvo": 5}).status_code, 200)
+        self.assertEqual(self.c.post("/api/morgana/metas", headers=self.h["admin"], json={"chave": "naoexiste", "alvo": 5}).status_code, 400)
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            db.execute("UPDATE ia_reflexoes SET antes=antes+50, verificar_em=? WHERE id=?", (dia(-1), x["id"]))
+            self.assertGreaterEqual(reflexao.verificar(db, HOJE), 1)
+            self.assertEqual(db.execute("SELECT resultado FROM ia_reflexoes WHERE id=?", (x["id"],)).fetchone()["resultado"], "melhorou")
+            self.assertEqual(reflexao.eficacia(db, x["tipo"])[0] >= 1, True)
+            db.commit()
+        a = self.c.post("/api/pergunta", headers=self.h["admin"], json={"texto": "o que você pensou hoje?"}).get_json()
+        self.assertIn("Metas", a["resposta"])
+        self.assertNotIn("Metas:", self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "o que você pensou hoje?"}).get_json()["resposta"])
+
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
         self.assertTrue(ps)
