@@ -1,6 +1,7 @@
 // Coletor da Morgana: agenda as leituras de hora em hora e envia ao painel. Só leitura no GSPN.
 const PAINEL = 'https://abcsam.pythonanywhere.com/api/coletor/leitura';
-const VERSAO = '1.5.0', INTERVALO_MIN = 60, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const VERSAO = '1.6.0', INTERVALO_MIN = 60, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const ROTINAS_SSAM = [['ssam', '__abcsamSsam', 'OSs abertas do SSAM']];
 // rotinas que ela já aprendeu, na ordem em que roda: [tipo, função em coleta.js, nome]
 const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral'], ['tecnicos', '__abcsamTecnicos', 'Estoque dos técnicos'],
   ['pecas', '__abcsamPecas', 'Peças pendentes'], ['entradas', '__abcsamEntradas', 'Entregues e canceladas'], ['custos', '__abcsamCustos', 'Custo real'], ['compat', '__abcsamCompat', 'Compatibilidade']];
@@ -44,42 +45,61 @@ async function ler(manual, tentativa) {
 }
 async function lerDeFato(manual, tentativa) {
   if (!manual && !expediente()) return guardar('Fora do expediente: não li.');
-  const abas = (await chrome.tabs.query({ url: 'https://biz6.samsungcsportal.com/*' })).filter(t => (t.url || '').includes('/gspn/'));
-  if (!abas.length) { const r = await enviar({ erro: 'GSPN não está aberto no Chrome da loja', versao: VERSAO }); return guardar('GSPN não está aberto. ' + r.texto, false); }
-  const aba = abas[0];
-  // não atrapalha quem está usando o GSPN: se a aba está na frente e a pessoa está mexendo, tenta de novo em 5 minutos
-  if (!manual) {
-    const estado = await chrome.idle.queryState(120);
-    const janela = await chrome.windows.get(aba.windowId).catch(() => null);
-    if (aba.active && janela && janela.focused && estado === 'active') {
-      if (tentativa < MAX_TENTATIVAS) { chrome.alarms.create('tentar:' + (tentativa + 1), { delayInMinutes: TENTAR_MIN }); return guardar('GSPN em uso; tento de novo em 5 minutos.'); }
-      await enviar({ erro: 'GSPN em uso por mais de 30 minutos; leitura desta hora pulada', versao: VERSAO }); return guardar('GSPN em uso há 30 minutos: pulei esta hora.', false);
-    }
-  }
   // o Chrome desliga a extensão depois de 30 s parada; a leitura leva mais que isso, então ela avisa que está viva a cada 20 s
   const vivo = setInterval(() => chrome.runtime.getPlatformInfo(() => {}), 20000);
   const partes = []; let tudoOk = true;
+  selo('…', '#64748b');
   try {
-    await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', files: ['coleta.js'] });
-    for (const [tipo, fn, nome] of ROTINAS) {
-      await guardar('Lendo ' + nome + ' no GSPN…');
-      let res;
-      try {
-        // custo real: pergunta ao painel quais pedidos ela já leu, para não abrir de novo
-        let op = {};
-        if (tipo === 'custos') { const c = await consultar({ consulta: 'custos_lidos', tipo }); op = { conhecidos: (c && c.lidos) || [] }; }
-        if (tipo === 'compat') { const c = await consultar({ consulta: 'compat_pendente', tipo }); op = { peca: (c && c.peca) || null }; }
-        const out = await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: (f, o) => window[f](o), args: [fn, op] });
-        res = out && out[0] && out[0].result;
-      } catch (e) { res = { erro: 'não consegui ler a aba do GSPN: ' + (e && e.message ? e.message : e) }; }
-      if (!res) res = { erro: 'a leitura não devolveu resultado' };
-      if (!res.erro && !((res.os || res.itens || []).length) && res.total !== 0 && tipo !== 'custos' && tipo !== 'compat') res = { erro: 'nada lido' };
-      res.tipo = tipo; res.versao = VERSAO;
-      const r = await enviar(res);
-      if (!r.ok || res.erro) tudoOk = false;
-      partes.push(nome + ': ' + (res.erro && r.ok ? 'falhou (' + res.erro + ')' : r.texto));
+    // 1) SSAM: não mexe na tela de ninguém (só pede o arquivo das OSs Abertas), então roda mesmo com o computador em uso
+    if (tentativa === 0) {
+      const abasS = await chrome.tabs.query({ url: 'https://ttquality.gvinci.app/*' });
+      if (!abasS.length) { await enviar({ erro: 'SSAM não está aberto no Chrome da loja', tipo: 'ssam', versao: VERSAO }); partes.push('SSAM: não está aberto'); tudoOk = false; }
+      else if (!(await rodar(abasS[0], ROTINAS_SSAM, partes, 'SSAM'))) tudoOk = false;
+    }
+    // 2) GSPN
+    const abas = (await chrome.tabs.query({ url: 'https://biz6.samsungcsportal.com/*' })).filter(t => (t.url || '').includes('/gspn/'));
+    if (!abas.length) { await enviar({ erro: 'GSPN não está aberto no Chrome da loja', tipo: 'os', versao: VERSAO }); partes.push('GSPN: não está aberto'); tudoOk = false; }
+    else {
+      const aba = abas[0]; let ocupado = false;
+      // não atrapalha quem está usando o GSPN: se a aba está na frente e a pessoa está mexendo, tenta de novo em 5 minutos
+      if (!manual) {
+        const estado = await chrome.idle.queryState(120);
+        const janela = await chrome.windows.get(aba.windowId).catch(() => null);
+        ocupado = !!(aba.active && janela && janela.focused && estado === 'active');
+      }
+      if (ocupado && tentativa < MAX_TENTATIVAS) { chrome.alarms.create('tentar:' + (tentativa + 1), { delayInMinutes: TENTAR_MIN }); partes.push('GSPN em uso; tento de novo em 5 minutos'); }
+      else if (ocupado) { await enviar({ erro: 'GSPN em uso por mais de 30 minutos; leitura desta hora pulada', tipo: 'os', versao: VERSAO }); partes.push('GSPN em uso há 30 minutos: pulei esta hora'); tudoOk = false; }
+      else if (!(await rodar(aba, ROTINAS, partes, 'GSPN'))) tudoOk = false;
     }
   } catch (e) { tudoOk = false; partes.push('erro geral: ' + (e && e.message ? e.message : e)); }
   clearInterval(vivo);
+  selo(tudoOk ? '✓' : '!', tudoOk ? '#16a34a' : '#dc2626');
   return guardar(partes.join(' · '), tudoOk);
+}
+
+// sinal no próprio ícone da extensão: "…" lendo, "✓" terminou bem, "!" alguma rotina falhou (abra para ver qual)
+function selo(texto, cor) { try { chrome.action.setBadgeText({ text: texto }); chrome.action.setBadgeBackgroundColor({ color: cor }); } catch (e) {} }
+
+async function rodar(aba, rotinas, partes, site) {
+  let ok = true;
+  await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', files: ['coleta.js'] });
+  for (const [tipo, fn, nome] of rotinas) {
+    await guardar('Lendo ' + nome + ' no ' + site + '…');
+    let res;
+    try {
+      let op = {};
+      // custo real: pergunta ao painel quais pedidos ela já leu, para não abrir de novo; compatibilidade: qual é a próxima peça
+      if (tipo === 'custos') { const c = await consultar({ consulta: 'custos_lidos', tipo }); op = { conhecidos: (c && c.lidos) || [] }; }
+      if (tipo === 'compat') { const c = await consultar({ consulta: 'compat_pendente', tipo }); op = { peca: (c && c.peca) || null }; }
+      const out = await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: (f, o) => window[f](o), args: [fn, op] });
+      res = out && out[0] && out[0].result;
+    } catch (e) { res = { erro: 'não consegui ler a aba do ' + site + ': ' + (e && e.message ? e.message : e) }; }
+    if (!res) res = { erro: 'a leitura não devolveu resultado' };
+    if (!res.erro && !((res.os || res.itens || []).length) && res.total !== 0 && tipo !== 'custos' && tipo !== 'compat') res = { erro: 'nada lido' };
+    res.tipo = tipo; res.versao = VERSAO;
+    const r = await enviar(res);
+    if (!r.ok || res.erro) ok = false;
+    partes.push(nome + ': ' + (res.erro && r.ok ? 'falhou (' + res.erro + ')' : r.texto));
+  }
+  return ok;
 }

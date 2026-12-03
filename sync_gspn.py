@@ -1585,7 +1585,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     """
     COLETOR_TOLERANCIA = 2
 
-    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral", "tecnicos": "Estoque dos técnicos", "pecas": "Peças pendentes", "entradas": "Entregues e canceladas", "custos": "Custo real das peças", "compat": "Compatibilidade de peças"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
+    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral", "tecnicos": "Estoque dos técnicos", "pecas": "Peças pendentes", "entradas": "Entregues e canceladas", "custos": "Custo real das peças", "compat": "Compatibilidade de peças", "ssam": "OSs abertas do SSAM"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
 
     def _col_garantir(db):
         db.executescript(COLETOR_TABELAS)
@@ -1770,6 +1770,34 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                 db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar a compatibilidade", str(e)[:300], lid)); db.commit()
         return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
 
+    def _col_ssam(db, body, versao):
+        """OSs Abertas do SSAM (arquivo que o próprio SSAM exporta, lido de uma vez). Só vale como leitura completa quando a
+        quantidade de linhas do arquivo é igual ao total que a tela do SSAM mostra."""
+        os_in = body.get("os"); modo = _col_modo(db, "ssam")
+        tot, linhas = body.get("total"), body.get("linhas")
+        if not isinstance(os_in, list) or not os_in or len(os_in) > 50000 or not isinstance(tot, int) or not isinstance(linhas, int):
+            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao, tipo) VALUES (?,?,0,?,?, 'ssam')", (agora(), modo, "lista do SSAM vazia ou inválida", versao)); db.commit()
+            return jsonify({"erro": "lista do SSAM vazia ou inválida"}), 400
+        lido = {_txt(o.get("numero")) for o in os_in if isinstance(o, dict)} - {"", None}
+        atual = {r["numero"] for r in db.execute("SELECT numero FROM ssam_os WHERE aberta=1").fetchall()}
+        aceita, motivo = 0, "modo sombra: só comparei, não alterei nada"
+        if modo == "oficial":
+            if linhas != tot:
+                motivo = f"recusada: o arquivo trouxe {linhas} linhas e a tela do SSAM diz {tot}"
+            else:
+                aceita, motivo = 1, "aceita como leitura oficial do SSAM"
+        lid = _col_registrar(db, "ssam", modo, linhas, tot, aceita, motivo, sorted(lido - atual), sorted(atual - lido), len(lido & atual), versao)
+        if aceita:
+            _col_admin(db)
+            try:
+                r = _ssam_ingest({"os": os_in, "escopo_completo": True})
+                if r[1] not in (200, 201):
+                    db.execute("UPDATE coletor_leituras SET aceita=0, motivo=? WHERE id=?", ("o painel recusou a leitura do SSAM", lid)); db.commit()
+            except Exception as e:
+                db.rollback()
+                db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar a leitura do SSAM", str(e)[:300], lid)); db.commit()
+        return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
+
     def _col_entradas(db, body, versao):
         """OS entregues e canceladas dos últimos dias (índice de OS que têm entrada no GSPN). Só acrescenta/atualiza o índice; nunca apaga."""
         os_in = body.get("os"); modo = _col_modo(db, "entradas")
@@ -1836,6 +1864,8 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             return jsonify({"ok": True, "total_pendentes": r["total_pendentes"], "peca": (r["pendentes"][0] if r["pendentes"] else None)})
         if tipo == "compat":
             return _col_compat(db, body, versao)
+        if tipo == "ssam":
+            return _col_ssam(db, body, versao)
         if tipo == "custos":
             return _col_custos(db, body, versao)
         if tipo == "pecas":

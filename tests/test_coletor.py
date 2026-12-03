@@ -187,6 +187,20 @@ class Coletor(unittest.TestCase):
             self.assertEqual(db.execute("SELECT completa FROM peca_consulta WHERE codigo='BN96-60364A'").fetchone()[0], 1)
         self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "compat", "nada_pendente": True}).get_json()["aceita"])
 
+    def test_ssam(self):
+        c = self.c; hk = {"X-Coletor-Chave": c.post("/api/coletor/chave", headers=self.h).get_json()["chave"]}
+        osl = [{"numero": str(188000 + i), "cliente": "Cliente %d" % i, "modelo": "SM-A1", "entrada": "2026-12-0%d" % (1 + i % 3), "status": "EXECUTE MANUTENÇÃO"} for i in range(6)]
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "ssam", "os": osl}).status_code, 400)
+        for _ in range(3):
+            self.assertFalse(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "ssam", "os": osl, "total": 6, "linhas": 6}).get_json()["aceita"])
+        self.assertIsNone(c.get("/api/ssam/balcao", headers=self.h).get_json()["ultima_leitura"])                       # sombra não gravou
+        self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial", "tipo": "ssam"}).status_code, 200)
+        self.assertFalse(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "ssam", "os": osl, "total": 9, "linhas": 6}).get_json()["aceita"])
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "ssam", "os": osl, "total": 6, "linhas": 6}).get_json()["aceita"])
+        self.assertEqual(c.get("/api/ssam/balcao", headers=self.h).get_json()["ultima_leitura"]["total"], 6)
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "ssam", "os": osl[:4], "total": 4, "linhas": 4}).get_json()["aceita"])   # 2 OS fecharam no SSAM
+        u = c.get("/api/ssam/balcao", headers=self.h).get_json()["ultima_leitura"]; self.assertEqual((u["total"], u["saidas"]), (4, 2))
+
     def test_selo_do_painel_recebe_a_ultima_leitura(self):
         """O painel mostra a todos 'GSPN lido às…': /api/chat/novas leva a última leitura de cada rotina."""
         r = self.c.get("/api/chat/novas", headers=self.h).get_json()

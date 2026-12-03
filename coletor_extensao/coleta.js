@@ -57,7 +57,7 @@ window.__abcsamColetar = async function (op) {
         }
       }
     } catch (e) {}
-    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.5.0' };
+    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.6.0' };
   } catch (e) { return { erro: 'falha na leitura: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -89,7 +89,7 @@ window.__abcsamEstoque = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque incompleto: li ${lista.length} de ${n} peças` };
-    return { itens: lista, total: n, versao: '1.5.0' };
+    return { itens: lista, total: n, versao: '1.6.0' };
   } catch (e) { return { erro: 'falha na leitura do estoque: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -129,7 +129,7 @@ window.__abcsamTecnicos = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque dos técnicos incompleto: li ${lista.length} de ${n} linhas` };
-    return { itens: lista, total: n, versao: '1.5.0' };
+    return { itens: lista, total: n, versao: '1.6.0' };
   } catch (e) { return { erro: 'falha na leitura do estoque dos técnicos: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -165,7 +165,7 @@ window.__abcsamPecas = async function (op) {
       ok++; fim = new Date(ini); fim.setDate(fim.getDate() - 1); await dorme(op.pausa);
     }
     if (ok !== op.janelas) return { erro: `peças pendentes: só ${ok} de ${op.janelas} janelas do GSPN responderam` };
-    return { itens: Object.values(itens), total: Object.keys(itens).length, janelas: op.janelas, janelas_ok: ok, janela_de: iso(ini), versao: '1.5.0' };
+    return { itens: Object.values(itens), total: Object.keys(itens).length, janelas: op.janelas, janelas_ok: ok, janela_de: iso(ini), versao: '1.6.0' };
   } catch (e) { return { erro: 'falha na leitura das peças pendentes: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -202,7 +202,7 @@ window.__abcsamEntradas = async function (op) {
     }
     try { area().setTab('1'); } catch (e) {}
     if (ok !== consultas) return { erro: `entregues/canceladas: só ${ok} de ${consultas} consultas do GSPN responderam` };
-    return { os: Object.values(todas), total: Object.keys(todas).length, janelas: consultas, janelas_ok: ok, versao: '1.5.0' };
+    return { os: Object.values(todas), total: Object.keys(todas).length, janelas: consultas, janelas_ok: ok, versao: '1.6.0' };
   } catch (e) { return { erro: 'falha na leitura de entregues/canceladas: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -245,7 +245,7 @@ window.__abcsamCustos = async function (op) {
     }
     try { area().goList(); } catch (e) {}
     if (lidos.length !== fila.length) return { erro: `custo real: só ${lidos.length} de ${fila.length} pedidos responderam` };
-    return { itens, lidos, total: lidos.length, faltam: todos.filter(o => !ja.has(o.soNo)).length - lidos.length, versao: '1.5.0' };
+    return { itens, lidos, total: lidos.length, faltam: todos.filter(o => !ja.has(o.soNo)).length - lidos.length, versao: '1.6.0' };
   } catch (e) { return { erro: 'falha na leitura do custo real: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -260,7 +260,7 @@ window.__abcsamCompat = async function (op) {
   const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
   const so = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   try {
-    if (!op.peca || !op.peca.codigo) return { nada_pendente: true, total: 0, itens: [], versao: '1.5.0' };
+    if (!op.peca || !op.peca.codigo) return { nada_pendente: true, total: 0, itens: [], versao: '1.6.0' };
     const cod = String(op.peca.codigo).trim().toUpperCase();
     if (cod.replace(/\*/g, '').length < 5 || cod.includes('*')) return { erro: 'código de peça inválido para consulta: ' + cod };   // a tela abriria um aviso
     if (!window.frames || window.frames.length < 2) return { erro: 'GSPN sem menu (deslogado ou em branco)' };
@@ -272,7 +272,7 @@ window.__abcsamCompat = async function (op) {
     if (!(await ate(() => area().jsonObj && area().jsonObj.success !== undefined, op.esperaBusca))) return { erro: 'a busca de modelos da peça não respondeu' };
     const visto = {}; const modelos = [];
     for (const m of (area().jsonObj.ptModelList || [])) { const mc = String(m.modelCode || '').trim().toUpperCase(); if (!mc || visto[mc]) continue; visto[mc] = 1; modelos.push({ modelo_cod: mc, modelo: String(m.modelName || '').trim().toUpperCase() || null }); }
-    if (!modelos.length) return { codigo: cod, modelos: [], verificacoes: [], completa: true, nota: 'o GSPN não lista nenhum modelo para esta peça', total: 0, versao: '1.5.0' };
+    if (!modelos.length) return { codigo: cod, modelos: [], verificacoes: [], completa: true, nota: 'o GSPN não lista nenhum modelo para esta peça', total: 0, versao: '1.6.0' };
     // 2) versões de cada modelo e conferência da peça em cada uma
     if (!(await abrir('/part/PartListByModelVersion.jsp', () => area().location.pathname.includes('PartListByModelVersion') && typeof area().displayVersion === 'function' && typeof area().displayPart === 'function' && !!campo('Model')))) return { erro: 'a Lista de peças por Modelo não carregou' };
     const feitos = new Set((op.peca.versoes_ja_conferidas || []).map(x => so(x.modelo_cod) + '|' + so(x.versao)));
@@ -296,6 +296,46 @@ window.__abcsamCompat = async function (op) {
         await dorme(op.pausa);
       }
     }
-    return { codigo: cod, modelos, verificacoes, completa, total: verificacoes.length, nota: completa ? null : 'conferência em partes: continua na próxima leitura', versao: '1.5.0' };
+    return { codigo: cod, modelos, verificacoes, completa, total: verificacoes.length, nota: completa ? null : 'conferência em partes: continua na próxima leitura', versao: '1.6.0' };
   } catch (e) { return { erro: 'falha na leitura da compatibilidade: ' + (e && e.message ? e.message : e) }; }
+};
+
+
+// OSs Abertas do SSAM (somente leitura). Não mexe na tela: pede a página "OSs Abertas" e depois o arquivo que o próprio
+// botão "Exportar para CSV" gera (2 pedidos, ~3 s, em vez de 238 páginas). Só devolve se o arquivo tem o total do rodapé.
+window.__abcsamSsam = async function (op) {
+  op = Object.assign({ pagina: '/lista-cs-oss-abertas' }, op || {});
+  const dataISO = v => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(String(v || '').trim()); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
+  // CSV com aspas: campos podem ter quebra de linha e o separador dentro das aspas
+  const lerCsv = (txt, sep) => { const L = []; let lin = [], cel = '', asp = false;
+    for (let i = 0; i < txt.length; i++) { const c = txt[i];
+      if (asp) { if (c === '"') { if (txt[i + 1] === '"') { cel += '"'; i++; } else asp = false; } else cel += c; }
+      else if (c === '"') asp = true; else if (c === sep) { lin.push(cel); cel = ''; }
+      else if (c === '\n') { lin.push(cel); L.push(lin); lin = []; cel = ''; } else if (c !== '\r') cel += c; }
+    if (cel !== '' || lin.length) { lin.push(cel); L.push(lin); } return L.filter(l => l.some(x => x.trim() !== '')); };
+  try {
+    const r1 = await fetch(op.pagina, { credentials: 'same-origin' });
+    if (!r1.ok) return { erro: 'o SSAM não abriu a lista de OSs Abertas (código ' + r1.status + ')' };
+    if (/\/login/i.test(r1.url)) return { erro: 'SSAM deslogado: entre no SSAM de novo' };
+    const doc = new DOMParser().parseFromString(await r1.text(), 'text/html');
+    const form = doc.forms[0]; const botao = [...doc.querySelectorAll('button, input')].find(x => /ExportToCsvButton$/.test(x.id || ''));
+    if (!form || !botao || !botao.getAttribute('name')) return { erro: 'não achei o botão de exportar na lista de OSs Abertas do SSAM' };
+    const mTot = /de\s+([\d.]+)\s*\.?\s*$/.exec(((doc.querySelector('.rgInfoPart') || {}).textContent || '').trim()); const total = mTot ? parseInt(mTot[1].replace(/\./g, ''), 10) : null;
+    const fd = new URLSearchParams();
+    for (const e of form.querySelectorAll('input, select, textarea')) { const n = e.getAttribute('name'); if (!n) continue; const t = (e.getAttribute('type') || '').toLowerCase(); if (['submit', 'button', 'image', 'file'].includes(t)) continue; if ((t === 'checkbox' || t === 'radio') && !e.hasAttribute('checked')) continue; fd.append(n, e.tagName === 'TEXTAREA' ? e.textContent : (e.getAttribute('value') || '')); }
+    fd.set('__EVENTTARGET', botao.getAttribute('name')); fd.set('__EVENTARGUMENT', '');
+    const r2 = await fetch(new URL(form.getAttribute('action') || op.pagina, r1.url).href, { method: 'POST', body: fd, credentials: 'same-origin' });
+    if (!r2.ok || !/csv|xls|octet/i.test((r2.headers.get('content-type') || '') + (r2.headers.get('content-disposition') || ''))) return { erro: 'o SSAM não devolveu o arquivo das OSs Abertas' };
+    const buf = await r2.arrayBuffer(); let txt = new TextDecoder('utf-8').decode(buf); if (txt.includes('�')) txt = new TextDecoder('windows-1252').decode(buf);
+    txt = txt.replace(/^﻿/, '');
+    const sep = [';', ',', '\t'].map(s => [s, (txt.slice(0, txt.indexOf('\n')).split(s).length)]).sort((a, b) => b[1] - a[1])[0][0];
+    const L = lerCsv(txt, sep); const cab = L.shift().map(x => x.trim());
+    const col = n => cab.indexOf(n); const iOS = col('OS'), iNome = col('Nome'), iMod = col('Modelo'), iEm = col('Emissão'), iSt = col('Status');
+    if ([iOS, iNome, iMod, iEm, iSt].some(i => i < 0)) return { erro: 'o arquivo do SSAM veio com colunas diferentes: ' + cab.join(', ').slice(0, 120) };
+    const os = {}; for (const l of L) { const n = String(l[iOS] || '').trim(); if (!n) continue; os[n] = { numero: n, cliente: (l[iNome] || '').trim() || null, modelo: (l[iMod] || '').trim() || null, entrada: dataISO(l[iEm]), status: (l[iSt] || '').trim() || null }; }
+    const lista = Object.values(os);
+    if (total === null) return { erro: 'não consegui ler o total de OSs Abertas no rodapé do SSAM' };
+    if (L.length !== total) return { erro: `SSAM incompleto: o arquivo trouxe ${L.length} linhas e a tela diz ${total}` };
+    return { os: lista, total, linhas: L.length, versao: '1.6.0' };
+  } catch (e) { return { erro: 'falha na leitura do SSAM: ' + (e && e.message ? e.message : e) }; }
 };
