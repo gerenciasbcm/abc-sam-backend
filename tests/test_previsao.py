@@ -389,6 +389,30 @@ class Previsao(unittest.TestCase):
             self.assertEqual(db.execute("SELECT resultado FROM ia_acompanha WHERE so_nro='P1'").fetchone()["resultado"], "destravou")
             db.rollback()
 
+    def test_biblioteca_versoes_e_resposta(self):
+        import io
+        H = self.h["admin"]
+        v1 = "ESI 2024-015 Reparo\n\nVersao 1.0\n\nProblema: tela com linhas verdes no Galaxy S23. Solucao: trocar o display GH82-30000A e atualizar o firmware antes de entregar ao cliente."
+        v2 = v1.replace("1.0", "1.1").replace("30000A", "30001B")
+        for nome, txt in (("ESI-2024-015_v1.0.txt", v1), ("ESI-2024-015_v1.1.txt", v2)):
+            r = self.c.post("/api/biblioteca", headers=H, data={"arquivo": (io.BytesIO(txt.encode()), nome)}, content_type="multipart/form-data")
+            self.assertEqual(r.status_code, 200)
+        docs = self.c.get("/api/biblioteca", headers=H).get_json()["docs"]
+        d = next(x for x in docs if x["codigo"] == "2024-015")
+        self.assertEqual(d["oficial"]["versao"], "1.1"); self.assertEqual(len(d["versoes"]), 2)
+        # funcionário só vê o oficial e não envia
+        dc = self.c.get("/api/biblioteca", headers=self.h["carlos"]).get_json()["docs"]
+        self.assertEqual(len(next(x for x in dc if x["codigo"] == "2024-015")["versoes"]), 1)
+        self.assertEqual(self.c.post("/api/biblioteca", headers=self.h["carlos"], data={"arquivo": (io.BytesIO(b"x"), "a.txt")}, content_type="multipart/form-data").status_code, 403)
+        # a Morgana responde pela versão nova
+        rr = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "o que fazer quando a tela do S23 tem linhas verdes?"}).get_json()
+        self.assertIn("30001B", rr["resposta"]); self.assertNotIn("30000A", rr["resposta"]); self.assertIn("1.1", rr["resposta"])
+        # volta a oficial a antiga e some o código sem arquivo
+        old = next(v for v in d["versoes"] if not v["oficial"])
+        self.assertEqual(self.c.patch(f"/api/biblioteca/{old['id']}", headers=H, json={"oficial": True}).status_code, 200)
+        rr = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "o que fazer quando a tela do S23 tem linhas verdes?"}).get_json()
+        self.assertIn("30000A", rr["resposta"])
+
     def test_compat_peca_modelo(self):
         H = self.h["admin"]
         r = self.c.post("/api/pecas/compat", headers=H, json={"codigo": "bn98-07936a", "modelos": [{"modelo_cod": "UN43RU7100GXZD", "modelo": "UN43RU7100G"}, {"modelo_cod": "UN49RU7100GXZD", "modelo": "UN49RU7100G"}],

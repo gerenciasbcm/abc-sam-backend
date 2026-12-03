@@ -1470,6 +1470,15 @@ def _pergunta_um(texto):
     except Exception:
         pass
     try:
+        import biblioteca
+        bb = biblioteca.responder(db, texto)
+        if bb:
+            bb["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
+            db.commit()
+            return jsonify(bb)
+    except Exception:
+        pass
+    try:
         import saber
         sb = saber.responder_fixo(db, texto) or saber.responder_playbook(db, texto, g.perfil)
         if sb:
@@ -1692,6 +1701,71 @@ def morgana_duvida_responder(did):
 def morgana_top():
     import movimento
     return jsonify(movimento.painel(get_db(), _hoje_brt(), int(request.args.get("dias", 90) or 90)))
+
+# ─── Biblioteca Samsung (informativos IT / ESI do GSPN, com versões) ─────────────────────────────
+@app.route("/api/biblioteca", methods=["GET"])
+@requer_auth()
+def biblioteca_listar():
+    import biblioteca
+    db = get_db()
+    return jsonify({"docs": biblioteca.listar(db, g.perfil == "admin")})
+
+
+@app.route("/api/biblioteca", methods=["POST"])
+@requer_auth("admin")
+def biblioteca_enviar():
+    import biblioteca
+    db = get_db()
+    arqs = request.files.getlist("arquivo")
+    if not arqs:
+        return jsonify({"erro": "Escolha um arquivo (PDF, Word ou texto)."}), 400
+    campos = {k: (request.form.get(k) or "").strip() or None for k in ("tipo", "codigo", "versao", "titulo")}
+    if len(arqs) > 1:
+        campos = {}
+    ok, erros = [], []
+    for f in arqs[:20]:
+        did, erro = biblioteca.adicionar(db, f.filename, f.read(), g.usuario_id, **campos)
+        (erros.append(f"{f.filename}: {erro}") if erro else ok.append(did))
+    db.commit()
+    if not ok:
+        return jsonify({"erro": "; ".join(erros) or "Não consegui ler o arquivo."}), 400
+    return jsonify({"ok": True, "enviados": len(ok), "erros": erros, "docs": biblioteca.listar(db, True)})
+
+
+@app.route("/api/biblioteca/<int:did>", methods=["PATCH"])
+@requer_auth("admin")
+def biblioteca_corrigir(did):
+    import biblioteca
+    db = get_db()
+    if not biblioteca.corrigir(db, did, request.get_json(silent=True) or {}):
+        return jsonify({"erro": "Documento não encontrado."}), 404
+    db.commit()
+    return jsonify({"ok": True, "docs": biblioteca.listar(db, True)})
+
+
+@app.route("/api/biblioteca/<int:did>", methods=["DELETE"])
+@requer_auth("admin")
+def biblioteca_remover(did):
+    import biblioteca
+    db = get_db()
+    if not biblioteca.remover(db, did):
+        return jsonify({"erro": "Documento não encontrado."}), 404
+    db.commit()
+    return jsonify({"ok": True, "docs": biblioteca.listar(db, True)})
+
+
+@app.route("/api/biblioteca/<int:did>/arquivo", methods=["GET"])
+@requer_auth()
+def biblioteca_arquivo(did):
+    import biblioteca
+    db = get_db(); biblioteca.garantir(db)
+    r = db.execute("SELECT d.arquivo_nome, d.oficial, a.dados, a.mime FROM bib_docs d JOIN bib_arquivos a ON a.doc_id=d.id WHERE d.id=? AND d.ativo=1", (did,)).fetchone()
+    if not r or (g.perfil != "admin" and not r["oficial"]):
+        return jsonify({"erro": "Documento não encontrado."}), 404
+    from flask import Response
+    nome = re.sub(r"[^A-Za-z0-9._-]", "_", r["arquivo_nome"] or "documento")
+    return Response(bytes(r["dados"]), mimetype=r["mime"] or "application/octet-stream", headers={"Content-Disposition": f'attachment; filename="{nome}"'})
+
 
 @app.route("/api/pecas/compat/pendentes", methods=["GET"])
 @requer_auth("admin")

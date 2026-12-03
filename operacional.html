@@ -860,6 +860,21 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 .mgp-tip b { display:block; color:#F2B84B; margin-bottom:5px; font-size:13px; }
 .mgp-tip .li { padding:2px 0; } .mgp-tip .li span { color:#B9A6E0; }
 .mgp-tip .fim { margin-top:6px; padding-top:6px; border-top:1px solid rgba(185,166,224,.25); color:#A596C9; font-size:11.5px; }
+
+.bib-drop { display:block; text-align:center; padding:26px 20px; border:2px dashed var(--border2); border-radius:16px; background:var(--surface2); color:var(--text2); cursor:pointer; transition:border-color .15s, background .15s; }
+.bib-drop:hover, .bib-drop.over { border-color:var(--purple); background:var(--purple-soft); }
+.bib-drop b { display:block; color:var(--text); font-size:15px; margin-bottom:3px; }
+.bib-drop input { display:none; }
+.bib-tipo { display:inline-block; border-radius:8px; padding:2px 10px; font-weight:800; font-size:12px; letter-spacing:.04em; color:#fff; background:#64748B; }
+.bib-tipo.IT { background:#2563EB; } .bib-tipo.ESI { background:#EA7A12; }
+.bib-cod { font-family:var(--mono); font-weight:700; font-size:15px; color:var(--text); }
+.bib-ver { display:inline-flex; align-items:center; gap:5px; background:var(--green-soft); color:var(--green-ink); border-radius:999px; padding:2px 10px; font-size:12px; font-weight:700; }
+.bib-hist { margin-top:10px; border-top:1px solid var(--border); padding-top:8px; font-size:13px; }
+.bib-hist div { display:flex; align-items:center; gap:8px; padding:5px 0; flex-wrap:wrap; }
+.bib-form { display:grid; grid-template-columns:90px 1fr 90px; gap:8px; margin-top:10px; }
+.bib-form input, .bib-form select { border:1px solid var(--border2); border-radius:9px; padding:7px 9px; background:var(--surface2); color:var(--text); font:inherit; font-size:13px; min-width:0; }
+.bib-form .tit { grid-column:1 / -1; }
+.bib-aviso { background:var(--amber-soft); color:var(--amber-ink); border-radius:10px; padding:7px 11px; font-size:12.5px; margin-top:8px; }
 .mgp-bar { height:6px; border-radius:99px; background:var(--surface3); margin-top:6px; overflow:hidden; }
 .mgp-bar i { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,#7C5CE6,#F2B84B); }
 .mgp-num { text-align:right; font-variant-numeric:tabular-nums; font-size:13px; color:var(--text2); line-height:1.25; }
@@ -1304,6 +1319,13 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
         <div id="mgp-hero-pensei"></div>
         <div id="mg-refl-painel" style="max-width:1040px"><div id="mg-refl"></div></div>
       </div>
+      <!-- ── Biblioteca Samsung ── -->
+      <div class="page" id="page-biblioteca">
+        <div id="mgp-hero-bib"></div>
+        <div id="bib-envio" style="max-width:1040px"></div>
+        <div id="bib-lista" style="max-width:1180px"></div>
+      </div>
+
       <!-- ── Morgana ── -->
       <div class="page" id="page-morgana">
         <div class="mg-wrap">
@@ -2141,6 +2163,7 @@ function construirSidebar() {
     { icon:'alert',     label:'Dúvidas',        page:'duvidas' },
     { icon:'alert',     label:'Avisos',         page:'mensagens' },
   ];
+  morgana.push({ icon:'os', label:'Biblioteca', page:'biblioteca' });
   if (p === 'admin') morgana.push({ icon:'morgana', label:'Reflexões', page:'pensei' });
   if (['admin','estoque','balcao'].includes(p)) morgana.push({ icon:'estoque', label:'Aparelhos e peças', page:'radar' });
   const operacao = [];
@@ -2247,6 +2270,7 @@ function navegarPara(page, sub = '') {
   if (page === 'morgana')   carregarMorgana();
   if (page === 'duvidas')   mgDuvidas();
   if (page === 'radar')     mgTop();
+  if (page === 'biblioteca') mgBib();
   if (page === 'pensei')    mgReflexoes();
   if (page === 'tarefas')   carregarTarefas();
   if (page === 'ordens')    carregarOrdens(sub);
@@ -2980,6 +3004,77 @@ async function mgDuvidas() {
   box.innerHTML = h + dest;
 }
 
+
+let BIB_DOCS = [];
+async function mgBib() {
+  const adm = USUARIO && USUARIO.perfil === 'admin';
+  let r; try { r = await api('GET', '/api/biblioteca'); } catch (e) { return; }
+  BIB_DOCS = r.docs; bibDesenhar();
+  const env = document.getElementById('bib-envio');
+  if (env) env.innerHTML = adm ? `<label class="bib-drop" id="bib-drop"><b>Anexar informativos do GSPN</b>Arraste os arquivos aqui ou clique para escolher (PDF, Word ou texto, até 15 MB cada). Eu leio o código e a versão sozinha.<input type="file" id="bib-arq" multiple accept=".pdf,.docx,.txt" onchange="bibEnviar(this.files)"></label><div id="bib-msg"></div>` : '';
+  const dz = document.getElementById('bib-drop');
+  if (dz) { ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); })); ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); })); dz.addEventListener('drop', e => bibEnviar(e.dataTransfer.files)); }
+}
+function bibDesenhar() {
+  const adm = USUARIO && USUARIO.perfil === 'admin';
+  const docs = BIB_DOCS, nv = docs.reduce((a, d) => a + d.versoes.length, 0);
+  const rev = docs.filter(d => d.oficial && d.oficial.revisar).length;
+  const ult = docs.map(d => (d.oficial && d.oficial.enviado_em) || '').sort().pop() || '';
+  const hero = document.getElementById('mgp-hero-bib');
+  if (hero) hero.innerHTML = mgHero('Biblioteca Samsung', 'Informativos do GSPN (IT e ESI). Eu respondo as dúvidas da equipe sempre pela versão mais recente de cada um.',
+    [{ n: docs.length, l: 'informativos' }, ...(adm ? [{ n: nv, l: 'versões guardadas' }] : []), ...(rev ? [{ n: rev, l: 'para revisar', alerta: true }] : []), ...(ult ? [{ n: ult.slice(8, 10) + '/' + ult.slice(5, 7), l: 'último envio' }] : [])]);
+  const box = document.getElementById('bib-lista'); if (!box) return;
+  if (!docs.length) { box.innerHTML = mgVazio('Nenhum informativo ainda', adm ? 'Anexe o primeiro acima. Quando sair uma versão nova do mesmo IT ou ESI, a mais recente passa a valer.' : 'Quando o gerente anexar, eles aparecem aqui.'); return; }
+  box.innerHTML = '<div class="mgp-grid" style="grid-template-columns:repeat(auto-fill,minmax(360px,1fr))">' + docs.map((d, i) => {
+    const o = d.oficial, outras = d.versoes.filter(v => !v.oficial);
+    const dt = (o.enviado_em || '').slice(0, 10).split('-').reverse().join('/');
+    return `<div class="mgp-card" style="--acc:${d.tipo === 'IT' ? '#2563EB' : d.tipo === 'ESI' ? '#EA7A12' : '#64748B'}" id="bib-${o.id}">
+      <div class="mgp-top"><span><span class="bib-tipo ${d.tipo}">${d.tipo}</span> <span class="bib-cod">${esc(d.codigo || 'sem código')}</span></span><span class="bib-ver">${o.versao ? 'Versão ' + esc(o.versao) : 'Oficial'}</span></div>
+      <p class="mgp-q">${esc(o.titulo || d.titulo || o.arquivo)}</p>
+      <div class="mgp-texto">${o.sem_texto ? 'Não consegui ler o texto deste arquivo (parece imagem escaneada). Envie uma versão com texto para eu poder responder por ele.' : esc((o.resumo || '').slice(0, 240))}</div>
+      ${o.resumo_mudanca ? `<div class="bib-aviso">${esc(o.resumo_mudanca)}</div>` : ''}
+      ${o.revisar ? '<div class="bib-aviso">Não achei o código. Corrija abaixo para eu usar este documento nas respostas.</div>' : ''}
+      <div class="mgp-sub" style="margin-top:8px">Enviado em ${dt}</div>
+      <div class="mgp-bot"><button class="mgp-ghost" onclick="bibBaixar(${o.id})">Baixar</button>${adm ? `<button class="mgp-ghost" onclick="bibForm(${o.id})">Corrigir</button>${outras.length ? `<button class="mgp-ghost" onclick="bibHist(${o.id})">Versões (${d.versoes.length})</button>` : ''}<button class="mgp-ghost" onclick="bibRemover(${o.id})">Tirar</button>` : ''}</div>
+      <div id="bib-f-${o.id}"></div>
+      <div id="bib-h-${o.id}" class="bib-hist" style="display:none">${outras.map(v => `<div><b>${v.versao ? 'Versão ' + esc(v.versao) : 'sem versão'}</b><span class="mgp-sub">${(v.enviado_em || '').slice(0, 10).split('-').reverse().join('/')}</span><button class="mgp-ghost" style="padding:3px 10px" onclick="bibOficial(${v.id})">Tornar oficial</button><button class="mgp-ghost" style="padding:3px 10px" onclick="bibBaixar(${v.id})">Baixar</button><button class="mgp-ghost" style="padding:3px 10px" onclick="bibRemover(${v.id})">Tirar</button></div>`).join('')}</div></div>`;
+  }).join('') + '</div>';
+}
+function bibHist(id) { const e = document.getElementById('bib-h-' + id); if (e) e.style.display = e.style.display === 'none' ? 'block' : 'none'; }
+function bibForm(id) {
+  const d = BIB_DOCS.find(x => x.oficial && x.oficial.id === id); if (!d) return; const f = document.getElementById('bib-f-' + id); if (!f) return;
+  if (f.innerHTML) { f.innerHTML = ''; return; }
+  f.innerHTML = `<div class="bib-form"><select id="bf-t-${id}">${['IT', 'ESI', 'OUTRO'].map(t => `<option ${t === d.tipo ? 'selected' : ''}>${t}</option>`).join('')}</select><input id="bf-c-${id}" placeholder="Código (ex.: 2024-015)" value="${esc(d.codigo || '')}"><input id="bf-v-${id}" placeholder="Versão" value="${esc(d.oficial.versao || '')}"><input class="tit" id="bf-n-${id}" placeholder="Título" value="${esc(d.oficial.titulo || '')}"></div><div class="mgp-bot"><button class="mgp-ouro" onclick="bibSalvar(${id})">Salvar</button></div>`;
+}
+async function bibSalvar(id) {
+  const g = k => document.getElementById('bf-' + k + '-' + id).value.trim();
+  try { const r = await api('PATCH', '/api/biblioteca/' + id, { tipo: g('t'), codigo: g('c'), versao: g('v'), titulo: g('n') }); BIB_DOCS = r.docs; bibDesenhar(); toast('Salvo.'); } catch (e) { toast(e.message, 'erro'); }
+}
+async function bibOficial(id) { try { const r = await api('PATCH', '/api/biblioteca/' + id, { oficial: true }); BIB_DOCS = r.docs; bibDesenhar(); toast('Esta versão agora é a oficial.'); } catch (e) { toast(e.message, 'erro'); } }
+async function bibRemover(id) {
+  if (!confirm('Tirar este documento da biblioteca? Eu deixo de usá-lo nas respostas.')) return;
+  try { const r = await api('DELETE', '/api/biblioteca/' + id); BIB_DOCS = r.docs; bibDesenhar(); toast('Removido.'); } catch (e) { toast(e.message, 'erro'); }
+}
+async function bibEnviar(files) {
+  if (!files || !files.length) return;
+  const msg = document.getElementById('bib-msg'); if (msg) msg.innerHTML = '<div class="mgp-texto" style="margin-top:10px">Lendo os arquivos…</div>';
+  const fd = new FormData(); [...files].forEach(f => fd.append('arquivo', f));
+  try {
+    const resp = await fetch(API + '/api/biblioteca', { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN }, body: fd });
+    const r = await resp.json(); if (!resp.ok) throw new Error(r.erro || 'Não consegui enviar.');
+    BIB_DOCS = r.docs; bibDesenhar();
+    if (msg) msg.innerHTML = `<div class="mgp-texto mgp-ok" style="margin-top:10px">${r.enviados} arquivo(s) guardado(s).${r.erros.length ? ' ' + esc(r.erros.join('; ')) : ''}</div>`;
+    const inp = document.getElementById('bib-arq'); if (inp) inp.value = '';
+  } catch (e) { if (msg) msg.innerHTML = `<div class="mgp-texto mgp-mal" style="margin-top:10px">${esc(e.message)}</div>`; }
+}
+async function bibBaixar(id) {
+  try {
+    const resp = await fetch(API + '/api/biblioteca/' + id + '/arquivo', { headers: { Authorization: 'Bearer ' + TOKEN } });
+    if (!resp.ok) throw new Error('Arquivo não encontrado.');
+    const cd = resp.headers.get('Content-Disposition') || '', nome = (cd.match(/filename="([^"]+)"/) || [])[1] || 'documento';
+    const url = URL.createObjectURL(await resp.blob()); const a = document.createElement('a'); a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 3000);
+  } catch (e) { toast(e.message, 'erro'); }
+}
 let MG_COMPAT = {};
 function mgTipHtml(cod) {
   const c = MG_COMPAT[cod]; if (!c) return `<b>${esc(cod)}</b>Ainda não consultei no GSPN em quais modelos esta peça funciona. Entra na próxima conferência.`;
