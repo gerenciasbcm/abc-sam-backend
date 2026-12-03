@@ -1595,8 +1595,10 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                 "exemplos": {"so_no_coletor": so_c[:8], "so_na_oficial": so_o[:8], "status": [f"{k}: oficial '{of[k]}' x coletor '{co[k]}'" for k in dif[:8]]}}
 
     def _col_sombras_ok(db, n=3):
-        rows = db.execute("SELECT so_coletor, so_oficial, erro, n FROM coletor_leituras WHERE modo='sombra' ORDER BY id DESC LIMIT ?", (n,)).fetchall()
-        return len(rows) == n and all((not r["erro"]) and r["n"] and (r["so_coletor"] + r["so_oficial"]) <= COLETOR_TOLERANCIA for r in rows)
+        """Prova de que o coletor lê certo: nas últimas 3 leituras, o que ele leu bate com o total que o próprio GSPN mostra
+        no Monitoramento, lido no mesmo minuto. (Comparar com a leitura oficial não serve de prova: ela pode ter horas de idade.)"""
+        rows = db.execute("SELECT n, total_monitor, erro FROM coletor_leituras WHERE modo='sombra' ORDER BY id DESC LIMIT ?", (n,)).fetchall()
+        return len(rows) == n and all((not r["erro"]) and r["n"] and r["total_monitor"] is not None and abs(r["n"] - r["total_monitor"]) <= COLETOR_TOLERANCIA for r in rows)
 
     @app.route("/api/coletor/leitura", methods=["POST"])
     def coletor_leitura():
@@ -1626,8 +1628,8 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         if modo == "oficial":
             if tm is not None and abs(len(os_in) - tm) > COLETOR_TOLERANCIA:
                 motivo = f"recusada: li {len(os_in)} OS e o Monitoramento do GSPN mostra {tm}"
-            elif tm is None and n_of and abs(len(os_in) - n_of) > max(15, n_of * 0.10):
-                motivo = f"recusada: sem o total do Monitoramento e a contagem mudou demais ({n_of} → {len(os_in)})"
+            elif tm is None:
+                motivo = "recusada: não consegui ler o total do Monitoramento do GSPN para conferir"
             else:
                 aceita, motivo = 1, "aceita como leitura oficial"
         cur = db.execute("""INSERT INTO coletor_leituras (em, modo, n, total_monitor, aceita, motivo, so_coletor, so_oficial, iguais, status_diferentes, exemplos, versao)
@@ -1684,7 +1686,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         if modo not in ("sombra", "oficial"):
             return jsonify({"erro": "Modo inválido"}), 400
         if modo == "oficial" and not _col_sombras_ok(db):
-            return jsonify({"erro": "Ainda não dá: preciso de 3 leituras seguidas em sombra batendo com a oficial (diferença de até 2 OS)."}), 400
+            return jsonify({"erro": "Ainda não dá: preciso de 3 leituras seguidas em sombra em que o que eu li bate com o total do Monitoramento do GSPN (diferença de até 2 OS)."}), 400
         db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('coletor_modo',?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em", (modo, agora()))
         db.commit()
         return jsonify({"ok": True, "modo": modo})

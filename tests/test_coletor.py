@@ -38,9 +38,14 @@ class Coletor(unittest.TestCase):
         self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"os": _os(10)}).status_code, 429)   # muito perto da anterior
         # não vira oficial sem 3 leituras batendo
         self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial"}).status_code, 400)
-        for _ in range(3):
+        self._passa_tempo()
+        c.post("/api/coletor/leitura", headers=hk, json={"os": _os(10)})                                    # sem total do GSPN não conta como prova
+        for _ in range(2):
             self._passa_tempo()
-            self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"os": _os(10), "total_monitor": 10}).status_code, 200)
+            self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"os": _os(14), "total_monitor": 14}).status_code, 200)
+        self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial"}).status_code, 400)
+        self._passa_tempo()
+        c.post("/api/coletor/leitura", headers=hk, json={"os": _os(10), "total_monitor": 10})               # 3ª que bate com o GSPN (a oficial tem 10, mas isso não é o critério)
         st = c.get("/api/coletor/status", headers=self.h).get_json()
         self.assertTrue(st["pode_virar_oficial"]); self.assertTrue(st["chave_ativa"]); self.assertEqual(st["modo"], "sombra")
         self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial"}).status_code, 200)
@@ -75,7 +80,7 @@ class Coletor(unittest.TestCase):
         import json as _j
         menu = "<table><tr><td onclick=\"parent.parent.abrir('/svctracking/lite/ServiceOrderListLite.jsp')\">SO</td><td onclick=\"parent.parent.abrir('/svctracking/monitor/SVCJobSummarybyStatus.jsp')\">Mon</td></tr></table>"
         lista = '<input name="status1" value=""><input name="req_date_to1"><input name="req_date_from1"><script>var jsonObj=null;function displaySearch(){var s=document.getElementsByName("status1")[0].value;setTimeout(function(){jsonObj={etSvcInfo:parent.DADOS[s]};},120);}</script>'
-        monitor = '<table><tr><td>Total</td><td>3</td><td>1</td></tr></table><script>function displaySearch(){}</script>'
+        monitor = '<table><tr><td>Total</td><td>0-1</td><td>31-60</td></tr><tr><td>3</td><td>2</td><td>1</td></tr><tr><td>Status</td><td>Motivo</td><td>Total</td></tr></table><script>function displaySearch(){}</script>'
         pagina = """<html><body><iframe id="f0"></iframe><iframe id="f1"></iframe><script>
         window.DADOS = { '': [{service_order_no:'41001',asc_job_no:'186.359',request_date:'11.28.2026',model:'SM-A556',serial_no:'R1',customer_name:' Ana ',status_desc:'Pendente',reason_desc:'Peça',anticipated_date:'00.00.0000',wty_type:'Em garantia',service_type_desc:'Balcão'}],
           ST010: [{service_order_no:'41002',request_date:'12.01.2026',status_desc:'Técnico designado',customer_name:'Bia'}], ST015: [],

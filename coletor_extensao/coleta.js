@@ -48,11 +48,14 @@ window.__abcsamColetar = async function (op) {
         await dorme(op.esperaMenu);
         if (await ate(() => typeof area().displaySearch === 'function', 10000)) {
           area().displaySearch(); await dorme(op.esperaMenu);
-          const tr = [...area().document.querySelectorAll('tr')].find(t => t.cells && t.cells.length > 1 && /^total$/i.test((t.cells[0].innerText || '').trim()));
-          if (tr) { totalTexto = tr.innerText.replace(/\s+/g, ' ').slice(0, 160); const ns = [...tr.cells].slice(1).map(c => parseInt((c.innerText || '').replace(/[^\d]/g, ''), 10)).filter(n => !isNaN(n)); if (ns.length) total = Math.max(...ns); }
+          // a tabela do topo tem uma linha de títulos que começa com "Total" e, logo abaixo, a linha dos números: o total é a 1ª célula dela
+          const trs = [...area().document.querySelectorAll('tr')].filter(t => t.cells && t.cells.length > 1);
+          const i = trs.findIndex(t => /^total$/i.test((t.cells[0].innerText || '').trim()));
+          const linha = i >= 0 ? trs[i + 1] : null;
+          if (linha) { totalTexto = linha.innerText.replace(/\s+/g, ' ').slice(0, 80); const n = parseInt((linha.cells[0].innerText || '').replace(/[^\d]/g, ''), 10); if (!isNaN(n)) total = n; }
         }
       }
     } catch (e) {}
-    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.0.0' };
+    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.0.1' };
   } catch (e) { return { erro: 'falha na leitura: ' + (e && e.message ? e.message : e) }; }
 };
