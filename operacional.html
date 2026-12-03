@@ -71,6 +71,26 @@ svg { display: block; }
 :focus-visible { outline: 2px solid var(--blue-lt); outline-offset: 2px; }
 
 /* ═══ Login ═══ */
+#mg-mascote { display: none; position: fixed; right: 14px; bottom: 10px; z-index: 900; width: 116px; user-select: none; -webkit-tap-highlight-color: transparent; }
+body.na-morgana #mg-mascote { display: block; }
+#mg-mascote .mm-corpo { cursor: pointer; animation: mm-flutua 4.5s ease-in-out infinite; transform-origin: 50% 100%; }
+#mg-mascote.pula .mm-corpo { animation: mm-pula .7s ease-out; }
+#mg-mascote svg { width: 100%; height: auto; overflow: visible; display: block; filter: drop-shadow(0 6px 10px rgba(20, 8, 40, .45)); }
+#mg-mascote .mm-olhos { animation: mm-pisca 5s infinite; transform-origin: 60px 60px; transform-box: view-box; }
+#mg-mascote .mm-braco { transform-origin: 80px 113px; transform-box: view-box; }
+#mg-mascote.tchau .mm-braco { animation: mm-tchau 2.6s ease-in-out 1; }
+#mg-mascote.tchau .mm-boca-a { opacity: 0; } #mg-mascote .mm-boca-b { opacity: 0; } #mg-mascote.tchau .mm-boca-b { opacity: 1; }
+#mg-mascote .mm-estrela { animation: mm-brilha 3s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+#mg-mascote .mm-estrela.e2 { animation-delay: 1.1s; } #mg-mascote .mm-estrela.e3 { animation-delay: 2s; }
+#mg-mascote .mm-fala { position: absolute; right: 8px; bottom: 100%; margin-bottom: 4px; width: max-content; max-width: 190px; background: #fff7e0; color: #2b1b45; border-radius: 14px 14px 4px 14px; padding: 8px 11px; font: 600 13px/1.3 system-ui, sans-serif; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); opacity: 0; transform: translateY(6px) scale(.96); transition: opacity .25s, transform .25s; pointer-events: none; }
+#mg-mascote.fala .mm-fala { opacity: 1; transform: none; }
+@keyframes mm-flutua { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes mm-pula { 0% { transform: translateY(0) scale(1); } 30% { transform: translateY(-16px) scale(1.04, .97); } 60% { transform: translateY(0) scale(.97, 1.03); } 100% { transform: translateY(0) scale(1); } }
+@keyframes mm-pisca { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.08); } }
+@keyframes mm-tchau { 0% { transform: rotate(0); } 12% { transform: rotate(-115deg); } 24% { transform: rotate(-92deg); } 36% { transform: rotate(-128deg); } 48% { transform: rotate(-92deg); } 60% { transform: rotate(-128deg); } 72% { transform: rotate(-92deg); } 86% { transform: rotate(-115deg); } 100% { transform: rotate(0); } }
+@keyframes mm-brilha { 0%, 100% { opacity: .25; transform: scale(.6); } 50% { opacity: 1; transform: scale(1.1); } }
+@media (max-width: 700px) { #mg-mascote { width: 82px; right: 8px; bottom: 6px; } #mg-mascote .mm-fala { max-width: 150px; font-size: 12px; } }
+@media (prefers-reduced-motion: reduce) { #mg-mascote *, #mg-mascote .mm-corpo { animation: none !important; } }
 html.restaurando #login-screen, html.restaurando #senha-screen { display: none !important; }
 html.restaurando body::after { content: 'Carregando…'; position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font: 15px/1 system-ui, sans-serif; color: #94a3b8; letter-spacing: .02em; }
 #login-screen {
@@ -945,6 +965,41 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
 </div>
 
 <!-- ═══ APP ═══ -->
+<div id="mg-mascote" aria-hidden="true">
+  <div class="mm-fala" id="mm-fala"></div>
+  <div class="mm-corpo" onclick="mascoteClick()">
+    <svg viewBox="0 0 120 150" xmlns="http://www.w3.org/2000/svg">
+      <g class="mm-estrela"><path d="M14 36l2.2 5.2 5.2 2.2-5.2 2.2L14 51l-2.2-5.4-5.2-2.2 5.2-2.2z" fill="#F5C451"/></g>
+      <g class="mm-estrela e2"><path d="M108 22l1.6 3.8 3.8 1.6-3.8 1.6-1.6 3.8-1.6-3.8-3.8-1.6 3.8-1.6z" fill="#F5C451"/></g>
+      <g class="mm-estrela e3"><circle cx="102" cy="64" r="2.4" fill="#E9D5FF"/></g>
+      <!-- cabelo atrás -->
+      <path d="M26 66c-2-26 14-44 34-44s36 18 34 44c-1 18 4 30 10 40-14 6-26 2-30-8H46c-4 10-16 14-30 8 6-10 11-22 10-40z" fill="#241B4D"/>
+      <!-- corpo / manto -->
+      <path d="M30 150c0-24 12-42 30-42s30 18 30 42z" fill="#6D3FC4"/>
+      <path d="M44 112c4 6 10 9 16 9s12-3 16-9c-4-2-10-4-16-4s-12 2-16 4z" fill="#8B5CF6"/>
+      <circle cx="60" cy="124" r="3.4" fill="#F5C451"/>
+      <!-- pescoço e rosto -->
+      <rect x="53" y="92" width="14" height="18" rx="6" fill="#F3D2BA"/>
+      <ellipse cx="60" cy="66" rx="28" ry="30" fill="#FBE0CC"/>
+      <!-- franja -->
+      <path d="M31 62c2-24 16-36 30-36 18 0 30 14 29 36-8-10-18-17-30-17-10 0-20 6-29 17z" fill="#241B4D"/>
+      <!-- lua crescente dourada -->
+      <path d="M38 33c-7 2-11 9-9 16 1 3 3 6 6 8-5-7-4-17 3-22 3-2 6-3 9-2-3-3-6-4-9 0z" fill="#F5C451" stroke="#E0A526" stroke-width=".8"/>
+      <circle cx="45" cy="30" r="2.2" fill="#FFE9A8"/>
+      <!-- olhos -->
+      <g class="mm-olhos">
+        <ellipse cx="48" cy="68" rx="4.6" ry="5.6" fill="#241B4D"/><ellipse cx="72" cy="68" rx="4.6" ry="5.6" fill="#241B4D"/>
+        <circle cx="49.6" cy="66" r="1.7" fill="#fff"/><circle cx="73.6" cy="66" r="1.7" fill="#fff"/>
+      </g>
+      <ellipse cx="40" cy="78" rx="5" ry="3.2" fill="#F4A6B8" opacity=".55"/><ellipse cx="80" cy="78" rx="5" ry="3.2" fill="#F4A6B8" opacity=".55"/>
+      <path class="mm-boca-a" d="M53 80c3 4.5 11 4.5 14 0" fill="none" stroke="#B4536A" stroke-width="2.4" stroke-linecap="round"/>
+      <path class="mm-boca-b" d="M52 79c1 7 15 7 16 0z" fill="#B4536A"/>
+      <!-- braço que acena -->
+      <g class="mm-braco"><path d="M80 113c8 3 13 11 14 19" fill="none" stroke="#6D3FC4" stroke-width="11" stroke-linecap="round"/><circle cx="94.5" cy="135" r="6.6" fill="#FBE0CC"/></g>
+    </svg>
+  </div>
+</div>
+
 <div id="app-screen">
   <div class="app-layout">
 
@@ -1686,6 +1741,38 @@ async function _restaurarSessao() {
   }
 }
 
+// Mascote da Morgana: aparece só na página dela, flutua, pisca e de vez em quando dá tchau.
+const MASC = { t: null, fala: null };
+function mascoteFrases() {
+  const h = new Date().getHours(), n = ((typeof USUARIO !== 'undefined' && USUARIO && USUARIO.nome) || '').split(' ')[0];
+  const sau = h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+  return [`${sau}${n ? ', ' + n : ''}!`, 'Oi! Estou de olho nas OS.', 'Quer saber o que vence amanhã? Pergunta!', 'Me ensina uma coisa nova?', 'Tchau, tchau! Já volto.', 'Cuida bem da equipe hoje!', 'Pode me chamar quando precisar.'];
+}
+function mascoteFalar(txt, ms = 4200) {
+  const m = document.getElementById('mg-mascote'), f = document.getElementById('mm-fala'); if (!m || !f) return;
+  f.textContent = txt; m.classList.add('fala'); clearTimeout(MASC.fala);
+  MASC.fala = setTimeout(() => m.classList.remove('fala'), ms);
+}
+function mascoteTchau() {
+  const m = document.getElementById('mg-mascote'); if (!m || !document.body.classList.contains('na-morgana') || document.hidden) return;
+  m.classList.remove('tchau'); void m.offsetWidth; m.classList.add('tchau');
+  const fr = mascoteFrases(); mascoteFalar(fr[Math.floor(Math.random() * fr.length)]);
+  setTimeout(() => m.classList.remove('tchau'), 2700);
+}
+function mascoteClick() {
+  const m = document.getElementById('mg-mascote'); if (!m) return;
+  m.classList.remove('pula'); void m.offsetWidth; m.classList.add('pula'); setTimeout(() => m.classList.remove('pula'), 750);
+  const n = ((typeof USUARIO !== 'undefined' && USUARIO && USUARIO.nome) || '').split(' ')[0];
+  mascoteFalar(`Oi${n ? ', ' + n : ''}! Me pergunta qualquer coisa.`);
+  try { document.getElementById('mg-input').focus({ preventScroll: true }); } catch (e) {}
+}
+function mascoteIniciar() {
+  clearTimeout(MASC.t);
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ciclo = () => { MASC.t = setTimeout(() => { mascoteTchau(); ciclo(); }, 22000 + Math.random() * 18000); };
+  setTimeout(mascoteTchau, 1800); ciclo();
+}
+
 const ICONS = {
   dashboard:'<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
   tarefas:'<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
@@ -1848,6 +1935,7 @@ function iniciarApp() {
     navegarPara(alvo[0], alvo[1]);
   }
   try { boasVindas(); } catch (e) {}
+  try { mascoteIniciar(); } catch (e) {}
   try { checarMensagens(true); } catch (e) {}
 }
 
@@ -1984,6 +2072,7 @@ function navegarPara(page, sub = '') {
   }
   _paginaAtual = page;
   _subAtual    = sub;
+  document.body.classList.toggle('na-morgana', page === 'morgana');
   if (!window.MODO_MORGANA) { try { history.replaceState(null, '', '#' + encodeURIComponent(page) + (sub ? '/' + encodeURIComponent(sub) : '')); } catch (e) {} }
 
   // Marcar ativo na sidebar

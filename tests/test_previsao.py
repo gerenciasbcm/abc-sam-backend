@@ -428,6 +428,12 @@ class Previsao(unittest.TestCase):
         self.assertEqual(pc["pedidas"], 2); self.assertIn("SM-A546E", pc["modelos"])
         self.assertIn("SM-A546E", self.c.post("/api/pergunta", headers=H, json={"texto": "quais os aparelhos que mais entram?"}).get_json()["resposta"])
 
+    def test_mascote_da_morgana_so_na_pagina_dela(self):
+        h = self.c.get("/painel").get_data(as_text=True)
+        self.assertIn('id="mg-mascote"', h); self.assertIn("body.na-morgana #mg-mascote", h)
+        self.assertIn("classList.toggle('na-morgana', page === 'morgana')", h)
+        self.assertIn("prefers-reduced-motion", h)
+
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]
         self.assertTrue(ps)
