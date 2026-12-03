@@ -1120,6 +1120,7 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
             <button type="button" id="mg-instalar" class="mg-instalar" onclick="location.href='/morgana/?instalar=1'" style="display:none">📲 Baixar só a Morgana no celular</button>
           </section>
           <aside class="mg-lado">
+            <div class="panel" id="mg-top-painel" style="display:none"><div class="panel-head"><div><div class="panel-title">Radar de aparelhos e peças</div><div class="panel-sub">O que mais entra na loja e o que mais se usa de peça</div></div></div><div class="panel-body" id="mg-top"></div></div>
             <div class="panel" id="mg-duv-painel" style="display:none"><div class="panel-head"><div><div class="panel-title">Perguntas que tenho para você</div><div class="panel-sub">Coisas que ainda não sei. Cada resposta vira conhecimento meu para sempre.</div></div></div><div class="panel-body" id="mg-duv"></div></div>
             <div class="panel" id="mg-refl-painel" style="display:none"><div class="panel-head"><div><div class="panel-title">O que eu pensei</div><div class="panel-sub">Minhas metas, hipóteses e sugestões. Eu só sugiro; você decide.</div></div><button class="btn" onclick="mgReflexoes(true)">Pensar agora</button></div><div class="panel-body" id="mg-refl"></div></div>
             <div class="panel mg-card-noite"><div class="panel-body" id="mg-eu"><div class="text-sm" style="color:#B9A6E0">Carregando…</div></div></div>
@@ -2631,6 +2632,7 @@ async function carregarMorgana() {
   mgRender();
   mgNotas();
   mgDuvidas();
+  mgTop();
   mgReflexoes();
   mgEu();
   mgDeixadas(true);
@@ -2638,13 +2640,31 @@ async function carregarMorgana() {
 async function mgDuvidas() {
   const box = document.getElementById('mg-duv'), pn = document.getElementById('mg-duv-painel'); if (!box) return;
   let r; try { r = await api('GET', '/api/morgana/duvidas'); } catch (e) { return; }
+  const adm = (USUARIO && USUARIO.perfil === 'admin') || r.revisar.length || r.destrave.length;
+  if (!r.pendentes.length && !adm) { pn.style.display = 'none'; return; }
   pn.style.display = '';
+  const cor = { tecnica: '#3b82f6', atendimento: '#10b981', pecas: '#f59e0b', gestao: '#a855f7' };
   const dest = (r.destrave || []).length ? `<div class="text-sm text-muted" style="margin-top:8px">Depois que cobro: ${r.destrave.map(d => `"${esc(d.status)}" destrava em ${d.pct}% dos casos (${d.n})`).join('; ')}.</div>` : '';
-  box.innerHTML = (r.pendentes.length ? r.pendentes.map(d => `<div class="mg-nota"><b>${esc(d.pergunta)}</b>
+  const rev = (r.revisar || []).map(d => `<div class="mg-nota"><b>${esc(d.por)} respondeu (${esc(d.categoria_nome)}, ${esc(d.ha)})</b><span><i>Pergunta:</i> ${esc(d.pergunta)}</span><span><i>Resposta:</i> ${esc(d.resposta)}</span>
+      <div><button class="btn btn-primary" onclick="mgDuvResp(${d.id}, 'aprovar')">Aprovar e ensinar</button> <button class="btn" onclick="mgDuvResp(${d.id}, 'rejeitar')">Rejeitar</button></div></div>`).join('');
+  box.innerHTML = (rev ? `<div class="text-sm" style="margin-bottom:6px"><b>Respostas da equipe esperando sua aprovação</b></div>${rev}` : '')
+    + (r.pendentes.length ? `<div class="text-sm" style="margin:8px 0 6px"><b>${r.pendentes.length} pergunta(s) esperando resposta</b></div>` + r.pendentes.map(d => `<div class="mg-nota">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span class="text-sm" style="color:${cor[d.categoria] || '#999'}"><b>${esc(d.categoria_nome)}</b></span><span class="text-sm text-muted">aguardando ${esc(d.ha)}</span></div>
+      <b>${esc(d.pergunta)}</b>
       <textarea id="mg-dv-${d.id}" class="form-input" rows="2" style="width:100%" placeholder="Sua resposta"></textarea>
-      <div><button class="btn btn-primary" onclick="mgDuvResp(${d.id}, 'responder')">Ensinar</button> <button class="btn" onclick="mgDuvResp(${d.id}, 'dispensar')">Não importa</button></div></div>`).join('')
+      <div><button class="btn btn-primary" onclick="mgDuvResp(${d.id}, 'responder')">Ensinar</button>${(USUARIO && USUARIO.perfil === 'admin') ? ` <button class="btn" onclick="mgDuvResp(${d.id}, 'dispensar')">Não importa</button>` : ''}</div></div>`).join('')
     : '<div class="text-sm text-muted">Sem dúvidas no momento. Eu volto a perguntar quando surgir algo que não sei.</div>')
-    + `<div class="text-sm text-muted" style="margin-top:8px">Já aprendi ${r.aprendi} coisa(s) com suas respostas.</div>` + dest;
+    + `<div class="text-sm text-muted" style="margin-top:8px">Já aprendi ${r.aprendi} coisa(s) com as respostas.</div>` + dest;
+}
+async function mgTop(dias) {
+  const box = document.getElementById('mg-top'), pn = document.getElementById('mg-top-painel'); if (!box) return;
+  let r; try { r = await api('GET', '/api/morgana/top?dias=' + (dias || 90)); } catch (e) { return; }
+  pn.style.display = '';
+  const ap = r.aparelhos.map((a, i) => `<tr><td>${i + 1}</td><td>${esc(a.modelo)}</td><td style="text-align:right">${a.entradas}</td><td style="text-align:right">${a.pct}%</td></tr>`).join('');
+  const pc = r.pecas.map((p, i) => `<tr><td>${i + 1}</td><td>${esc(p.codigo)}</td><td>${esc((p.descricao || '').slice(0, 38))}</td><td>${p.modelos.length ? esc(p.modelos.join(', ')) : '<span class="text-muted">—</span>'}</td><td style="text-align:right">${p.pedidas}</td><td style="text-align:right">${p.usadas}</td></tr>`).join('');
+  box.innerHTML = `<div class="text-sm text-muted" style="margin-bottom:8px">Últimos ${r.dias} dias · ${r.total_entradas} OS com modelo conhecido. <button class="btn" onclick="mgTop(30)">30 dias</button> <button class="btn" onclick="mgTop(90)">3 meses</button> <button class="btn" onclick="mgTop(180)">6 meses</button></div>
+    <details open><summary><b>Aparelhos que mais entram (top ${r.aparelhos.length})</b></summary><div style="overflow:auto;max-height:420px"><table class="table"><thead><tr><th>#</th><th>Modelo</th><th style="text-align:right">Entradas</th><th style="text-align:right">%</th></tr></thead><tbody>${ap || '<tr><td colspan="4">Sem dados no período.</td></tr>'}</tbody></table></div></details>
+    <details style="margin-top:10px"><summary><b>Peças mais usadas (top ${r.pecas.length})</b></summary><div class="text-sm text-muted" style="margin:6px 0">Pedidas = pedidos de peça lidos no GSPN; Usadas = baixas no estoque da loja. O modelo aparece quando está na descrição da peça ou na OS ligada a ela.</div><div style="overflow:auto;max-height:420px"><table class="table"><thead><tr><th>#</th><th>Código</th><th>Peça</th><th>Modelo(s)</th><th style="text-align:right">Pedidas</th><th style="text-align:right">Usadas</th></tr></thead><tbody>${pc || '<tr><td colspan="6">Sem dados no período.</td></tr>'}</tbody></table></div></details>`;
 }
 async function mgDuvResp(id, acao) {
   const t = document.getElementById('mg-dv-' + id);

@@ -354,7 +354,7 @@ class Previsao(unittest.TestCase):
     def test_saber_duvidas_playbook_e_acompanhamento(self):
         import saber
         H = self.h["admin"]
-        self.assertEqual(self.c.get("/api/morgana/duvidas", headers=self.h["carlos"]).status_code, 403)
+        self.assertEqual(self.c.get("/api/morgana/duvidas", headers=self.h["carlos"]).status_code, 200)
         with self.app.app.app_context():
             db = self.app.get_db(); saber.garantir(db)
             db.execute("INSERT INTO gspn_execucoes (iniciada_em, concluida_em, status) VALUES (?,?,'ok')", (dia(-8) + " 09:40:00", dia(-8) + " 09:50:00"))
@@ -363,14 +363,13 @@ class Previsao(unittest.TestCase):
             db.commit()
         d = self.c.get("/api/morgana/duvidas", headers=H).get_json()
         self.assertTrue(d["pendentes"])
-        self.assertLessEqual(len(d["pendentes"]), 3)
         dv = next(x for x in d["pendentes"] if "Status Misterioso" in x["pergunta"])
         self.assertEqual(self.c.post(f"/api/morgana/duvidas/{dv['id']}", headers=H, json={"acao": "responder", "resposta": "x"}).status_code, 400)
         self.assertEqual(self.c.post(f"/api/morgana/duvidas/{dv['id']}", headers=H, json={"acao": "responder", "resposta": "Ligar para o cliente e registrar o contato."}).status_code, 200)
         self.assertEqual(self.c.post(f"/api/morgana/duvidas/{dv['id']}", headers=H, json={"acao": "dispensar"}).status_code, 400)  # já respondida
         r = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "o que fazer quando a os esta em Status Misterioso"}).get_json()
         self.assertIn("Ligar para o cliente", r["resposta"])  # aprendeu: vale para a equipe toda
-        self.assertEqual(self.c.get("/api/morgana/duvidas", headers=H).get_json()["aprendi"], 1)
+        self.assertGreaterEqual(self.c.get("/api/morgana/duvidas", headers=H).get_json()["aprendi"], 1)
         # playbook
         with self.app.app.app_context():
             db = self.app.get_db()
@@ -389,6 +388,45 @@ class Previsao(unittest.TestCase):
             saber.acompanhar(db, HOJE)
             self.assertEqual(db.execute("SELECT resultado FROM ia_acompanha WHERE so_nro='P1'").fetchone()["resultado"], "destravou")
             db.rollback()
+
+    def test_duvidas_sem_limite_por_setor_e_radar(self):
+        import saber, movimento
+        H = self.h["admin"]
+        d = self.c.get("/api/morgana/duvidas", headers=H).get_json()
+        cats = {x["categoria"] for x in d["pendentes"]}
+        self.assertTrue({"atendimento", "pecas", "tecnica"} <= cats)           # sementes dos três setores
+        self.assertGreater(len(d["pendentes"]), 5)                              # sem limite de 3
+        self.assertTrue(all(x["ha"] for x in d["pendentes"]))                   # tempo de espera
+        self.assertEqual(self.c.get("/api/morgana/duvidas", headers=H).get_json()["pendentes"][0]["id"], d["pendentes"][0]["id"])  # não somem
+        # funcionário técnico (perfil 3) só vê/responde técnica
+        dc = self.c.get("/api/morgana/duvidas", headers=self.h["carlos"]).get_json()
+        self.assertTrue(dc["pendentes"]); self.assertEqual({x["categoria"] for x in dc["pendentes"]}, {"tecnica"})
+        self.assertEqual(dc["revisar"], [])
+        aten = next(x for x in d["pendentes"] if x["categoria"] == "atendimento")
+        self.assertEqual(self.c.post(f"/api/morgana/duvidas/{aten['id']}", headers=self.h["carlos"], json={"acao": "responder", "resposta": "resposta qualquer"}).status_code, 400)
+        tec = dc["pendentes"][0]
+        self.assertEqual(self.c.post(f"/api/morgana/duvidas/{tec['id']}", headers=self.h["carlos"], json={"acao": "dispensar"}).status_code, 400)
+        self.assertEqual(self.c.post(f"/api/morgana/duvidas/{tec['id']}", headers=self.h["carlos"], json={"acao": "responder", "resposta": "Registrar no GSPN e avisar o cliente."}).status_code, 200)
+        rev = self.c.get("/api/morgana/duvidas", headers=H).get_json()["revisar"]
+        self.assertTrue(any(x["id"] == tec["id"] for x in rev))                 # gerente vê a resposta para aprovar
+        self.assertNotIn(tec["id"], [x["id"] for x in self.c.get("/api/morgana/duvidas", headers=self.h["carlos"]).get_json()["pendentes"]])
+        self.assertEqual(self.c.post(f"/api/morgana/duvidas/{tec['id']}", headers=self.h["carlos"], json={"acao": "aprovar"}).status_code, 400)
+        self.assertEqual(self.c.post(f"/api/morgana/duvidas/{tec['id']}", headers=H, json={"acao": "aprovar"}).status_code, 200)
+        # radar
+        self.assertEqual(self.c.get("/api/morgana/top", headers=self.h["carlos"]).status_code, 403)
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            for i in range(3):
+                db.execute("INSERT OR REPLACE INTO gspn_os (so_nro, modelo, criado, status, ativa) VALUES (?,?,?,?,1)", (f"R{i}", "SM-A546E/DS", dia(-10), "x"))
+            db.execute("INSERT OR REPLACE INTO gspn_os (so_nro, modelo, criado, status, ativa) VALUES ('R9','SM-OLD1',?, 'x',1)", (dia(-200),))
+            db.execute("INSERT INTO gspn_pecas (chave, pedido, item, codigo, descricao, quantidade) VALUES ('k1','P1','1','GH82-99999A','LCD ASSY SM-A546E OCTA',2)")
+            db.commit()
+        t = self.c.get("/api/morgana/top", headers=H).get_json()
+        self.assertEqual(t["aparelhos"][0]["modelo"], "SM-A546E"); self.assertEqual(t["aparelhos"][0]["entradas"], 3)
+        self.assertNotIn("SM-OLD1", str(t["aparelhos"]))                        # fora dos 3 meses
+        pc = next(x for x in t["pecas"] if x["codigo"] == "GH82-99999A")
+        self.assertEqual(pc["pedidas"], 2); self.assertIn("SM-A546E", pc["modelos"])
+        self.assertIn("SM-A546E", self.c.post("/api/pergunta", headers=H, json={"texto": "quais os aparelhos que mais entram?"}).get_json()["resposta"])
 
     def test_teams_por_pessoa(self):
         ps = self.c.get("/api/morgana/teams/pessoas", headers=self.h["admin"]).get_json()["pessoas"]

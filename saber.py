@@ -13,11 +13,36 @@ CREATE TABLE IF NOT EXISTS ia_duvidas (id INTEGER PRIMARY KEY AUTOINCREMENT, cha
 CREATE TABLE IF NOT EXISTS ia_acompanha (id INTEGER PRIMARY KEY AUTOINCREMENT, so_nro TEXT, status_ini TEXT, dias INTEGER, criada TEXT, verificar_em TEXT, resultado TEXT);
 """
 PADRAO_PASSO = cerebro.proximo_passo("zzz", "", "", "")
-MAX_PENDENTES, MAX_NOVAS_DIA = 3, 2
+CATEGORIAS = {"tecnica": "Técnica", "atendimento": "Atendimento", "pecas": "Peças", "gestao": "Gestão"}
+# quem enxerga e responde cada categoria (o gerente enxerga todas)
+SETOR_DA_CATEGORIA = {"tecnica": ("inhome", "dtv", "mx"), "atendimento": ("balcao",), "pecas": ("estoque",), "gestao": ()}
+KW_PECAS = ("peca", "pecas", "estoque", "codigo", "devolu", "doa", "pedido")
+KW_ATEND = ("cliente", "orcamento", "entrega", "retirada", "retirar", "buscar", "busca", "cobrar", "ligar", "prazo", "reparo completo", "produto entregue", "agendad", "atendimento")
+SEMENTES = [
+    ("seed:cliente_nao_busca", "atendimento", "Quando o aparelho está pronto e o cliente não vem buscar, qual é o procedimento da loja (prazo, quantas tentativas de contato, o que fazer depois)?", "o que fazer quando o cliente nao busca o aparelho pronto"),
+    ("seed:orcamento_sem_resposta", "atendimento", "Quando o cliente não responde ao orçamento fora de garantia, como e quando a loja cobra e quando encerra a OS?", "o que fazer quando o cliente nao responde ao orcamento"),
+    ("seed:peca_defeito", "pecas", "Quando chega uma peça errada ou com defeito, qual é o passo a passo (conferência, foto, devolução à Samsung, prazo)?", "o que fazer quando a peca chega errada ou com defeito"),
+    ("seed:peca_conferencia", "pecas", "Como é feita a conferência de peças recebidas e quem precisa ser avisado quando a peça chega?", "como conferir pecas recebidas"),
+    ("seed:reincidencia", "tecnica", "Quando o aparelho volta com o mesmo defeito (reincidência), o que o técnico deve fazer e o que precisa registrar?", "o que fazer quando o aparelho volta com o mesmo defeito"),
+    ("seed:sem_defeito", "tecnica", "Quando o técnico não encontra defeito no aparelho, qual é o procedimento correto com o cliente e no GSPN?", "o que fazer quando nao encontra defeito no aparelho"),
+]
 
 
 def garantir(db):
     db.executescript(DDL)
+    cols = {r["name"] for r in db.execute("PRAGMA table_info(ia_duvidas)")}
+    for c, tp in (("categoria", "TEXT DEFAULT 'tecnica'"), ("respondida_por", "INTEGER"), ("regra_id", "INTEGER")):
+        if c not in cols:
+            db.execute(f"ALTER TABLE ia_duvidas ADD COLUMN {c} {tp}")
+
+
+def categoria_de(texto):
+    t = assistente._norm(texto)
+    if any(k in t for k in KW_PECAS):
+        return "pecas"
+    if any(k in t for k in KW_ATEND):
+        return "atendimento"
+    return "tecnica"
 
 
 def _d(s):
@@ -104,11 +129,11 @@ def taxa_destrave(db):
 def _candidatas(db, hoje):
     c = []
     try:
-        for e in db.execute("SELECT texto, vezes FROM ia_erros WHERE tipo='nao_entendida' AND vezes>=2 ORDER BY vezes DESC LIMIT 3"):
+        for e in db.execute("SELECT texto, vezes FROM ia_erros WHERE tipo='nao_entendida' AND vezes>=2 ORDER BY vezes DESC LIMIT 15"):
             c.append(("nent:" + assistente._norm(e["texto"])[:60], "equipe", f"A equipe perguntou \"{e['texto'][:120]}\" {e['vezes']} vezes e eu não soube responder. Qual é a resposta certa?", e["texto"][:200]))
     except Exception:
         pass
-    for r in db.execute("SELECT status, COUNT(*) n FROM gspn_os WHERE ativa=1 AND status IS NOT NULL AND status<>'' GROUP BY status HAVING n>=3 ORDER BY n DESC LIMIT 8"):
+    for r in db.execute("SELECT status, COUNT(*) n FROM gspn_os WHERE ativa=1 AND status IS NOT NULL AND status<>'' GROUP BY status HAVING n>=3 ORDER BY n DESC LIMIT 25"):
         if cerebro.proximo_passo(r["status"], "", "", "") == PADRAO_PASSO:
             c.append(("st:" + assistente._norm(r["status"]), "status", f"Tenho {r['n']} OS no status \"{r['status']}\" e não sei o que o responsável deve fazer. Qual é o próximo passo certo?",
                       f"o que fazer quando a os esta em {r['status']}"))
@@ -123,47 +148,95 @@ def _candidatas(db, hoje):
                 break
     except Exception:
         pass
+    c = [(k, o, p, f, categoria_de((f or "") + " " + p) if o in ("equipe", "status") else ("gestao" if o == "pessoa" else "tecnica")) for k, o, p, f in c]
+    c += [(k, "semente", p, f, cat) for k, cat, p, f in SEMENTES]
     return c
 
 
 def gerar_duvidas(db, hoje):
     garantir(db)
-    pend = db.execute("SELECT COUNT(*) FROM ia_duvidas WHERE status='pendente'").fetchone()[0]
-    hoje_n = db.execute("SELECT COUNT(*) FROM ia_duvidas WHERE date(criada_em)=?", (hoje,)).fetchone()[0]
-    novas = 0
-    for chave, origem, perg, frase in _candidatas(db, hoje):
-        if pend + novas >= MAX_PENDENTES or hoje_n + novas >= MAX_NOVAS_DIA:
-            break
+    novas = 0   # sem limite: ela pergunta o que quiser aprender; as perguntas ficam até serem respondidas
+    for chave, origem, perg, frase, cat in _candidatas(db, hoje):
         if db.execute("SELECT 1 FROM ia_duvidas WHERE chave=?", (chave,)).fetchone():
             continue
-        db.execute("INSERT INTO ia_duvidas (chave, origem, pergunta, frase) VALUES (?,?,?,?)", (chave, origem, perg, frase))
+        db.execute("INSERT INTO ia_duvidas (chave, origem, pergunta, frase, categoria) VALUES (?,?,?,?,?)", (chave, origem, perg, frase, cat))
         novas += 1
     return novas
 
 
-def listar(db):
-    garantir(db)
-    return {"pendentes": [dict(r) for r in db.execute("SELECT id, origem, pergunta FROM ia_duvidas WHERE status='pendente' ORDER BY id")],
-            "aprendi": db.execute("SELECT COUNT(*) FROM ia_duvidas WHERE status='respondida'").fetchone()[0],
-            "destrave": taxa_destrave(db)}
+def _ha(criada, agora):
+    try:
+        mins = int((agora - dt.datetime.fromisoformat(criada.replace(" ", "T"))).total_seconds() // 60)
+    except Exception:
+        return ""
+    if mins < 60:
+        return "há poucos minutos"
+    if mins < 60 * 24:
+        return f"há {mins // 60} h"
+    d = mins // (60 * 24)
+    return f"há {d} dia" + ("s" if d > 1 else "")
 
 
-def responder_duvida(db, did, acao, resposta, uid):
+def categorias_do(perfil):
+    if perfil == "admin":
+        return list(CATEGORIAS)
+    return [c for c, setores in SETOR_DA_CATEGORIA.items() if perfil in setores]
+
+
+def listar(db, perfil="admin"):
     garantir(db)
-    r = db.execute("SELECT * FROM ia_duvidas WHERE id=? AND status='pendente'", (did,)).fetchone()
+    agora = dt.datetime.utcnow() - dt.timedelta(hours=3)
+    cats = categorias_do(perfil)
+    if not cats:
+        return {"pendentes": [], "revisar": [], "aprendi": 0, "destrave": [], "categorias": CATEGORIAS}
+    ph = ",".join("?" * len(cats))
+    pend = [{"id": r["id"], "origem": r["origem"], "pergunta": r["pergunta"], "categoria": r["categoria"], "categoria_nome": CATEGORIAS.get(r["categoria"], ""),
+             "ha": _ha(r["criada_em"], agora)} for r in db.execute(f"SELECT * FROM ia_duvidas WHERE status='pendente' AND categoria IN ({ph}) ORDER BY id", cats)]
+    out = {"pendentes": pend, "aprendi": db.execute("SELECT COUNT(*) FROM ia_duvidas WHERE status='respondida'").fetchone()[0], "categorias": CATEGORIAS,
+           "revisar": [], "destrave": []}
+    if perfil == "admin":
+        out["revisar"] = [{"id": r["id"], "pergunta": r["pergunta"], "resposta": r["resposta"], "por": r["por"] or "equipe", "categoria_nome": CATEGORIAS.get(r["categoria"], ""),
+                           "ha": _ha(r["respondida_em"] or r["criada_em"], agora)}
+                          for r in db.execute("SELECT d.*, u.nome por FROM ia_duvidas d LEFT JOIN usuarios u ON u.id=d.respondida_por WHERE d.status='em_revisao' ORDER BY d.id")]
+        out["destrave"] = taxa_destrave(db)
+    return out
+
+
+def responder_duvida(db, did, acao, resposta, uid, perfil="admin"):
+    garantir(db)
+    r = db.execute("SELECT * FROM ia_duvidas WHERE id=?", (did,)).fetchone()
     if not r:
         return False
+    adm = perfil == "admin"
+    if acao in ("aprovar", "rejeitar"):   # só o gerente decide sobre resposta de funcionário
+        if not adm or r["status"] != "em_revisao":
+            return False
+        if acao == "aprovar":
+            if r["regra_id"]:
+                assistente.decidir_regra(db, r["regra_id"], "aprovar", uid)
+            db.execute("UPDATE ia_duvidas SET status='respondida' WHERE id=?", (did,))
+        else:
+            if r["regra_id"]:
+                assistente.decidir_regra(db, r["regra_id"], "rejeitar", uid)
+            db.execute("UPDATE ia_duvidas SET status='pendente', resposta=NULL, regra_id=NULL, respondida_por=NULL WHERE id=?", (did,))
+        return True
+    if r["status"] != "pendente" or r["categoria"] not in categorias_do(perfil):
+        return False
     if acao == "dispensar":
+        if not adm:
+            return False
         db.execute("UPDATE ia_duvidas SET status='dispensada', respondida_em=datetime('now','-3 hours') WHERE id=?", (did,))
         return True
     resposta = (resposta or "").strip()[:700]
     if acao != "responder" or len(resposta) < 3:
         return False
-    db.execute("UPDATE ia_duvidas SET status='respondida', resposta=?, respondida_em=datetime('now','-3 hours') WHERE id=?", (resposta, did))
-    if r["frase"]:   # vira regra aprovada: a gerente é quem está ensinando
-        rid = assistente.propor_regra(db, uid, r["frase"], resposta)
+    rid = assistente.propor_regra(db, uid, r["frase"], resposta) if r["frase"] else None
+    if adm:   # a gerente está ensinando: vale na hora
         if rid:
             assistente.decidir_regra(db, rid, "aprovar", uid)
+        db.execute("UPDATE ia_duvidas SET status='respondida', resposta=?, respondida_por=?, regra_id=?, respondida_em=datetime('now','-3 hours') WHERE id=?", (resposta, uid, rid, did))
+    else:     # resposta de funcionário: o gerente confere antes de virar regra
+        db.execute("UPDATE ia_duvidas SET status='em_revisao', resposta=?, respondida_por=?, regra_id=?, respondida_em=datetime('now','-3 hours') WHERE id=?", (resposta, uid, rid, did))
     return True
 
 

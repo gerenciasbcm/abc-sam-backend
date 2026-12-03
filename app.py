@@ -1461,6 +1461,15 @@ def _pergunta_um(texto):
         db.commit()
         return jsonify(conv)
     try:
+        import movimento
+        mv = movimento.responder(db, texto, brt) if g.perfil in ("admin", "estoque", "balcao") else None
+        if mv:
+            mv["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
+            db.commit()
+            return jsonify(mv)
+    except Exception:
+        pass
+    try:
         import saber
         sb = saber.responder_playbook(db, texto, g.perfil)
         if sb:
@@ -1662,21 +1671,27 @@ def morgana_reflexao_decidir(rid):
     db.commit(); return jsonify({"ok": True})
 
 @app.route("/api/morgana/duvidas", methods=["GET"])
-@requer_auth("admin")
+@requer_auth()
 def morgana_duvidas():
     import saber
     db = get_db(); saber.gerar_duvidas(db, _hoje_brt()); db.commit()
-    return jsonify(saber.listar(db))
+    return jsonify(saber.listar(db, g.perfil))
 
 @app.route("/api/morgana/duvidas/<int:did>", methods=["POST"])
-@requer_auth("admin")
+@requer_auth()
 def morgana_duvida_responder(did):
     import saber
     b = request.get_json(silent=True) or {}
-    db = get_db()
-    if not saber.responder_duvida(db, did, b.get("acao"), b.get("resposta"), g.usuario_id):
-        return jsonify({"erro": "Pergunta não encontrada ou resposta curta demais."}), 400
+    db = get_db(); assistente.garantir_tabelas(db)
+    if not saber.responder_duvida(db, did, b.get("acao"), b.get("resposta"), g.usuario_id, g.perfil):
+        return jsonify({"erro": "Pergunta não encontrada, fora do seu setor ou resposta curta demais."}), 400
     db.commit(); return jsonify({"ok": True})
+
+@app.route("/api/morgana/top", methods=["GET"])
+@requer_auth("admin", "estoque", "balcao")
+def morgana_top():
+    import movimento
+    return jsonify(movimento.painel(get_db(), _hoje_brt(), int(request.args.get("dias", 90) or 90)))
 
 @app.route("/api/morgana/cobranca", methods=["POST"])
 @requer_auth("admin")
