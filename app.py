@@ -1460,6 +1460,15 @@ def _pergunta_um(texto):
         conv["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
         db.commit()
         return jsonify(conv)
+    try:
+        import saber
+        sb = saber.responder_playbook(db, texto, g.perfil)
+        if sb:
+            sb["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
+            db.commit()
+            return jsonify(sb)
+    except Exception:
+        pass
     if g.perfil == "admin":
         try:
             import reflexao
@@ -1650,6 +1659,23 @@ def morgana_reflexao_decidir(rid):
     db = get_db(); reflexao.garantir(db)
     if not reflexao.decidir(db, rid, b.get("acao"), b.get("resposta"), g.usuario_id):
         return jsonify({"erro": "Reflexão ou ação inválida."}), 400
+    db.commit(); return jsonify({"ok": True})
+
+@app.route("/api/morgana/duvidas", methods=["GET"])
+@requer_auth("admin")
+def morgana_duvidas():
+    import saber
+    db = get_db(); saber.gerar_duvidas(db, _hoje_brt()); db.commit()
+    return jsonify(saber.listar(db))
+
+@app.route("/api/morgana/duvidas/<int:did>", methods=["POST"])
+@requer_auth("admin")
+def morgana_duvida_responder(did):
+    import saber
+    b = request.get_json(silent=True) or {}
+    db = get_db()
+    if not saber.responder_duvida(db, did, b.get("acao"), b.get("resposta"), g.usuario_id):
+        return jsonify({"erro": "Pergunta não encontrada ou resposta curta demais."}), 400
     db.commit(); return jsonify({"ok": True})
 
 @app.route("/api/morgana/cobranca", methods=["POST"])

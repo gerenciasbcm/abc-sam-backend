@@ -184,6 +184,11 @@ def rotina(db, hoje):
     verificar(db, hoje)
     novas = refletir(db, hoje)
     try:
+        import saber
+        saber.rotina(db, hoje)
+    except Exception:
+        pass
+    try:
         import iniciativa
         iniciativa.garantir(db); iniciativa.snapshot(db, hoje); iniciativa.semanal_automatico(db, hoje)
     except Exception:

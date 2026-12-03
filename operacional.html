@@ -1120,6 +1120,7 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
             <button type="button" id="mg-instalar" class="mg-instalar" onclick="location.href='/morgana/?instalar=1'" style="display:none">📲 Baixar só a Morgana no celular</button>
           </section>
           <aside class="mg-lado">
+            <div class="panel" id="mg-duv-painel" style="display:none"><div class="panel-head"><div><div class="panel-title">Perguntas que tenho para você</div><div class="panel-sub">Coisas que ainda não sei. Cada resposta vira conhecimento meu para sempre.</div></div></div><div class="panel-body" id="mg-duv"></div></div>
             <div class="panel" id="mg-refl-painel" style="display:none"><div class="panel-head"><div><div class="panel-title">O que eu pensei</div><div class="panel-sub">Minhas metas, hipóteses e sugestões. Eu só sugiro; você decide.</div></div><button class="btn" onclick="mgReflexoes(true)">Pensar agora</button></div><div class="panel-body" id="mg-refl"></div></div>
             <div class="panel mg-card-noite"><div class="panel-body" id="mg-eu"><div class="text-sm" style="color:#B9A6E0">Carregando…</div></div></div>
             <div class="panel" style="margin-top:16px"><div class="panel-head"><div><div class="panel-title">O que notei hoje</div>
@@ -2629,9 +2630,25 @@ async function carregarMorgana() {
   document.getElementById('mg-sugs').innerHTML = MG_SUGS.map(t => `<button type="button" data-q="${esc(t)}" onclick="mgUsar(this.dataset.q)">${esc(t)}</button>`).join('');
   mgRender();
   mgNotas();
+  mgDuvidas();
   mgReflexoes();
   mgEu();
   mgDeixadas(true);
+}
+async function mgDuvidas() {
+  const box = document.getElementById('mg-duv'), pn = document.getElementById('mg-duv-painel'); if (!box) return;
+  let r; try { r = await api('GET', '/api/morgana/duvidas'); } catch (e) { return; }
+  pn.style.display = '';
+  const dest = (r.destrave || []).length ? `<div class="text-sm text-muted" style="margin-top:8px">Depois que cobro: ${r.destrave.map(d => `"${esc(d.status)}" destrava em ${d.pct}% dos casos (${d.n})`).join('; ')}.</div>` : '';
+  box.innerHTML = (r.pendentes.length ? r.pendentes.map(d => `<div class="mg-nota"><b>${esc(d.pergunta)}</b>
+      <textarea id="mg-dv-${d.id}" class="form-input" rows="2" style="width:100%" placeholder="Sua resposta"></textarea>
+      <div><button class="btn btn-primary" onclick="mgDuvResp(${d.id}, 'responder')">Ensinar</button> <button class="btn" onclick="mgDuvResp(${d.id}, 'dispensar')">Não importa</button></div></div>`).join('')
+    : '<div class="text-sm text-muted">Sem dúvidas no momento. Eu volto a perguntar quando surgir algo que não sei.</div>')
+    + `<div class="text-sm text-muted" style="margin-top:8px">Já aprendi ${r.aprendi} coisa(s) com suas respostas.</div>` + dest;
+}
+async function mgDuvResp(id, acao) {
+  const t = document.getElementById('mg-dv-' + id);
+  try { await api('POST', '/api/morgana/duvidas/' + id, { acao, resposta: t ? t.value : '' }); toast(acao === 'responder' ? 'Aprendi. Obrigada!' : 'Ok.'); mgDuvidas(); } catch (e) { toast(e.message, 'erro'); }
 }
 async function mgReflexoes(executar) {
   const box = document.getElementById('mg-refl'), pn = document.getElementById('mg-refl-painel'); if (!box) return;
