@@ -1,10 +1,22 @@
+// Espera que não depende do relógio da aba. Com a aba do GSPN em segundo plano por mais de 5 minutos, o Chrome passa a acordar
+// os temporizadores da página só 1 vez por minuto, e as esperas estouravam o prazo (falha real de 03/12 19:37: custo real e
+// compatibilidade). O temporizador de um Worker não sofre esse freio; se o Worker não puder ser criado, cai no setTimeout.
+window.__abcsamDorme = (() => {
+  let w = null, n = 0; const fila = {};
+  try { w = new Worker(URL.createObjectURL(new Blob(['onmessage = e => setTimeout(() => postMessage(e.data[0]), e.data[1]);'], { type: 'text/javascript' })));
+    w.onmessage = e => { const f = fila[e.data]; delete fila[e.data]; if (f) f(); }; w.onerror = () => { w = null; Object.values(fila).forEach(f => f()); }; } catch (e) { w = null; }
+  return ms => new Promise(r => { if (!w) return setTimeout(r, ms); const id = ++n; fila[id] = r; try { w.postMessage([id, ms]); } catch (e) { delete fila[id]; setTimeout(r, ms); } });
+})();
+// espera até a condição valer; confere uma última vez depois do prazo (a resposta pode ter chegado enquanto a aba dormia)
+window.__abcsamAte = async (cond, ms) => { const t = Date.now(); const ok = () => { try { return !!cond(); } catch (e) { return false; } }; while (Date.now() - t < ms) { if (ok()) return true; await window.__abcsamDorme(250); } return ok(); };
+
 // Coletor da Morgana — leitura das OS abertas do GSPN. SOMENTE LEITURA.
 // Faz exatamente o que a rotina das 09:40 já fazia: abre a lista de Service Orders pelo menu interno, pesquisa por status
 // e lê o resultado que a própria tela carrega (jsonObj.etSvcInfo). Não preenche nem envia nenhum formulário de alteração.
 window.__abcsamColetar = async function (op) {
   op = Object.assign({ esperaMenu: 5000, esperaBusca: 25000, pausa: 1500 }, op || {});
-  const dorme = ms => new Promise(r => setTimeout(r, ms));
-  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const dorme = window.__abcsamDorme;
+  const ate = window.__abcsamAte;
   const dataISO = v => { const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(v || '').trim()); return m && m[3] !== '0000' ? `${m[3]}-${m[1]}-${m[2]}` : null; };
   const hoje = new Date(); const p2 = n => String(n).padStart(2, '0');
   const fim = `${p2(hoje.getMonth() + 1)}.${p2(hoje.getDate())}.${hoje.getFullYear()}`, ini = `01.01.${hoje.getFullYear()}`;
@@ -57,15 +69,15 @@ window.__abcsamColetar = async function (op) {
         }
       }
     } catch (e) {}
-    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.6.0' };
+    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.6.1' };
   } catch (e) { return { erro: 'falha na leitura: ' + (e && e.message ? e.message : e) }; }
 };
 
 // Estoque Geral do GSPN (somente leitura): pesquisa, percorre as páginas e só devolve se leu exatamente o "Total Search" da tela.
 window.__abcsamEstoque = async function (op) {
   op = Object.assign({ esperaMenu: 6000, esperaBusca: 20000 }, op || {});
-  const dorme = ms => new Promise(r => setTimeout(r, ms));
-  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const dorme = window.__abcsamDorme;
+  const ate = window.__abcsamAte;
   const num = v => { const n = parseFloat(String(v || '').replace(/,/g, '')); return isNaN(n) ? null : n; };   // GSPN: vírgula é milhar, ponto é decimal
   const dataISO = v => { const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(v || '').trim()); return m && m[3] !== '0000' ? `${m[3]}-${m[1]}-${m[2]}` : null; };
   try {
@@ -89,7 +101,7 @@ window.__abcsamEstoque = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque incompleto: li ${lista.length} de ${n} peças` };
-    return { itens: lista, total: n, versao: '1.6.0' };
+    return { itens: lista, total: n, versao: '1.6.1' };
   } catch (e) { return { erro: 'falha na leitura do estoque: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -98,8 +110,8 @@ window.__abcsamEstoque = async function (op) {
 // Só devolve se leu exatamente o "Total Search" da tela.
 window.__abcsamTecnicos = async function (op) {
   op = Object.assign({ esperaMenu: 6000, esperaBusca: 20000 }, op || {});
-  const dorme = ms => new Promise(r => setTimeout(r, ms));
-  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const dorme = window.__abcsamDorme;
+  const ate = window.__abcsamAte;
   const num = v => { const n = parseFloat(String(v || '').replace(/,/g, '')); return isNaN(n) ? null : n; };
   try {
     if (!window.frames || window.frames.length < 2) return { erro: 'GSPN sem menu (deslogado ou em branco)' };
@@ -129,7 +141,7 @@ window.__abcsamTecnicos = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque dos técnicos incompleto: li ${lista.length} de ${n} linhas` };
-    return { itens: lista, total: n, versao: '1.6.0' };
+    return { itens: lista, total: n, versao: '1.6.1' };
   } catch (e) { return { erro: 'falha na leitura do estoque dos técnicos: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -138,8 +150,8 @@ window.__abcsamTecnicos = async function (op) {
 // Regra do GSPN: preencher primeiro a data final e depois a inicial. Nunca passa de 31 dias, para a tela não abrir aviso.
 window.__abcsamPecas = async function (op) {
   op = Object.assign({ esperaMenu: 6000, esperaBusca: 25000, pausa: 1200, janelas: 12 }, op || {});
-  const dorme = ms => new Promise(r => setTimeout(r, ms));
-  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const dorme = window.__abcsamDorme;
+  const ate = window.__abcsamAte;
   const f = x => String(x.getMonth() + 1).padStart(2, '0') + '.' + String(x.getDate()).padStart(2, '0') + '.' + x.getFullYear();
   const iso = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
   try {
@@ -165,7 +177,7 @@ window.__abcsamPecas = async function (op) {
       ok++; fim = new Date(ini); fim.setDate(fim.getDate() - 1); await dorme(op.pausa);
     }
     if (ok !== op.janelas) return { erro: `peças pendentes: só ${ok} de ${op.janelas} janelas do GSPN responderam` };
-    return { itens: Object.values(itens), total: Object.keys(itens).length, janelas: op.janelas, janelas_ok: ok, janela_de: iso(ini), versao: '1.6.0' };
+    return { itens: Object.values(itens), total: Object.keys(itens).length, janelas: op.janelas, janelas_ok: ok, janela_de: iso(ini), versao: '1.6.1' };
   } catch (e) { return { erro: 'falha na leitura das peças pendentes: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -173,8 +185,8 @@ window.__abcsamPecas = async function (op) {
 // (o GSPN só aceita 7), últimos 35 dias. Data final sempre antes da inicial.
 window.__abcsamEntradas = async function (op) {
   op = Object.assign({ esperaMenu: 5000, esperaBusca: 30000, pausa: 1000, janelas: 5, status: ['ST040', 'ST051', 'ST052'] }, op || {});
-  const dorme = ms => new Promise(r => setTimeout(r, ms));
-  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const dorme = window.__abcsamDorme;
+  const ate = window.__abcsamAte;
   const f = x => String(x.getMonth() + 1).padStart(2, '0') + '.' + String(x.getDate()).padStart(2, '0') + '.' + x.getFullYear();
   const dataISO = v => { const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(v || '').trim()); return m && m[3] !== '0000' ? `${m[3]}-${m[1]}-${m[2]}` : null; };
   try {
@@ -202,7 +214,7 @@ window.__abcsamEntradas = async function (op) {
     }
     try { area().setTab('1'); } catch (e) {}
     if (ok !== consultas) return { erro: `entregues/canceladas: só ${ok} de ${consultas} consultas do GSPN responderam` };
-    return { os: Object.values(todas), total: Object.keys(todas).length, janelas: consultas, janelas_ok: ok, versao: '1.6.0' };
+    return { os: Object.values(todas), total: Object.keys(todas).length, janelas: consultas, janelas_ok: ok, versao: '1.6.1' };
   } catch (e) { return { erro: 'falha na leitura de entregues/canceladas: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -212,8 +224,8 @@ window.__abcsamEntradas = async function (op) {
 // NUNCA chama goChange, poChange nem poChangeVerify (são as funções de alterar pedido).
 window.__abcsamCustos = async function (op) {
   op = Object.assign({ esperaMenu: 6000, esperaBusca: 30000, pausa: 700, dias: 20, maximo: 25, conhecidos: [] }, op || {});
-  const dorme = ms => new Promise(r => setTimeout(r, ms));
-  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const dorme = window.__abcsamDorme;
+  const ate = window.__abcsamAte;
   const f = x => String(x.getMonth() + 1).padStart(2, '0') + '.' + String(x.getDate()).padStart(2, '0') + '.' + x.getFullYear();
   const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(n) ? null : n; };
   const dataISO = v => { v = String(v || '').trim(); let m = /^(\d{4})(\d{2})(\d{2})$/.exec(v); if (m) return `${m[1]}-${m[2]}-${m[3]}`; m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(v); return m ? `${m[3]}-${m[1]}-${m[2]}` : null; };
@@ -245,7 +257,7 @@ window.__abcsamCustos = async function (op) {
     }
     try { area().goList(); } catch (e) {}
     if (lidos.length !== fila.length) return { erro: `custo real: só ${lidos.length} de ${fila.length} pedidos responderam` };
-    return { itens, lidos, total: lidos.length, faltam: todos.filter(o => !ja.has(o.soNo)).length - lidos.length, versao: '1.6.0' };
+    return { itens, lidos, total: lidos.length, faltam: todos.filter(o => !ja.has(o.soNo)).length - lidos.length, versao: '1.6.1' };
   } catch (e) { return { erro: 'falha na leitura do custo real: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -256,11 +268,11 @@ window.__abcsamCustos = async function (op) {
 // (continua na leitura seguinte). NUNCA chama addToCart nem createPo (carrinho e pedido).
 window.__abcsamCompat = async function (op) {
   op = Object.assign({ esperaMenu: 6000, esperaBusca: 30000, pausa: 500, maximo: 15, peca: null }, op || {});
-  const dorme = ms => new Promise(r => setTimeout(r, ms));
-  const ate = async (cond, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (cond()) return true; } catch (e) {} await dorme(250); } return false; };
+  const dorme = window.__abcsamDorme;
+  const ate = window.__abcsamAte;
   const so = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   try {
-    if (!op.peca || !op.peca.codigo) return { nada_pendente: true, total: 0, itens: [], versao: '1.6.0' };
+    if (!op.peca || !op.peca.codigo) return { nada_pendente: true, total: 0, itens: [], versao: '1.6.1' };
     const cod = String(op.peca.codigo).trim().toUpperCase();
     if (cod.replace(/\*/g, '').length < 5 || cod.includes('*')) return { erro: 'código de peça inválido para consulta: ' + cod };   // a tela abriria um aviso
     if (!window.frames || window.frames.length < 2) return { erro: 'GSPN sem menu (deslogado ou em branco)' };
@@ -272,7 +284,7 @@ window.__abcsamCompat = async function (op) {
     if (!(await ate(() => area().jsonObj && area().jsonObj.success !== undefined, op.esperaBusca))) return { erro: 'a busca de modelos da peça não respondeu' };
     const visto = {}; const modelos = [];
     for (const m of (area().jsonObj.ptModelList || [])) { const mc = String(m.modelCode || '').trim().toUpperCase(); if (!mc || visto[mc]) continue; visto[mc] = 1; modelos.push({ modelo_cod: mc, modelo: String(m.modelName || '').trim().toUpperCase() || null }); }
-    if (!modelos.length) return { codigo: cod, modelos: [], verificacoes: [], completa: true, nota: 'o GSPN não lista nenhum modelo para esta peça', total: 0, versao: '1.6.0' };
+    if (!modelos.length) return { codigo: cod, modelos: [], verificacoes: [], completa: true, nota: 'o GSPN não lista nenhum modelo para esta peça', total: 0, versao: '1.6.1' };
     // 2) versões de cada modelo e conferência da peça em cada uma
     if (!(await abrir('/part/PartListByModelVersion.jsp', () => area().location.pathname.includes('PartListByModelVersion') && typeof area().displayVersion === 'function' && typeof area().displayPart === 'function' && !!campo('Model')))) return { erro: 'a Lista de peças por Modelo não carregou' };
     const feitos = new Set((op.peca.versoes_ja_conferidas || []).map(x => so(x.modelo_cod) + '|' + so(x.versao)));
@@ -296,7 +308,8 @@ window.__abcsamCompat = async function (op) {
         await dorme(op.pausa);
       }
     }
-    return { codigo: cod, modelos, verificacoes, completa, total: verificacoes.length, nota: completa ? null : 'conferência em partes: continua na próxima leitura', versao: '1.6.0' };
+    if (!verificacoes.length && !completa) return { erro: 'compatibilidade da peça ' + cod + ': nenhuma versão respondeu no GSPN' };
+    return { codigo: cod, modelos, verificacoes, completa, total: verificacoes.length, nota: completa ? null : 'conferência em partes: continua na próxima leitura', versao: '1.6.1' };
   } catch (e) { return { erro: 'falha na leitura da compatibilidade: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -336,6 +349,6 @@ window.__abcsamSsam = async function (op) {
     const lista = Object.values(os);
     if (total === null) return { erro: 'não consegui ler o total de OSs Abertas no rodapé do SSAM' };
     if (L.length !== total) return { erro: `SSAM incompleto: o arquivo trouxe ${L.length} linhas e a tela diz ${total}` };
-    return { os: lista, total, linhas: L.length, versao: '1.6.0' };
+    return { os: lista, total, linhas: L.length, versao: '1.6.1' };
   } catch (e) { return { erro: 'falha na leitura do SSAM: ' + (e && e.message ? e.message : e) }; }
 };
