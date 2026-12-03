@@ -241,6 +241,13 @@ RE_RODAPE = re.compile(r"^\s*(ESI N[ºo°]?\s*:.*|Este comunicado [ée] estritam
 RE_PERGUNTA_DE_DADOS = re.compile(r"\b(quant[oa]s|quais|resumo do dia|vencem|vencid|atrasad|aguardando pe[cç]a|sem gspn|minhas? (tarefas|os))\b", re.I)
 
 
+RE_FALA_DOC = re.compile(r"\b(esi|it|manual|guia|informativo|informativos|samsung|stcm|norma|normas|procedimento|orienta[cç][aã]o|biblioteca|documento)\b", re.I)
+
+
+def fala_de_documento(texto):
+    return bool(RE_FALA_DOC.search(texto or "")) and not RE_PERGUNTA_DE_DADOS.search(texto or "") or bool(RE_COD.search(texto or ""))
+
+
 def _limpo(texto):
     """Tira cabeçalho e rodapé repetidos de cada página (aviso de confidencialidade, número da página) para não virarem resposta."""
     return "\n".join(l for l in (texto or "").split("\n") if not RE_RODAPE.match(l))

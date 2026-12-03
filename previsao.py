@@ -624,12 +624,45 @@ def seguimento(db, uid, texto):
     return None
 
 
+def _da_pessoa(db, tn, adm, uid, hoje):
+    """"quais OS são da Marcela?" / "o que o Marcos tem?": lista a carga de uma pessoa da equipe (gerente vê todos; os demais só a si)."""
+    if not re.search(r"\b(os|ordens?|tarefas?|fila|carga|trabalho|servicos?|atrasad\w*|vencid\w*|tem|tinha|sao|esta com)\b", tn):
+        return None
+    achados = []
+    for u in _q(db, "SELECT id, nome FROM usuarios WHERE ativo=1"):
+        p = (_n(u["nome"]).split() or [""])[0]
+        if len(p) >= 4 and re.search(r"\b" + re.escape(p) + r"\b", tn):
+            achados.append(u)
+    if not achados:
+        return None
+    if len(achados) > 1:
+        return R("Falou de mais de uma pessoa. Pergunte de uma por vez, por exemplo: quais OS são da " + achados[0]["nome"].split()[0] + "?")
+    u = achados[0]; nome = u["nome"].split()[0]
+    if not adm and u["id"] != uid:
+        return R("As OS de cada pessoa da equipe quem vê é o gerente. Posso mostrar as suas se você perguntar: minhas OS.")
+    tot = _q(db, "SELECT COUNT(*) n, SUM(CASE WHEN o.app_data IS NOT NULL AND o.app_data < ? THEN 1 ELSE 0 END) v FROM gspn_os o JOIN gspn_trabalho t ON t.so_nro=o.so_nro WHERE o.ativa=1 AND t.responsavel_id=?", hoje, u["id"])[0]
+    rows = _q(db, """SELECT o.so_nro, o.cliente, o.modelo, o.status, o.app_data FROM gspn_os o JOIN gspn_trabalho t ON t.so_nro=o.so_nro
+                     WHERE o.ativa=1 AND t.responsavel_id=? ORDER BY (o.app_data IS NULL), o.app_data LIMIT 8""", u["id"])
+    tar = _q(db, "SELECT COUNT(*) n FROM tarefas WHERE status!='Concluído' AND responsavel_id=?", u["id"])[0]["n"]
+    if not tot["n"]:
+        return R(f"{nome} não tem OS do GSPN no nome dela agora" + (f", e tem {tar} tarefa(s) em aberto." if tar else "."))
+    itens = [f"{r['so_nro']} · {r['cliente'] or '—'} · {r['modelo'] or '—'} · {r['status']}" + (f" · prazo {r['app_data'][8:10]}/{r['app_data'][5:7]}" if r["app_data"] else "") for r in rows]
+    resp = f"{nome} está com {tot['n']} OS abertas, {tot['v'] or 0} com atendimento vencido" + (f" e {tar} tarefa(s) em aberto" if tar else "") + ". As de prazo mais curto:"
+    return R(resp, itens, "fila")
+
+
 def responder(db, texto, perfil, uid, hoje, setor_sql="o.area_auto"):
     """Perguntas de equipe, previsão e 'o que mudou'. Devolve dict ou None."""
     tn = _n(texto)
     if not tn:
         return None
     adm = perfil == "admin"
+    try:
+        rp = _da_pessoa(db, tn, adm, uid, hoje)
+        if rp:
+            return rp
+    except Exception:
+        pass
     # Fechamento financeiro (só gerente): "como estamos de fechamento em novembro?"
     if adm:
         try:

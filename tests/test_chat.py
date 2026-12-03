@@ -138,3 +138,33 @@ class Chat(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PorPessoa(unittest.TestCase):
+    setUpClass = classmethod(Chat.setUpClass.__func__)
+    uid = {}
+
+    def test_quais_os_sao_da_pessoa(self):
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            try:
+                import sync_gspn; sync_gspn.garantir(db)
+            except Exception:
+                pass
+            db.execute("INSERT OR REPLACE INTO gspn_os (so_nro, cliente, modelo, status, app_data, ativa) VALUES ('77001','Ana','S23','Reparo','2020-01-01',1)")
+            db.execute("INSERT OR REPLACE INTO gspn_trabalho (so_nro, responsavel_id) VALUES ('77001',?)", (self.uid["a"],))
+            db.execute("UPDATE usuarios SET nome='Marcelina' WHERE id=?", (self.uid["a"],))
+            db.commit()
+        r = self.c.post("/api/pergunta", headers=self.h["admin"], json={"texto": "quais os são da marcelina"}).get_json()
+        self.assertIn("77001", " ".join(r.get("linhas") or []) + r["resposta"])
+        r2 = self.c.post("/api/pergunta", headers=self.h["b"], json={"texto": "quais OS são da marcelina"}).get_json()
+        self.assertNotIn("77001", str(r2))
+
+    def test_pergunta_de_dados_nao_vira_informativo(self):
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            import biblioteca; biblioteca.garantir(db)
+            db.execute("INSERT INTO bib_docs (arquivo_nome, tipo, codigo, versao, titulo, texto, ativo, oficial) VALUES ('s.pdf','DOC','DOC-STCM','1.5','Guia STCM','REGRAS ESPECIAIS balcão GSPN atraso na movimentação do produto ao técnico por mais de 20 minutos',1,1)")
+            db.commit()
+        r = self.c.post("/api/pergunta", headers=self.h["admin"], json={"texto": "O que o balcão ainda não abriu no GSPN?"}).get_json()
+        self.assertNotEqual(r.get("tipo"), "biblioteca")

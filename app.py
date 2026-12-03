@@ -1471,9 +1471,9 @@ def _pergunta_um(texto):
             return jsonify(mv)
     except Exception:
         pass
-    try:
+    try:   # só vai direto ao informativo quando a pessoa fala de documento; o resto é tentado depois dos dados do painel
         import biblioteca
-        bb = biblioteca.responder(db, texto)
+        bb = biblioteca.responder(db, texto) if biblioteca.fala_de_documento(texto) else None
         if bb:
             bb["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
             db.commit()
@@ -1599,6 +1599,16 @@ def _pergunta_um(texto):
         regra = assistente.regra_aprovada(db, texto)
         if regra:
             r, via_regra = {"ok": True, "resposta": regra["resposta"], "regra": True}, True
+    if not r.get("ok"):   # os dados do painel não responderam: tenta os informativos da Samsung
+        try:
+            import biblioteca
+            bb = biblioteca.responder(db, texto)
+            if bb:
+                bb["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False)
+                db.commit()
+                return jsonify(bb)
+        except Exception:
+            pass
     if not r.get("ok"):
         try:
             r["quis_dizer"] = evolucao.parecidas(db, texto)
