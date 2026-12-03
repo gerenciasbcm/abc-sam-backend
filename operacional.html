@@ -429,6 +429,13 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .obs-go { flex: none; }
 .obs-acoes { margin-left: auto; display: flex; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .obs-fb { flex: none; }
+.obs-item > div:nth-child(2) { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .obs-item { flex-wrap: wrap; gap: 8px 12px; }
+  .obs-item > div:nth-child(2) { flex: 1 1 calc(100% - 20px); }
+  .obs-acoes { flex-basis: 100%; margin-left: 16px; justify-content: flex-start; }
+  .obs-acoes .btn { padding: 7px 14px; }
+}
 .evo-prop { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); align-items: flex-start; }
 .evo-prop:last-child { border-bottom: 0; }
 .evo-aviso { padding: 10px 12px; border-radius: 8px; background: var(--amber-bg, #fff4d6); margin-bottom: 12px; }
