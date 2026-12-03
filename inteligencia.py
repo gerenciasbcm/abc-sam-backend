@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS ia_resumos (dia TEXT PRIMARY KEY, enviado_em TEXT);
 CREATE TABLE IF NOT EXISTS ia_conf_hist (dia TEXT PRIMARY KEY, conforme INTEGER, pendente INTEGER, divergencia INTEGER);
 CREATE TABLE IF NOT EXISTS ia_aprendizados (id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT, origem TEXT, texto TEXT, confianca TEXT);
 CREATE TABLE IF NOT EXISTS sis_erros (id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT, origem TEXT, onde TEXT, tipo TEXT, mensagem TEXT, detalhe TEXT, usuario_id INTEGER);
+CREATE TABLE IF NOT EXISTS ia_autoavaliacao (dia TEXT PRIMARY KEY, dados TEXT, atualizado_em TEXT);
 CREATE TABLE IF NOT EXISTS ia_tempos (id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT, ms INTEGER, ok INTEGER);
 """
 _trava = threading.Lock()
@@ -313,6 +314,81 @@ def _resumo_gerente(db, conf, hoje):
     return n
 
 
+def autoavaliar(db, hoje):
+    """Uma linha por dia com números reais do meu trabalho. É com isso que se prova (ou não) que eu evoluí."""
+    dia = hoje.isoformat()
+    um = lambda sql, *a: (_q(db, sql, *a) or [{"n": 0}])[0]["n"] or 0
+    perg = um("SELECT COUNT(*) n FROM ia_perguntas WHERE date(em,'-3 hours')=?", dia)
+    ent = um("SELECT COUNT(*) n FROM ia_perguntas WHERE date(em,'-3 hours')=? AND entendeu=1", dia)
+    ruim = um("SELECT COUNT(*) n FROM ia_perguntas WHERE date(em,'-3 hours')=? AND util=0", dia)
+    tm = _q(db, "SELECT AVG(ms) m FROM ia_tempos WHERE em >= ?", dia)
+    c = {r["estado"]: r["n"] for r in _q(db, "SELECT estado, COUNT(*) n FROM ia_conformidade GROUP BY estado")}
+    tot = sum(c.values()) or 1
+    cob = _q(db, "SELECT usuario_id, total FROM ia_cobrancas WHERE dia=?", dia)
+    melhor = 0
+    for x in cob:
+        ant = _q(db, "SELECT total FROM ia_cobrancas WHERE usuario_id=? AND dia<? ORDER BY dia DESC LIMIT 1", x["usuario_id"], dia)
+        if ant and x["total"] < ant[0]["total"]:
+            melhor += 1
+    d = {"perguntas": perg, "respondidas_pct": round(ent * 100 / perg) if perg else None, "nao_ajudou": ruim,
+         "tempo_ms": int(tm[0]["m"]) if tm and tm[0]["m"] else None,
+         "os": tot if c else 0, "conformes_pct": round(c.get("conforme", 0) * 100 / tot) if c else None, "divergencias": c.get("divergencia", 0),
+         "alertas_abertos": um("SELECT COUNT(*) n FROM ia_alertas_vigia WHERE estado='aberto'"),
+         "alertas_resolvidos": um("SELECT COUNT(*) n FROM ia_alertas_vigia WHERE estado='resolvido'"),
+         "vigias": um("SELECT COUNT(*) n FROM ia_vigia WHERE inicio >= ?", dia), "vigias_sem_usuario": um("SELECT COUNT(*) n FROM ia_vigia WHERE inicio >= ? AND origem LIKE 'despertador%'", dia),
+         "falhas": um("SELECT COUNT(*) n FROM ia_vigia WHERE inicio >= ? AND erro IS NOT NULL", dia), "erros_sistema": um("SELECT COUNT(*) n FROM sis_erros WHERE em >= ?", dia),
+         "pessoas_avisadas": len(cob), "pessoas_que_melhoraram": melhor,
+         "documentos": um("SELECT COUNT(*) n FROM bib_docs WHERE ativo=1"), "regras": um("SELECT COUNT(*) n FROM ia_regras WHERE status='aprovada'"),
+         "aprendizados": um("SELECT COUNT(*) n FROM ia_aprendizados"), "ia_externa": 0}
+    try:
+        import notificacoes
+        d["ia_externa"] = int(notificacoes.get(db, "llm_n") or 0) if (notificacoes.get(db, "llm_dia") or "") == dia else 0
+    except Exception:
+        pass
+    db.execute("INSERT INTO ia_autoavaliacao (dia, dados, atualizado_em) VALUES (?,?,?) ON CONFLICT(dia) DO UPDATE SET dados=excluded.dados, atualizado_em=excluded.atualizado_em",
+               (dia, json.dumps(d, ensure_ascii=False), _s(agora())))
+    return d
+
+
+def escada(db):
+    """Dez níveis, cada um com critério objetivo medido nos dados. Tela pronta não conta como nível atingido."""
+    import os
+    um = lambda sql, *a: (_q(db, sql, *a) or [{"n": 0}])[0]["n"] or 0
+    raiz = os.path.dirname(os.path.abspath(__file__))
+    dias_av = um("SELECT COUNT(*) n FROM ia_autoavaliacao")
+    dias_vig = um("SELECT COUNT(DISTINCT substr(inicio,1,10)) n FROM ia_vigia")
+    dias_cob = um("SELECT COUNT(DISTINCT dia) n FROM ia_cobrancas")
+    docs = um("SELECT COUNT(*) n FROM bib_docs WHERE ativo=1")
+    regras = um("SELECT COUNT(*) n FROM ia_regras WHERE status='aprovada'"); apr = um("SELECT COUNT(*) n FROM ia_aprendizados")
+    medidos = um("SELECT COUNT(*) n FROM ia_aprendizados WHERE origem='resultado medido'")
+    sem_usuario = um("SELECT COUNT(DISTINCT substr(inicio,1,10)) n FROM ia_vigia WHERE origem LIKE 'despertador%' OR origem='agendado'")
+    alertas = um("SELECT COUNT(*) n FROM ia_alertas_vigia")
+    base = os.path.exists(os.path.join(raiz, "docs", "BASE_DE_CONHECIMENTO.md"))
+    lab = 0
+    try:
+        lab = len(json.load(open(os.path.join(raiz, "lab", "historico.json"), encoding="utf-8")))
+    except Exception:
+        pass
+    av = [json.loads(r["dados"]) for r in _q(db, "SELECT dados FROM ia_autoavaliacao ORDER BY dia")]
+    melhoras = 0
+    if len(av) >= 30:
+        a, b = av[0], av[-1]
+        melhoras = sum(1 for k, maior in (("respondidas_pct", True), ("conformes_pct", True), ("tempo_ms", False), ("erros_sistema", False)) if a.get(k) is not None and b.get(k) is not None and ((b[k] > a[k]) if maior else (b[k] < a[k])))
+    N = lambda n, nome, ok, criterio, hoje: {"nivel": n, "nome": nome, "atingido": bool(ok), "criterio": criterio, "hoje": hoje}
+    return [
+        N(1, "Memória", regras + apr >= 1 and base, "Ter aprendizados guardados no banco e a base de conhecimento escrita no projeto", f"{regras} regras, {apr} aprendizados, base {'escrita' if base else 'ausente'}"),
+        N(2, "Continuidade", dias_cob >= 2 and um("SELECT COUNT(*) n FROM ia_conf_hist") >= 2, "Acompanhar o mesmo assunto de um dia para o outro (cobrança e histórico em 2 dias ou mais)", f"{dias_cob} dia(s) de cobrança"),
+        N(3, "Pesquisa", docs >= 10, "Ter 10 ou mais informativos lidos e indexados", f"{docs} documentos"),
+        N(4, "Aprendizado", medidos >= 5, "5 resultados medidos: alerta que o gerente mandou resolver e zerou", f"{medidos} resultado(s) medido(s)"),
+        N(5, "Proatividade", alertas >= 1 and dias_cob >= 3, "Gerar alertas sozinha e avisar pessoas em 3 dias diferentes", f"{alertas} alerta(s), {dias_cob} dia(s) avisando"),
+        N(6, "Autonomia operacional", sem_usuario >= 5, "Rodar em 5 dias sem ninguém usando o painel (despertador externo)", f"{sem_usuario} dia(s)"),
+        N(7, "Especialização", lab >= 4, "Ferramentas próprias em uso: laboratório rodado em 4 rodadas registradas", f"{lab} rodada(s)"),
+        N(8, "Autoavaliação", dias_av >= 14, "14 dias seguidos de autoavaliação registrada", f"{dias_av} dia(s)"),
+        N(9, "Evolução contínua", melhoras >= 3, "Em 30 dias, melhorar 3 de 4 indicadores (respostas, conformidade, tempo, erros)", f"{melhoras} indicador(es) melhor(es); {len(av)} dia(s) de histórico"),
+        N(10, "Inteligência integrada", False, "Cruzar operação, financeiro e validação técnica numa mesma análise", "financeiro e defeito/diagnóstico ainda não chegam a este servidor"),
+    ]
+
+
 def vigiar(db, origem="manual"):
     garantir(db)
     t0 = time.time(); ini = _s(agora()); hoje = agora().date()
@@ -327,6 +403,10 @@ def vigiar(db, origem="manual"):
                 avisos = _avisar_pessoas(db, conf, hoje); resumos = _resumo_gerente(db, conf, hoje)
             except Exception as e:
                 registrar_erro(db, "vigia", "avisos e resumo", e)
+        try:
+            autoavaliar(db, hoje)
+        except Exception as e:
+            registrar_erro(db, "vigia", "autoavaliação", e)
         lim = _s(agora() - dt.timedelta(days=30))
         db.execute("DELETE FROM ia_vigia WHERE inicio < ?", (_s(agora() - dt.timedelta(days=14)),))
         db.execute("DELETE FROM ia_tempos WHERE em < ?", (lim,)); db.execute("DELETE FROM sis_erros WHERE em < ?", (_s(agora() - dt.timedelta(days=60)),))
@@ -413,6 +493,8 @@ def painel(db):
         "erros_7d": um("SELECT COUNT(*) n FROM sis_erros WHERE em >= ?", _s(agora() - dt.timedelta(days=7))),
         "erros": [dict(r) for r in _q(db, "SELECT em, origem, onde, tipo, mensagem FROM sis_erros ORDER BY id DESC LIMIT 8")],
         "origens_hoje": {r["origem"]: r["n"] for r in _q(db, "SELECT origem, COUNT(*) n FROM ia_vigia WHERE inicio >= ? GROUP BY origem", hoje)},
+        "autoavaliacao": [{"dia": r["dia"], **json.loads(r["dados"])} for r in _q(db, "SELECT dia, dados FROM ia_autoavaliacao ORDER BY dia DESC LIMIT 14")][::-1],
+        "escada": escada(db),
         "ia_externa_hoje": llm_n, "custo": "R$ 0,00: as análises são regras e consultas ao banco; a IA gratuita só entra em pergunta que eu não entendi.",
         "limites": ["Validação técnica (defeito x diagnóstico x IT do modelo): ainda não consigo. O painel recebe do GSPN só status, motivo, modelo, série e datas; não recebe o defeito relatado, o diagnóstico nem o reparo feito.",
                     "A Biblioteca tem poucos documentos e nenhum IT de reparo por modelo. Sem o IT anexado eu digo que não validei, não invento.",

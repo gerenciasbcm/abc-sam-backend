@@ -119,3 +119,9 @@ class Intel(unittest.TestCase):
         self.c.post("/api/erro-cliente", headers=self.h, json={"onde": "tela", "mensagem": "boom"})
         p = self.c.get("/api/morgana/inteligencia", headers=self.h).get_json()
         self.assertTrue(any(e["mensagem"] == "boom" for e in p["erros"]))
+
+    def test_autoavaliacao_e_escada(self):
+        p = self.c.post("/api/morgana/inteligencia/rodar", headers=self.h).get_json()["painel"]
+        self.assertEqual(len(p["autoavaliacao"]), 1); self.assertIn("conformes_pct", p["autoavaliacao"][0])
+        self.assertEqual([n["nivel"] for n in p["escada"]], list(range(1, 11)))
+        self.assertFalse(p["escada"][9]["atingido"]); self.assertFalse(p["escada"][7]["atingido"])   # nível não se declara sem histórico

@@ -37,3 +37,21 @@
 
 ## Pendências abertas
 Ver `docs/LABORATORIO.md` e o painel Morgana > Inteligência (erros do sistema e limites).
+
+## Arquitetura de inteligência (03/12/2026)
+Duas inteligências diferentes, que não devem ser confundidas:
+- **Morgana (dentro do sistema)**: regras + consultas ao banco + IA gratuita só de apoio. Roda no servidor grátis. Não navega na internet, não baixa PDF, não escreve código.
+- **Sessões de desenvolvimento (Claude)**: pesquisam, escrevem código, rodam o laboratório e os testes. A memória delas é este arquivo, `docs/LABORATORIO.md`, os testes e o histórico do git.
+
+Camadas de memória da Morgana (todas já no banco, não recriar):
+| Camada | Onde |
+|---|---|
+| Operacional | `ia_alertas_vigia`, `ia_cobrancas`, `ia_mensagens`, `chat_avisos` |
+| Permanente | `ia_regras`, `ia_conhecimento`, `bib_docs`, `ia_aprendizados` |
+| Experimental | `ia_reflexoes` (hipótese, antes, depois, resultado), `ia_propostas` |
+| Capacidades / limites | painel Inteligência ("o que ainda não consigo") e este arquivo |
+| Estratégica | `ia_objetivos` (vida.py), `ia_metas` |
+| Avaliação | `ia_autoavaliacao` (uma linha por dia), `ia_conf_hist`, `ia_vigia`, `sis_erros` |
+
+Escada de evolução: `inteligencia.escada()` mede 10 níveis nos dados. Nível não é declarado por existir tela.
+Decisões: não usar banco vetorial nem vários agentes de IA enquanto houver 3 documentos e servidor grátis (custo e complexidade sem ganho medido).
