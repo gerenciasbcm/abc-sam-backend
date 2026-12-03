@@ -18,6 +18,7 @@ import jwt as pyjwt
 import assistente
 import morgana_voz
 import cerebro
+import mensagens
 import evolucao
 import observador
 import busca
@@ -1474,6 +1475,27 @@ def pergunta():
     r["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, r.get("ok"), via_regra)
     db.commit()
     return jsonify(r)
+
+@app.route("/api/morgana/mensagens", methods=["GET"])
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+def morgana_mensagens():
+    """Avisos pessoais da Morgana (graves primeiro). A cada abertura ela reconfere os dados da pessoa."""
+    db = get_db()
+    u = db.execute("SELECT nome FROM usuarios WHERE id=?", (g.usuario_id,)).fetchone()
+    brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+    lista, resolvidas = mensagens.gerar(db, g.usuario_id, g.perfil, (u["nome"] if u else ""), brt, sync_gspn.SETOR_SQL)
+    abertas = [m for m in lista if m["status"] in mensagens.ABERTAS and m["status"] != "adiada"]
+    return jsonify({"mensagens": lista, "resolvidas_agora": resolvidas,
+                    "pendentes": len(abertas), "graves": sum(1 for m in abertas if m["gravidade"] == "grave")})
+
+@app.route("/api/morgana/mensagens/<int:mid>", methods=["POST"])
+@requer_auth("admin", "balcao", "inhome", "estoque", "dtv", "mx")
+def morgana_mensagem_acao(mid):
+    db = get_db(); mensagens.garantir(db)
+    b = request.get_json(silent=True) or {}
+    u = db.execute("SELECT nome FROM usuarios WHERE id=?", (g.usuario_id,)).fetchone()
+    resp, st = mensagens.agir(db, mid, g.usuario_id, str(b.get("acao") or ""), b.get("valor"), (u["nome"] if u else ""), (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d"))
+    return jsonify(resp), st
 
 @app.route("/api/pergunta/deixar", methods=["POST"])
 @requer_auth()

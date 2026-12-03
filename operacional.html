@@ -908,6 +908,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
       <!-- ── Dashboard ── -->
       <div class="page active" id="page-dashboard">
         <div id="aviso-frescor"></div>
+        <div id="aviso-morgana"></div>
         <div class="page-header">
           <div>
             <div class="page-title">Dashboard</div>
@@ -948,6 +949,13 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
         <div id="ssamb-stats" class="stats-row" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div>
         <div id="ssamb-box"></div>
         <div class="text-sm text-muted" style="margin-top:14px">São as OS abertas no SSAM que ainda não aparecem no GSPN (comparação pelo ASC Job). Depois de dar a entrada no GSPN, a OS sai desta lista sozinha na próxima leitura. Marcar a situação aqui é só uma anotação interna do ABC SAM e não altera o GSPN nem o SSAM.</div>
+      </div>
+
+      <!-- ── Avisos da Morgana ── -->
+      <div class="page" id="page-mensagens">
+        <div class="page-header"><div><div class="page-title">Avisos da Morgana</div>
+          <div class="page-sub">O que precisa de você, com os passos para resolver. Eu acompanho até terminar.</div></div></div>
+        <div id="msg-lista"></div>
       </div>
 
       <!-- ── Central de ajuda ── -->
@@ -1716,6 +1724,7 @@ function iniciarApp() {
   construirSidebar();
   navegarPara('dashboard');
   try { boasVindas(); } catch (e) {}
+  try { checarMensagens(true); } catch (e) {}
 }
 
 const DICAS_PERFIL = {
@@ -1770,6 +1779,7 @@ function construirSidebar() {
   const principal = [
     { icon:'dashboard', label:'Dashboard',      page:'dashboard' },
     { icon:'morgana',   label:'Morgana',        page:'morgana'   },
+    { icon:'alert',     label:'Avisos da Morgana', page:'mensagens' },
     { icon:'tarefas',   label:'Minhas Tarefas', page:'tarefas'   },
     { icon:'chart', label:'Indicadores',    page:'indicadores' },
   ];
@@ -1878,6 +1888,8 @@ function navegarPara(page, sub = '') {
   if (page === 'descarte') carregarDescarte();
   if (page === 'pecaspend') carregarPecasAntigas();
   if (page === 'ajuda') carregarAjudaCentral();
+  if (page === 'mensagens') carregarMensagens();
+  if (page === 'dashboard') { try { avisoMorgana(); } catch (e) {} }
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
 
@@ -2733,6 +2745,64 @@ async function reportarProblema() {
   try { await api('POST', '/api/ia/problema', { texto: txt.trim(), tela: tela.replace('page-', '') }); toast('Enviado ao gerente. Obrigado!'); }
   catch (e) { toast('Não consegui enviar. Avise o gerente pessoalmente.', 'err'); }
 }
+
+// ── Avisos da Morgana (mensagens proativas) ─────────────────────────────────
+let _msgs = [];
+const MSG_COR = { grave:'var(--red-soft)', atencao:'var(--amber-soft)', info:'var(--blue-soft)' };
+const MSG_ROT = { grave:'Grave', atencao:'Atenção', info:'Para hoje' };
+async function checarMensagens(abrir) {
+  try {
+    const r = await api('GET', '/api/morgana/mensagens');
+    _msgs = r.mensagens || [];
+    const el = document.querySelector('.nav-item[data-page="mensagens"] .nav-label');
+    if (el) el.innerHTML = 'Avisos da Morgana' + (r.pendentes ? ` <span class="badge ${r.graves ? 'badge-atrasado' : 'badge-pendente'}" style="margin-left:6px">${r.pendentes}</span>` : '');
+    (r.resolvidas_agora || []).forEach(t => toast('Resolvido: ' + t + '. Parabéns!'));
+    if (abrir && r.graves) toast(`Morgana: ${r.graves} aviso(s) grave(s) esperando por você.`, 'erro');
+    avisoMorgana();
+    return r;
+  } catch (e) { return null; }
+}
+function avisoMorgana() {
+  const box = document.getElementById('aviso-morgana'); if (!box) return;
+  const top = _msgs.filter(m => ['nova','vista','conferindo'].includes(m.status) && m.gravidade !== 'info').slice(0, 2);
+  box.innerHTML = top.length ? top.map(m => `<div class="panel" style="margin-bottom:12px;border-left:4px solid ${m.gravidade === 'grave' ? 'var(--red-ink)' : 'var(--amber-ink)'}"><div class="panel-body" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div><b>${esc(m.titulo)}</b><div class="text-sm text-muted">${esc(m.corpo || '')}</div></div><button class="btn btn-primary" onclick="navegarPara('mensagens')">Ver passos</button></div></div>`).join('') : '';
+}
+async function carregarMensagens() {
+  await checarMensagens(false);
+  desenharMensagens();
+}
+function desenharMensagens() {
+  const box = document.getElementById('msg-lista'); if (!box) return;
+  if (!_msgs.length) { box.innerHTML = '<div class="panel"><div class="panel-body">Nada pendente por aqui. Eu volto a avisar se aparecer algo.</div></div>'; return; }
+  box.innerHTML = _msgs.map(m => {
+    const fim = m.status === 'resolvida';
+    const passos = (m.passos || []).map((s, i) => `<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="checkbox" ${(m.feitos || []).includes(i) ? 'checked' : ''} ${fim ? 'disabled' : ''} onchange="msgAcao(${m.id},'passo',${i})"><span>${esc(s)}</span></label>`).join('');
+    const linhas = (m.linhas || []).map(l => `<div class="text-sm" style="padding:4px 0;border-top:1px solid var(--line,#eee)">${esc(l)}</div>`).join('');
+    const botoes = fim ? '' : `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        ${m.pagina && m.pagina !== 'usuarios' || m.pagina === 'usuarios' ? `<button class="btn btn-primary" onclick="msgAbrir(${m.id})">Abrir</button>` : ''}
+        <button class="btn" onclick="msgAcao(${m.id},'feito')">Já fiz</button>
+        <button class="btn" onclick="msgAcao(${m.id},'adiar')">Adiar 1 dia</button>
+        ${m.tipo === 'pedido_ajuda' ? '' : `<button class="btn" onclick="msgAcao(${m.id},'ajuda')">Preciso de ajuda</button>`}</div>`;
+    return `<div class="panel" style="margin-bottom:14px;${fim ? 'opacity:.65' : ''}"><div class="panel-head"><div class="panel-title">${esc(m.titulo)}</div>
+      <span class="badge ${fim ? 'badge-concluido' : m.gravidade === 'grave' ? 'badge-atrasado' : m.gravidade === 'info' ? 'badge-andamento' : 'badge-pendente'}">${fim ? 'Resolvido' : m.status === 'adiada' ? 'Adiado' : m.status === 'conferindo' ? 'Conferindo' : MSG_ROT[m.gravidade] || ''}</span></div>
+      <div class="panel-body"><div>${esc(m.corpo || '')}</div>${m.nota ? `<div class="text-sm" style="margin-top:8px;color:var(--blue-ink,#2243C9)">${esc(m.nota)}</div>` : ''}
+      ${fim ? '<div class="text-sm" style="margin-top:8px">Resolvido. Bom trabalho!</div>' : ''}
+      <div style="margin-top:10px">${passos}</div>${linhas ? `<div style="margin-top:10px">${linhas}</div>` : ''}${botoes}</div></div>`;
+  }).join('');
+}
+async function msgAcao(id, acao, valor) {
+  try {
+    await api('POST', '/api/morgana/mensagens/' + id, { acao, valor });
+    if (acao === 'ajuda') toast('Avisei o gerente.');
+    await checarMensagens(false); desenharMensagens();
+  } catch (e) { toast(e.message, 'erro'); }
+}
+function msgAbrir(id) {
+  const m = _msgs.find(x => x.id === id); if (!m) return;
+  api('POST', '/api/morgana/mensagens/' + id, { acao: 'vista' }).catch(() => {});
+  navegarPara(m.pagina || 'dashboard', m.sub || '');
+}
+
 async function avisarFrescor() {
   const el = document.getElementById('aviso-frescor'); if (!el) return;
   try {
