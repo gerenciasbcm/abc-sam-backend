@@ -201,7 +201,9 @@ def painel(db, hoje):
     m = medir(db, hoje)
     metas = [{"chave": r["chave"], "nome": NOMES.get(r["chave"], r["chave"]), "alvo": r["alvo"], "atual": m.get(r["chave"], 0)}
              for r in db.execute("SELECT chave, alvo FROM ia_metas ORDER BY chave")]
-    ref = [dict(r) for r in db.execute("SELECT * FROM ia_reflexoes ORDER BY id DESC LIMIT 10")]
+    de7 = (_d(hoje) - dt.timedelta(days=7)).isoformat()   # só o que ainda pede algo: respondidas, descartadas e já conferidas saem da tela
+    ref = [dict(r) for r in db.execute("""SELECT * FROM ia_reflexoes WHERE status='nova' OR (status='aceita' AND resultado IS NULL)
+        OR (status='info' AND data>=?) ORDER BY id DESC LIMIT 12""", (de7,))]
     try:
         import iniciativa
         extra = iniciativa.painel_extra(db, hoje)
