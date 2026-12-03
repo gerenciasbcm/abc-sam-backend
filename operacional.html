@@ -821,7 +821,7 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 #instalar-faixa .x { background: none; color: #fff; padding: 4px 8px; }
 #btn-instalar { position: fixed; top: 10px; right: 10px; z-index: 9998; display: none; background: #d9822b; color: #fff; border: 0; border-radius: 999px; padding: 10px 16px; font-weight: 700; font-size: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.3); cursor: pointer; }
 .modo-morgana-pagina #btn-instalar { background: #F2B84B; color: #1E1530; }
-@media (max-width: 900px), (pointer: coarse) { #btn-instalar.pode { display: block; } }
+#btn-instalar.pode { display: block; }
 #instalar-ajuda { position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; padding: 20px; }
 #instalar-ajuda .caixa { background: #fff; color: #222; border-radius: 14px; padding: 20px; max-width: 360px; font-size: 15px; line-height: 1.5; }
 #instalar-ajuda button { margin-top: 12px; background: #1f3a5f; color: #fff; border: 0; border-radius: 8px; padding: 9px 18px; font-weight: 600; }
@@ -2992,6 +2992,7 @@ if ('serviceWorker' in navigator) { window.addEventListener('load', () => { navi
 let _eventoInstalar = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); _eventoInstalar = e; mostrarFaixaInstalar(); });
 function mostrarFaixaInstalar() {
+  if (!_ehCelular()) return;
   try { if (localStorage.getItem('abcsam_instalar_fechado' + (window.MODO_MORGANA ? '_m' : '')) === '1') return; } catch (x) {}
   if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone) return;
   let f = document.getElementById('instalar-faixa');
@@ -3006,9 +3007,10 @@ function mostrarFaixaInstalar() {
 async function instalarApp() { if (!_eventoInstalar) return; _eventoInstalar.prompt(); try { await _eventoInstalar.userChoice; } catch (x) {} _eventoInstalar = null; fecharFaixaInstalar(true); }
 function fecharFaixaInstalar(definitivo) { const f = document.getElementById('instalar-faixa'); if (f) f.style.display = 'none'; try { localStorage.setItem('abcsam_instalar_fechado' + (window.MODO_MORGANA ? '_m' : ''), '1'); } catch (x) {} }
 window.addEventListener('load', () => { if (/iphone|ipad|ipod/i.test(navigator.userAgent)) setTimeout(mostrarFaixaInstalar, 1500); });
+function _ehCelular() { return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent); }
 function _jaInstalado() { return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone; }
 function prepararBotaoInstalar() {
-  if (_jaInstalado()) return;
+  if (_jaInstalado() || !_ehCelular()) return;
   let b = document.getElementById('btn-instalar');
   if (!b) {
     b = document.createElement('button'); b.id = 'btn-instalar'; b.type = 'button';
@@ -3030,7 +3032,7 @@ async function botaoInstalar() {
 }
 window.addEventListener('load', () => {
   prepararBotaoInstalar();
-  const bm = document.getElementById('mg-instalar'); if (bm && !window.MODO_MORGANA && !_jaInstalado()) bm.style.display = 'block';
+  const bm = document.getElementById('mg-instalar'); if (bm && !window.MODO_MORGANA && !_jaInstalado() && _ehCelular()) bm.style.display = 'block';
   try { if (window.MODO_MORGANA && new URLSearchParams(location.search).get('instalar') === '1' && !_jaInstalado()) setTimeout(abrirInstalarAuto, 900); } catch (e) {}
 });
 window.addEventListener('popstate', () => { if (window.MODO_MORGANA && document.body.classList.contains('mm-fora')) { window.__mmPush = false; navegarPara('morgana'); } });
