@@ -161,6 +161,8 @@ def _samsung_curadas(db, hoje, limite=3):
     try:
         if not db.execute("SELECT 1 FROM bib_docs WHERE ativo=1 LIMIT 1").fetchone():
             return []
+        if db.execute("SELECT 1 FROM ia_reflexoes WHERE tipo='samsung' AND data=? LIMIT 1", (hoje,)).fetchone():
+            return []   # no máximo um lote por dia
     except Exception:
         return []
     novas = []
