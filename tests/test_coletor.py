@@ -1,0 +1,108 @@
+"""Coletor da Morgana: chave própria, modo sombra (só compara), troca para oficial só com 3 leituras batendo, e a leitura no GSPN simulado."""
+import datetime as dt, os, sys, unittest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_seguranca import carregar_app, RAIZ
+
+
+def _os(n, status="Pendente"):
+    return [{"so_nro": str(4190000000 + i), "asc_job": str(1000 + i), "criado": dt.date.today().isoformat(), "modelo": "SM-S928B", "serie": "R%d" % i, "cliente": "Cliente %d" % i,
+             "tipo_servico": "Balcão", "status": status, "motivo": "m", "garantia": "Em garantia"} for i in range(n)]
+
+
+class Coletor(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app, _ = carregar_app()
+        c = cls.c = cls.app.app.test_client()
+        cls.h = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"usuario": "admin", "senha": "Teste#12345"}).get_json()["token"]}
+
+    def _passa_tempo(self):
+        with self.app.app.app_context():
+            db = self.app.get_db(); db.execute("UPDATE coletor_leituras SET em=datetime(em,'-10 minutes')"); db.commit()
+
+    def test_fluxo_completo(self):
+        c = self.c
+        self.assertEqual(c.post("/api/coletor/leitura", json={"os": _os(3)}).status_code, 403)               # sem chave
+        self.assertEqual(c.post("/api/coletor/chave").status_code, 401)                                     # só admin cria
+        k = c.post("/api/coletor/chave", headers=self.h).get_json()["chave"]
+        hk = {"X-Coletor-Chave": k}
+        self.assertEqual(c.get("/api/usuarios", headers=hk).status_code, 401)                               # a chave não abre mais nada
+        # leitura oficial de referência (como a rotina faz hoje)
+        self.assertIn(c.post("/api/sync/ingest", headers=self.h, json={"os": _os(10), "os_escopo_completo": True}).status_code, (200, 201))
+        # sombra: compara e NÃO altera
+        r = c.post("/api/coletor/leitura", headers=hk, json={"os": _os(12, "Reparo Completo"), "total_monitor": 12, "versao": "t"}).get_json()
+        self.assertEqual(r["modo"], "sombra"); self.assertFalse(r["aceita"]); self.assertEqual(r["comparacao"]["so_coletor"], 2); self.assertEqual(r["comparacao"]["status_diferentes"], 10)
+        with self.app.app.app_context():
+            self.assertEqual(self.app.get_db().execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1").fetchone()[0], 10)
+            self.assertEqual(self.app.get_db().execute("SELECT COUNT(*) FROM gspn_os WHERE status='Reparo Completo'").fetchone()[0], 0)
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"os": _os(10)}).status_code, 429)   # muito perto da anterior
+        # não vira oficial sem 3 leituras batendo
+        self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial"}).status_code, 400)
+        for _ in range(3):
+            self._passa_tempo()
+            self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"os": _os(10), "total_monitor": 10}).status_code, 200)
+        st = c.get("/api/coletor/status", headers=self.h).get_json()
+        self.assertTrue(st["pode_virar_oficial"]); self.assertTrue(st["chave_ativa"]); self.assertEqual(st["modo"], "sombra")
+        self.assertEqual(c.post("/api/coletor/modo", headers=self.h, json={"modo": "oficial"}).status_code, 200)
+        # oficial: leitura incoerente com o Monitoramento é recusada e nada muda
+        self._passa_tempo()
+        r = c.post("/api/coletor/leitura", headers=hk, json={"os": _os(4), "total_monitor": 10}).get_json()
+        self.assertFalse(r["aceita"])
+        with self.app.app.app_context():
+            self.assertEqual(self.app.get_db().execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1").fetchone()[0], 10)
+        # oficial coerente: grava de verdade
+        self._passa_tempo()
+        r = c.post("/api/coletor/leitura", headers=hk, json={"os": _os(11, "Reparo Completo"), "total_monitor": 11}).get_json()
+        self.assertTrue(r["aceita"])
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND status='Reparo Completo'").fetchone()[0], 11)
+            self.assertEqual(db.execute("SELECT origem FROM gspn_execucoes ORDER BY id DESC LIMIT 1").fetchone()["origem"], "coletor")
+        # falha avisada fica registrada; chave cancelada para de valer
+        self._passa_tempo()
+        c.post("/api/coletor/leitura", headers=hk, json={"erro": "GSPN não está aberto"})
+        self.assertEqual(c.get("/api/coletor/status", headers=self.h).get_json()["leituras"][0]["erro"], "GSPN não está aberto")
+        c.post("/api/coletor/chave/cancelar", headers=self.h)
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"os": _os(3)}).status_code, 403)
+
+    def test_leitura_no_gspn_simulado(self):
+        """Roda o coleta.js de verdade num GSPN de mentira (mesma estrutura de frames) e confere o que ele devolve."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except Exception:
+            self.skipTest("sem Playwright")
+        js = open(os.path.join(RAIZ, "coletor_extensao", "coleta.js"), encoding="utf-8").read()
+        import json as _j
+        menu = "<table><tr><td onclick=\"parent.parent.abrir('/svctracking/lite/ServiceOrderListLite.jsp')\">SO</td><td onclick=\"parent.parent.abrir('/svctracking/monitor/SVCJobSummarybyStatus.jsp')\">Mon</td></tr></table>"
+        lista = '<input name="status1" value=""><input name="req_date_to1"><input name="req_date_from1"><script>var jsonObj=null;function displaySearch(){var s=document.getElementsByName("status1")[0].value;setTimeout(function(){jsonObj={etSvcInfo:parent.DADOS[s]};},120);}</script>'
+        monitor = '<table><tr><td>Total</td><td>3</td><td>1</td></tr></table><script>function displaySearch(){}</script>'
+        pagina = """<html><body><iframe id="f0"></iframe><iframe id="f1"></iframe><script>
+        window.DADOS = { '': [{service_order_no:'41001',asc_job_no:'186.359',request_date:'11.28.2026',model:'SM-A556',serial_no:'R1',customer_name:' Ana ',status_desc:'Pendente',reason_desc:'Peça',anticipated_date:'00.00.0000',wty_type:'Em garantia',service_type_desc:'Balcão'}],
+          ST010: [{service_order_no:'41002',request_date:'12.01.2026',status_desc:'Técnico designado',customer_name:'Bia'}], ST015: [],
+          ST025: [{service_order_no:'41001',request_date:'11.28.2026',status_desc:'Pendente',customer_name:'Ana'}], ST030: [{service_order_no:'41003',status_desc:'Produto Entregue'}],
+          ST035: [{service_order_no:'41004',request_date:'12.02.2026',status_desc:'Reparo Completo',customer_name:'Caio'}] };
+        window.cliques = [];
+        function escreve(doc, html) { doc.open(); doc.write(html); doc.close(); }
+        window.abrir = function (c) { window.cliques.push(c); escreve(document.getElementById('f1').contentDocument, c.includes('ServiceOrderListLite') ? LISTA : MONITOR); };
+        const LISTA = __LISTA__, MONITOR = __MONITOR__;
+        const d0 = document.getElementById('f0').contentDocument; escreve(d0, '<iframe id="m"></iframe>');
+        escreve(d0.getElementById('m').contentDocument, __MENU__);
+        </script></body></html>""".replace("__LISTA__", _j.dumps(lista).replace("</", "<\\/")).replace("__MONITOR__", _j.dumps(monitor).replace("</", "<\\/")).replace("__MENU__", _j.dumps(menu))
+        with sync_playwright() as p:
+            br = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+            pg = br.new_page(); pg.set_content(pagina); pg.wait_for_timeout(600)
+            pg.add_script_tag(content=js)
+            r = pg.evaluate("() => window.__abcsamColetar({esperaMenu: 300, esperaBusca: 3000, pausa: 50})")
+            salvou = pg.evaluate("() => window.cliques")
+            br.close()
+        self.assertNotIn("erro", r, r)
+        nums = sorted(o["so_nro"] for o in r["os"])
+        self.assertEqual(nums, ["41001", "41002", "41004"])                      # sem repetir a 41001 e sem a entregue
+        o1 = next(o for o in r["os"] if o["so_nro"] == "41001")
+        self.assertEqual(o1["criado"], "2026-11-28"); self.assertIsNone(o1["app_data"]); self.assertEqual(o1["cliente"], "Ana"); self.assertEqual(o1["garantia"], "Em garantia")
+        self.assertEqual(r["total_monitor"], 3)
+        self.assertEqual(len(salvou), 2)                                         # só abriu as duas telas de consulta, nada mais
+
+
+if __name__ == "__main__":
+    unittest.main()

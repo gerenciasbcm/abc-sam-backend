@@ -63,3 +63,10 @@ Decisões: não usar banco vetorial nem vários agentes de IA enquanto houver 3 
 - **Escada**: critérios por efeito medido (uso real de regra, pessoa que melhorou após aviso, rodada sem usuário, investigação que resolveu). Acumular dias não sobe nível (teste `test_escada_nao_sobe_por_acumulo`).
 - **Segurança**: teste `test_toda_rota_de_dados_exige_login` e `test_tecnico_so_abre_o_que_e_do_perfil` travam rota nova sem proteção. Sobreposição ainda existente e mantida de propósito: `vida` (achados do Diário) e `inteligencia` (alertas da vigia) olham coisas parecidas; não foram unificados por risco.
 - **Erro de 03/12 16:22** ("reading 'map'" na tela Inteligência): tela nova falando com servidor ainda antigo durante a publicação. Correção: a tela aceita campo ausente; teste `test_painel_entrega_tudo_que_a_tela_le`.
+
+## Coletor da Morgana (03/12/2026)
+- Extensão do Chrome em `coletor_extensao/` (baixada pelo painel em Morgana > Inteligência). Roda no Chrome da loja, onde o GSPN está logado.
+- A cada 60 min, seg a sáb, 8h às 18h, executa `coleta.js` na aba do GSPN: abre a lista de Service Orders pelo menu interno, pesquisa 6 status e lê `jsonObj.etSvcInfo`. Só leitura. Se alguém está usando o GSPN naquele instante, tenta de novo em 5 min (até 30 min).
+- Envia para `POST /api/coletor/leitura` com a chave do coletor (`X-Coletor-Chave`), que não abre nenhuma outra rota e pode ser cancelada no painel.
+- **Sombra** (padrão): só compara com `gspn_os` e grava em `coletor_leituras`. **Oficial**: só com aprovação do gerente e 3 leituras seguidas em sombra com diferença de até 2 OS; cada leitura oficial ainda é recusada se não bater com o total do Monitoramento do GSPN.
+- Testes: `tests/test_coletor.py` (fluxo no servidor e `coleta.js` rodando num GSPN simulado). Não testado ainda contra o GSPN real: a primeira leitura em sombra é o teste.

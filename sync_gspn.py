@@ -1568,3 +1568,137 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                    (so_nro, situacao, obs, resp_id, setor_man, g.usuario_id, agora()))
         db.commit()
         return jsonify({"ok": True})
+
+    # ── Coletor da Morgana: extensão no Chrome da loja lê o GSPN (só leitura) e envia de hora em hora ──────────────
+    # Começa em modo SOMBRA: a leitura só é comparada com a oficial. Vira oficial quando o gerente aprovar, e só se
+    # as últimas 3 leituras em sombra bateram com a oficial. A chave do coletor serve apenas para este envio.
+    COLETOR_TABELAS = """
+    CREATE TABLE IF NOT EXISTS coletor_chaves (id INTEGER PRIMARY KEY AUTOINCREMENT, hash TEXT NOT NULL, criada_em TEXT, criada_por INTEGER, revogada_em TEXT, ultimo_uso TEXT);
+    CREATE TABLE IF NOT EXISTS coletor_leituras (id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT, modo TEXT, n INTEGER, total_monitor INTEGER, aceita INTEGER DEFAULT 0,
+        motivo TEXT, so_coletor INTEGER, so_oficial INTEGER, iguais INTEGER, status_diferentes INTEGER, exemplos TEXT, versao TEXT, erro TEXT);
+    """
+    COLETOR_TOLERANCIA = 2
+
+    def _col_garantir(db):
+        db.executescript(COLETOR_TABELAS)
+
+    def _col_modo(db):
+        r = db.execute("SELECT valor FROM gspn_meta WHERE chave='coletor_modo'").fetchone()
+        return (r["valor"] if r else None) or "sombra"
+
+    def _col_comparar(db, os_in):
+        of = {r["so_nro"]: (r["status"] or "") for r in db.execute("SELECT so_nro, status FROM gspn_os WHERE ativa=1").fetchall()}
+        co = {str(o.get("so_nro") or "").strip(): str(o.get("status") or "") for o in os_in if str(o.get("so_nro") or "").strip()}
+        so_c = sorted(set(co) - set(of)); so_o = sorted(set(of) - set(co)); com = set(co) & set(of)
+        dif = sorted(k for k in com if co[k].strip().lower() != of[k].strip().lower())
+        return {"so_coletor": len(so_c), "so_oficial": len(so_o), "iguais": len(com) - len(dif), "status_diferentes": len(dif),
+                "exemplos": {"so_no_coletor": so_c[:8], "so_na_oficial": so_o[:8], "status": [f"{k}: oficial '{of[k]}' x coletor '{co[k]}'" for k in dif[:8]]}}
+
+    def _col_sombras_ok(db, n=3):
+        rows = db.execute("SELECT so_coletor, so_oficial, erro, n FROM coletor_leituras WHERE modo='sombra' ORDER BY id DESC LIMIT ?", (n,)).fetchall()
+        return len(rows) == n and all((not r["erro"]) and r["n"] and (r["so_coletor"] + r["so_oficial"]) <= COLETOR_TOLERANCIA for r in rows)
+
+    @app.route("/api/coletor/leitura", methods=["POST"])
+    def coletor_leitura():
+        db = get_db(); _col_garantir(db)
+        chave = request.headers.get("X-Coletor-Chave", "")
+        k = db.execute("SELECT id FROM coletor_chaves WHERE hash=? AND revogada_em IS NULL", (hashlib.sha256(chave.encode()).hexdigest(),)).fetchone() if chave else None
+        if not k:
+            return jsonify({"erro": "chave do coletor inválida ou cancelada"}), 403
+        db.execute("UPDATE coletor_chaves SET ultimo_uso=? WHERE id=?", (agora(), k["id"]))
+        body = request.get_json(silent=True) or {}
+        modo = _col_modo(db); versao = str(body.get("versao") or "")[:20]
+        if body.get("erro"):
+            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao) VALUES (?,?,0,?,?)", (agora(), modo, str(body["erro"])[:300], versao)); db.commit()
+            return jsonify({"ok": True, "registrado": "falha"})
+        os_in = body.get("os")
+        if not isinstance(os_in, list) or not os_in or len(os_in) > 5000:
+            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao) VALUES (?,?,0,?,?)", (agora(), modo, "lista de OS vazia ou inválida", versao)); db.commit()
+            return jsonify({"erro": "lista de OS vazia ou inválida"}), 400
+        ult = db.execute("SELECT em FROM coletor_leituras WHERE erro IS NULL ORDER BY id DESC LIMIT 1").fetchone()
+        if ult and ult["em"] and (datetime.now(BRT).replace(tzinfo=None) - datetime.strptime(ult["em"], "%Y-%m-%d %H:%M:%S")).total_seconds() < 240:
+            return jsonify({"erro": "leitura muito próxima da anterior; aguarde 4 minutos"}), 429
+        tm = body.get("total_monitor")
+        tm = int(tm) if isinstance(tm, (int, float)) or (isinstance(tm, str) and tm.isdigit()) else None
+        c = _col_comparar(db, os_in)
+        n_of = db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1").fetchone()[0]
+        aceita, motivo = 0, "modo sombra: só comparei, não alterei nada"
+        if modo == "oficial":
+            if tm is not None and abs(len(os_in) - tm) > COLETOR_TOLERANCIA:
+                motivo = f"recusada: li {len(os_in)} OS e o Monitoramento do GSPN mostra {tm}"
+            elif tm is None and n_of and abs(len(os_in) - n_of) > max(15, n_of * 0.10):
+                motivo = f"recusada: sem o total do Monitoramento e a contagem mudou demais ({n_of} → {len(os_in)})"
+            else:
+                aceita, motivo = 1, "aceita como leitura oficial"
+        cur = db.execute("""INSERT INTO coletor_leituras (em, modo, n, total_monitor, aceita, motivo, so_coletor, so_oficial, iguais, status_diferentes, exemplos, versao)
+                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", (agora(), modo, len(os_in), tm, aceita, motivo, c["so_coletor"], c["so_oficial"], c["iguais"], c["status_diferentes"],
+                                                              json.dumps(c["exemplos"], ensure_ascii=False), versao))
+        db.commit()
+        if aceita:
+            adm = db.execute("SELECT u.id FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE p.slug='admin' AND u.ativo=1 ORDER BY u.id LIMIT 1").fetchone()
+            g.usuario_id, g.perfil = adm["id"], "admin"
+            g._corpo = {"os": os_in, "os_escopo_completo": True, "origem": "coletor"}
+            try:
+                r = sync_ingest.__wrapped__()
+                st = r[1] if isinstance(r, tuple) else 200
+                if st not in (200, 201):
+                    db.execute("UPDATE coletor_leituras SET aceita=0, motivo=? WHERE id=?", ("o painel recusou a leitura (código %s)" % st, cur.lastrowid)); db.commit()
+            except Exception as e:
+                db.rollback()
+                db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar a leitura", str(e)[:300], cur.lastrowid)); db.commit()
+        return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo, "comparacao": {k: v for k, v in c.items() if k != "exemplos"}})
+
+    @app.route("/api/coletor/status", methods=["GET"])
+    @requer_auth("admin")
+    def coletor_status():
+        db = get_db(); _col_garantir(db)
+        k = db.execute("SELECT criada_em, ultimo_uso FROM coletor_chaves WHERE revogada_em IS NULL ORDER BY id DESC LIMIT 1").fetchone()
+        L = [{**dict(r), "exemplos": json.loads(r["exemplos"] or "{}")} for r in db.execute("SELECT * FROM coletor_leituras ORDER BY id DESC LIMIT 24").fetchall()]
+        return jsonify({"modo": _col_modo(db), "chave_ativa": bool(k), "chave_criada_em": k["criada_em"] if k else None, "ultimo_uso": k["ultimo_uso"] if k else None,
+                        "leituras": L, "pode_virar_oficial": _col_sombras_ok(db), "tolerancia": COLETOR_TOLERANCIA,
+                        "leituras_hoje": db.execute("SELECT COUNT(*) FROM coletor_leituras WHERE em >= ? AND erro IS NULL", (datetime.now(BRT).strftime("%Y-%m-%d"),)).fetchone()[0]})
+
+    @app.route("/api/coletor/chave", methods=["POST"])
+    @requer_auth("admin")
+    def coletor_nova_chave():
+        """Cria a chave do coletor (mostrada uma única vez). A anterior deixa de valer. Só serve para enviar leituras."""
+        db = get_db(); _col_garantir(db)
+        k = "col_" + secrets.token_urlsafe(32)
+        db.execute("UPDATE coletor_chaves SET revogada_em=? WHERE revogada_em IS NULL", (agora(),))
+        db.execute("INSERT INTO coletor_chaves (hash, criada_em, criada_por) VALUES (?,?,?)", (hashlib.sha256(k.encode()).hexdigest(), agora(), g.usuario_id))
+        db.commit()
+        return jsonify({"chave": k})
+
+    @app.route("/api/coletor/chave/cancelar", methods=["POST"])
+    @requer_auth("admin")
+    def coletor_cancelar_chave():
+        db = get_db(); _col_garantir(db)
+        db.execute("UPDATE coletor_chaves SET revogada_em=? WHERE revogada_em IS NULL", (agora(),)); db.commit()
+        return jsonify({"ok": True})
+
+    @app.route("/api/coletor/modo", methods=["POST"])
+    @requer_auth("admin")
+    def coletor_modo():
+        db = get_db(); _col_garantir(db)
+        modo = (request.get_json(silent=True) or {}).get("modo")
+        if modo not in ("sombra", "oficial"):
+            return jsonify({"erro": "Modo inválido"}), 400
+        if modo == "oficial" and not _col_sombras_ok(db):
+            return jsonify({"erro": "Ainda não dá: preciso de 3 leituras seguidas em sombra batendo com a oficial (diferença de até 2 OS)."}), 400
+        db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('coletor_modo',?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em", (modo, agora()))
+        db.commit()
+        return jsonify({"ok": True, "modo": modo})
+
+    @app.route("/api/coletor/extensao", methods=["GET"])
+    @requer_auth("admin")
+    def coletor_extensao():
+        """Entrega a extensão do coletor em .zip para instalar no Chrome da loja."""
+        import io, os, zipfile
+        from flask import send_file
+        pasta = os.path.join(os.path.dirname(os.path.abspath(__file__)), "coletor_extensao")
+        mem = io.BytesIO()
+        with zipfile.ZipFile(mem, "w", zipfile.ZIP_DEFLATED) as z:
+            for nome in sorted(os.listdir(pasta)):
+                z.write(os.path.join(pasta, nome), "coletor-morgana/" + nome)
+        mem.seek(0)
+        return send_file(mem, mimetype="application/zip", as_attachment=True, download_name="coletor-morgana.zip")

@@ -3,7 +3,7 @@ import datetime as dt, json, os, re, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_seguranca import carregar_app, RAIZ
 
-ABERTAS = {"/api/auth/login", "/api/sync/ingest-form", "/api/vigia/tick", "/api/health", "/api/versao"}   # o resto exige login
+ABERTAS = {"/api/auth/login", "/api/sync/ingest-form", "/api/coletor/leitura", "/api/vigia/tick", "/api/health", "/api/versao"}   # o resto exige login
 TECNICO_VE = {"/api/auth/me", "/api/tarefas", "/api/ordens", "/api/busca", "/api/morgana/mensagens", "/api/morgana/hoje", "/api/morgana/perfil",
               "/api/morgana/duvidas", "/api/biblioteca", "/api/pergunta/deixadas", "/api/ia/observacoes", "/api/sync/frescor", "/api/gspn/fila",
               "/api/gspn/prazos", "/api/indicadores", "/api/chat/usuarios", "/api/chat/conversas", "/api/chat/novas", "/api/vigia/tick", "/api/health", "/api/versao"}
@@ -48,7 +48,7 @@ class Consolidacao(unittest.TestCase):
     def test_painel_entrega_tudo_que_a_tela_le(self):
         """Regressão do erro de 03/12 ('reading map' na tela Inteligência): a tela não pode ler campo que o servidor não manda."""
         html = open(os.path.join(RAIZ, "operacional.html"), encoding="utf-8").read()
-        ini = html.index("async function mgIntel("); fim = html.index("async function mgIntelDec(", ini)
+        ini = html.index("async function mgIntel("); fim = html.index("async function mgColetor(", ini)
         usados = set(re.findall(r"\bp\.([a-z_0-9]+)", html[ini:fim])) - {"painel"}
         p = self.c.post("/api/morgana/inteligencia/rodar", headers=self.h).get_json()["painel"]
         self.assertEqual(usados - set(p), set())
