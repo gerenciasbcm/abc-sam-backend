@@ -409,6 +409,11 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 #ch-dock .ch-m { max-width:86%; }
 #ch-launcher { position:fixed; right:18px; bottom:18px; z-index:9989; width:56px; height:56px; border-radius:50%; background: var(--blue); color:#fff; display:none; align-items:center; justify-content:center; font-size:26px; cursor:pointer; box-shadow:0 8px 24px rgba(0,0,0,.4); }
 #ch-launcher.mostrar { display:flex; }
+#col-selo { position:fixed; right:84px; bottom:28px; z-index:9988; display:none; align-items:center; gap:7px; padding:7px 12px; border-radius:18px; background:var(--surface1,#fff); color:var(--text,#1e293b); border:1px solid var(--border,#E4E8EF); font-size:12.5px; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.25); max-width:calc(100vw - 110px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#col-selo .pt { width:9px; height:9px; border-radius:50%; background:#22c55e; flex:none; }
+#col-selo.erro .pt { background:#ef4444; } #col-selo.velho .pt { background:#f59e0b; }
+#col-selo.novo { animation: chBalanca 1s ease 2; border-color:#22c55e; }
+@media (max-width:700px) { #col-selo { bottom:80px; right:14px; } }
 #ch-launcher:hover { transform: scale(1.06); }
 #ch-launcher .ch-ln { position:absolute; top:-4px; right:-4px; background:#ef4444; color:#fff; border-radius:11px; min-width:21px; height:21px; font-size:12px; font-weight:700; display:none; align-items:center; justify-content:center; padding:0 5px; animation: chPulso 1.6s ease-in-out infinite; }
 #ch-launcher.tem { animation: chBalanca 1s ease 2; }
@@ -4998,6 +5003,26 @@ function chBalao(u) {
   document.body.appendChild(el);
   setTimeout(() => { if (el.isConnected) el.remove(); }, 9000);
 }
+// Selo do coletor: mostra a todos quando a Morgana leu o GSPN por último, e avisa na hora em que uma leitura termina.
+let COL_VISTO = null;
+function colSelo(L) {
+  if (!L.length) return;
+  let e = document.getElementById('col-selo');
+  if (!e) { document.body.insertAdjacentHTML('beforeend', '<div id="col-selo" title="Leituras da Morgana no GSPN (clique para ver)"><span class="pt"></span><span id="col-selo-t"></span></div>'); e = document.getElementById('col-selo'); e.onclick = () => navegarPara('inteligencia'); }
+  const nomes = { os: 'OS', estoque: 'peças' }, maior = Math.max(...L.map(x => x.id));
+  const ult = L.reduce((a, x) => (x.em > a.em ? x : a)), falhas = L.filter(x => x.erro);
+  const min = Math.round((Date.now() - new Date(ult.em.replace(' ', 'T') + '-03:00').getTime()) / 60000);
+  const d = new Date(), expediente = d.getDay() >= 1 && d.getDay() <= 6 && d.getHours() >= 8 && d.getHours() < 18;
+  const quando = min < 1 ? 'agora' : min < 60 ? 'há ' + min + ' min' : 'às ' + ult.em.slice(11, 16) + (min > 1440 ? ' de ' + ult.em.slice(8, 10) + '/' + ult.em.slice(5, 7) : '');
+  const partes = L.filter(x => !x.erro).sort((a, b) => a.tipo < b.tipo ? 1 : -1).map(x => x.n + ' ' + (nomes[x.tipo] || x.tipo)).join(' · ');
+  document.getElementById('col-selo-t').textContent = falhas.length ? 'Morgana não conseguiu ler o GSPN (' + quando + '): ' + falhas[0].erro : 'GSPN lido pela Morgana ' + quando + (partes ? ' · ' + partes : '');
+  e.className = falhas.length ? 'erro' : (expediente && min > 80 ? 'velho' : ''); e.style.display = 'flex';
+  if (COL_VISTO !== null && maior > COL_VISTO) {   // chegou leitura nova enquanto a pessoa está com o painel aberto
+    e.classList.add('novo'); setTimeout(() => e.classList.remove('novo'), 6000);
+    toast(falhas.length ? 'Morgana tentou ler o GSPN e não conseguiu: ' + falhas[0].erro : 'Morgana terminou de ler o GSPN ✔ ' + partes, falhas.length ? 'erro' : 'ok');
+  }
+  COL_VISTO = maior;
+}
 let CH_TITULO = document.title, CH_PISCA = null;
 function chPiscar(n) {
   clearInterval(CH_PISCA); if (!n || !document.hidden) { document.title = CH_TITULO.replace(/^💬 \(\d+\) /, ''); return; }
@@ -5011,7 +5036,7 @@ async function chContar() {
   const l = document.querySelector('.nav-item[data-page="chat"] .nav-label'); if (!l) return;
   let b = document.getElementById('nav-chat-n'); if (!b) { l.insertAdjacentHTML('afterend', '<span id="nav-chat-n" style="display:none;background:#ef4444;color:#fff;border-radius:10px;padding:0 7px;font-size:11px;font-weight:700;margin-left:6px"></span>'); b = document.getElementById('nav-chat-n'); }
   b.textContent = r.nao_lidas || ''; b.style.display = r.nao_lidas ? '' : 'none';
-  chSomBtn(); chMontar();
+  chSomBtn(); chMontar(); colSelo(r.coletor || []);
   const ln = document.getElementById('ch-ln'); if (ln) { ln.textContent = r.nao_lidas > 99 ? '99+' : (r.nao_lidas || ''); ln.style.display = r.nao_lidas ? 'flex' : 'none'; }
   document.getElementById('ch-launcher')?.classList.toggle('tem', !!r.nao_lidas);
   const u = r.ultima;

@@ -93,6 +93,13 @@ class Coletor(unittest.TestCase):
         st = c.get("/api/coletor/status", headers=self.h).get_json()
         self.assertEqual({r["tipo"]: r["modo"] for r in st["rotinas"]}["estoque"], "oficial")
 
+    def test_selo_do_painel_recebe_a_ultima_leitura(self):
+        """O painel mostra a todos 'GSPN lido às…': /api/chat/novas leva a última leitura de cada rotina."""
+        r = self.c.get("/api/chat/novas", headers=self.h).get_json()
+        self.assertIn("coletor", r)
+        html = open(os.path.join(RAIZ, "operacional.html"), encoding="utf-8").read()
+        self.assertIn("colSelo(r.coletor || [])", html); self.assertIn("function colSelo(L)", html)
+
     def test_pacote_da_extensao_esta_inteiro(self):
         """Regressão de 03/12: o manifesto foi publicado vazio. O pacote que o gerente baixa tem de abrir no Chrome."""
         import io, json, re, zipfile

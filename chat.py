@@ -463,4 +463,11 @@ def registrar(app, get_db, requer_auth, rows_to_list, pasta_arquivos, responder_
                           WHERE x.id>m.lida_ate AND COALESCE(x.autor_id,0)<>?""", (g.usuario_id, g.usuario_id)).fetchone()[0]
         ult = db.execute("""SELECT x.id, x.texto, x.conversa_id, COALESCE(u.nome,'Morgana') AS nome FROM chat_mensagens x JOIN chat_membros m ON m.conversa_id=x.conversa_id AND m.usuario_id=?
                             LEFT JOIN usuarios u ON u.id=x.autor_id WHERE x.id>m.lida_ate AND COALESCE(x.autor_id,0)<>? ORDER BY x.id DESC LIMIT 1""", (g.usuario_id, g.usuario_id)).fetchone()
-        return jsonify({"nao_lidas": n, "ultima": ({"id": ult["id"], "conversa_id": ult["conversa_id"], "nome": ult["nome"], "texto": (ult["texto"] or "📎 arquivo")[:90]} if ult else None)})
+        # leituras do coletor da Morgana (selo "GSPN lido às…" do painel): a última de cada rotina; sem coletor, vai vazio
+        col = []
+        try:
+            col = [dict(r) for r in db.execute("""SELECT id, COALESCE(tipo,'os') AS tipo, em, n, erro FROM coletor_leituras
+                                                  WHERE id IN (SELECT MAX(id) FROM coletor_leituras GROUP BY COALESCE(tipo,'os'))""").fetchall()]
+        except Exception:
+            pass
+        return jsonify({"coletor": col, "nao_lidas": n, "ultima": ({"id": ult["id"], "conversa_id": ult["conversa_id"], "nome": ult["nome"], "texto": (ult["texto"] or "📎 arquivo")[:90]} if ult else None)})
