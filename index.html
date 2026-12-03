@@ -791,6 +791,7 @@ body.somente-leitura .nav-item[data-page="gerenciar"]{display:none}
       <div class="nav-section">Visão geral</div>
       <div class="nav-item active" data-page="dashboard"><span class="nav-icon">◈</span>Dashboard</div>
       <div class="nav-item" data-page="resumo"><span class="nav-icon">◉</span>Resumo Geral</div>
+      <div class="nav-item" data-page="aportes"><span class="nav-icon">⇪</span>Aportes (peças)</div>
       <div class="nav-section" style="margin-top:6px">Fechamento</div>
       <div class="nav-item" data-page="novembro"><span class="nav-icon">▸</span>Novembro 2026</div>
       <div class="nav-item" data-page="outubro"><span class="nav-icon">▸</span>Outubro 2026</div>
@@ -836,6 +837,7 @@ body.somente-leitura .nav-item[data-page="gerenciar"]{display:none}
           </select>
         </div>
       </div>
+      <div id="dash-fin"></div>
       <div class="stats-grid" id="stats-grid">
         <div class="stat-card"><div class="stat-label">Receita bruta</div><div class="stat-value"><div class="spinner"></div></div></div>
         <div class="stat-card"><div class="stat-label">Custo das peças</div><div class="stat-value"><div class="spinner"></div></div></div>
@@ -856,6 +858,7 @@ body.somente-leitura .nav-item[data-page="gerenciar"]{display:none}
       <div class="page-header">
         <div><div class="page-title">Novembro 2026</div><div class="page-sub">Custo Operacional — parcial até 25/11</div></div>
       </div>
+      <div id="nov-fin"></div>
       <div id="nov-stats-grid" class="stats-grid"></div>
       <div class="table-wrap">
         <div class="table-header-bar">
@@ -872,6 +875,7 @@ body.somente-leitura .nav-item[data-page="gerenciar"]{display:none}
       <div class="page-header">
         <div><div class="page-title">Outubro 2026</div><div class="page-sub">Custo Operacional — fechado</div></div>
       </div>
+      <div id="out-fin"></div>
       <div id="out-stats-grid" class="stats-grid"></div>
       <div class="table-wrap">
         <div class="table-header-bar">
@@ -889,6 +893,14 @@ body.somente-leitura .nav-item[data-page="gerenciar"]{display:none}
         <div><div class="page-title">Resumo Geral</div><div class="page-sub">Visão consolidada por mês</div></div>
       </div>
       <div id="resumo-container"><div class="loading-state"><div class="spinner"></div>Carregando...</div></div>
+    </div>
+
+    <!-- APORTES -->
+    <div class="page" id="page-aportes">
+      <div class="page-header">
+        <div><div class="page-title">Aportes para custos das peças</div><div class="page-sub">Dinheiro depositado para pagar as peças. Não é receita nem lucro: só abate custos que já existem.</div></div>
+      </div>
+      <div id="aportes-container"><div class="loading-state"><div class="spinner"></div>Carregando...</div></div>
     </div>
 
     <!-- PARA DECIDIR -->
@@ -1161,7 +1173,7 @@ if (EMBED) window.parent.postMessage({ type: 'abc-ready' }, location.origin);
 // ===================== NAV =====================
 const PAGE_TITLES = {
   gerenciar: 'Gerenciar fechamento',
-  dashboard: 'Dashboard', resumo: 'Resumo Geral',
+  dashboard: 'Dashboard', resumo: 'Resumo Geral', aportes: 'Aportes (peças)',
   novembro: 'Novembro 2026', outubro: 'Outubro 2026',
   decidir: 'Para Decidir', pecas: 'Custos por Semana', cortesias: 'Cortesias',
 };
@@ -1301,6 +1313,26 @@ async function apiF(path, opts) {
       if (!rows.length) throw new Error('item não encontrado'); return { ok: true, resumo: await resumoDoMes(rows[0].mes) };
     }
   }
+  if (p === '/aportes' && m === 'GET') return { aportes: await sb('/rest/v1/fech_aportes?select=*&ativo=eq.true&order=data.desc,id.desc&limit=5000') };
+  if (p === '/aportes' && m === 'POST') {
+    const data = dISO(b.data), valor = nBR(b.valor);
+    if (!data) throw new Error('informe a data do aporte'); if (!(valor > 0)) throw new Error('informe um valor maior que zero');
+    const mes = data.slice(0, 7);
+    await sb('/rest/v1/fech_meses?on_conflict=mes', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: { mes, rotulo: MESES_ROT[+mes.slice(5)] + ' ' + mes.slice(0, 4) } });
+    const rows = await sb('/rest/v1/fech_aportes', { method: 'POST', headers: { Prefer: 'return=representation' }, body: { data, valor, observacao: (b.observacao || '').trim() || null } });
+    invalidarFin(); return { id: rows[0].id };
+  }
+  if ((r = p.match(/^\/aportes\/(\d+)$/))) {
+    const id = r[1];
+    if (m === 'DELETE') { const rows = await sb(`/rest/v1/fech_aportes?id=eq.${id}&ativo=eq.true`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: { ativo: false, motivo: b.motivo || null } }); if (!rows.length) throw new Error('aporte não encontrado'); invalidarFin(); return { ok: true }; }
+    if (m === 'PATCH') {
+      const o = {}; if ('data' in b) { o.data = dISO(b.data); if (!o.data) throw new Error('data inválida'); }
+      if ('valor' in b) { o.valor = nBR(b.valor); if (!(o.valor > 0)) throw new Error('informe um valor maior que zero'); }
+      if ('observacao' in b) o.observacao = (b.observacao || '').trim() || null; if (b.motivo) o.motivo = b.motivo;
+      const rows = await sb(`/rest/v1/fech_aportes?id=eq.${id}&ativo=eq.true`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: o });
+      if (!rows.length) throw new Error('aporte não encontrado'); invalidarFin(); return { ok: true };
+    }
+  }
   if (m === 'GET' && p === '/historico') {
     let qs = '?select=*&order=id.desc&limit=' + Math.min(+q.get('limite') || 200, 1000);
     if (q.get('mes')) qs += '&mes=eq.' + q.get('mes');
@@ -1319,7 +1351,8 @@ async function apiF(path, opts) {
 }
 
 const MESES_CACHE = {};
-function invalidarMes(mes) { if (mes) delete MESES_CACHE[mes]; else Object.keys(MESES_CACHE).forEach(k => delete MESES_CACHE[k]); novLoaded = outLoaded = false; delete MESES_CACHE.__lista; delete MESES_CACHE.__geral; }
+function invalidarFin() { Object.keys(MESES_CACHE).filter(k => k.startsWith('__fin')).forEach(k => delete MESES_CACHE[k]); }
+function invalidarMes(mes) { invalidarFin(); if (mes) delete MESES_CACHE[mes]; else Object.keys(MESES_CACHE).forEach(k => delete MESES_CACHE[k]); novLoaded = outLoaded = false; delete MESES_CACHE.__lista; delete MESES_CACHE.__geral; }
 const MES_NOME_ISO = { ABRIL:'2026-04', MAIO:'2026-05', JUNHO:'2026-06', JULHO:'2026-07', AGOSTO:'2026-08', SETEMBRO:'2026-09', OUTUBRO:'2026-10', NOVEMBRO:'2026-11', DEZEMBRO:'2026-12' };
 function mesISO(m) { const k = String(m || '').toUpperCase(); return MES_NOME_ISO[k] || m; }
 async function carregarMes(mes) { mes = mesISO(mes); if (!MESES_CACHE[mes]) MESES_CACHE[mes] = await apiF('/api/fechamento/mes/' + mes); return MESES_CACHE[mes]; }
@@ -1451,15 +1484,18 @@ async function navigateTo(page) {
     }
     if (page === 'novembro') {
       const data = await loadNov();
+      renderFinMes('2026-11', 'nov-fin', 'Novembro 2026');
       renderMiniStats('nov-stats-grid', data);
       storeAndBuildTable(data,'nov-table-container','nov-pagination','nov-search','nov-count',osColumns);
     }
     if (page === 'outubro') {
       const data = await loadOut();
+      renderFinMes('2026-10', 'out-fin', 'Outubro 2026');
       renderMiniStats('out-stats-grid', data);
       storeAndBuildTable(data,'out-table-container','out-pagination','out-search','out-count',osColumns);
     }
     if (page === 'resumo')    await renderResumo();
+    if (page === 'aportes')   await renderAportes();
     if (page === 'decidir')   await renderDecidir();
     if (page === 'pecas')     await renderPecas();
     if (page === 'cortesias') await renderCortesias(document.getElementById('cort-mes').value);
@@ -1584,6 +1620,7 @@ async function loadDashboard(month) {
       fetchResumoMesInfo(month).catch(() => null),
       fetchDespesasDetalhe(month).catch(() => null),
     ]);
+    renderFinMes(month, 'dash-fin', label);
     renderDashStats(data, resumo, despesasDetalhe);
     renderLucroReal(resumo);
     storeAndBuildTable(data,'dash-table-container',null,'dash-search','dash-count',osColumns);
@@ -1601,75 +1638,117 @@ document.getElementById('dash-mes').addEventListener('change', (e) => {
   loadDashboard(e.target.value);
 });
 
-function buildTrendChart(labels, receita, custo, lucro) {
-  const W = 760, H = 320, padL = 60, padR = 16, padT = 16, padB = 36;
-  const plotW = W - padL - padR, plotH = H - padT - padB;
-  const allVals = [...receita, ...custo, ...lucro, 0];
-  const rawMax = Math.max(...allVals), rawMin = Math.min(...allVals);
-  const rawStep = ((rawMax - rawMin) || 1) / 7, mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
-  const stepV = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= rawStep) || 10 * mag;
-  const maxV = Math.ceil(rawMax / stepV) * stepV, minV = Math.floor(rawMin / stepV) * stepV;
-  const range = (maxV - minV) || 1;
-  const n = labels.length;
-  const x = i => padL + ((i + 0.5) / n) * plotW;
-  const y = v => padT + (maxV - v) / range * plotH;
-  const zeroY = y(0);
-  const barW = Math.min(plotW / n * 0.4, 34);
-
-  let bars = '';
-  lucro.forEach((v, i) => {
-    const bx = x(i) - barW / 2;
-    const by = v >= 0 ? y(v) : zeroY;
-    const bh = Math.max(Math.abs(y(v) - zeroY), 1);
-    const color = v >= 0 ? 'var(--green)' : 'var(--red)';
-    bars += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${color}" opacity="0.85" rx="2"><title>${labels[i]} — Lucro líquido: ${fmtBRLPlain(v)}</title></rect>`;
-  });
-
-  const linePath = vals => vals.map((v, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-  const dots = (vals, color, label) => vals.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3.5" fill="${color}" stroke="var(--surface)" stroke-width="1.5"><title>${labels[i]} — ${label}: ${fmtBRLPlain(v)}</title></circle>`).join('');
-
-  let gridLines = '';
-  for (let val = minV; val <= maxV + stepV / 2; val += stepV) {
-    const yy = y(val);
-    gridLines += `<line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W - padR}" y2="${yy.toFixed(1)}" stroke="var(--border)" stroke-width="1"/>`;
-    gridLines += `<text x="${padL - 8}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--text3)">${(Math.round(val) / 1000).toLocaleString('pt-BR')}k</text>`;
-  }
-
-  const xLabels = labels.map((l, i) => `<text x="${x(i).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="10" fill="var(--text3)">${l}</text>`).join('');
-  const zeroLine = `<line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${W - padR}" y2="${zeroY.toFixed(1)}" stroke="var(--text3)" stroke-width="1" stroke-dasharray="3,3"/>`;
-
-  return `
-  <div class="info-card" style="margin-bottom:20px">
-    <div class="info-card-title">Indicadores — Receita, custo e lucro líquido por mês</div>
-    <div style="display:flex;gap:16px;flex-wrap:wrap;margin:4px 0 14px;font-size:12px;color:var(--text2)">
-      <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--samsung-blue);margin-right:4px;vertical-align:-1px"></span>Receita</span>
-      <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--amber);margin-right:4px;vertical-align:-1px"></span>Custo das peças</span>
-      <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--green);margin-right:4px;vertical-align:-1px"></span>Lucro líquido (positivo)</span>
-      <span><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--red);margin-right:4px;vertical-align:-1px"></span>Lucro líquido (negativo)</span>
-    </div>
-    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
-      ${gridLines}
-      ${zeroLine}
-      ${bars}
-      <path d="${linePath(receita)}" fill="none" stroke="var(--samsung-blue)" stroke-width="2.5"/>
-      ${dots(receita, 'var(--samsung-blue)', 'Receita')}
-      <path d="${linePath(custo)}" fill="none" stroke="var(--amber)" stroke-width="2.5"/>
-      ${dots(custo, 'var(--amber)', 'Custo das peças')}
-      ${xLabels}
-    </svg>
-  </div>`;
+// ===================== CONTROLE FINANCEIRO REAL (aportes x custos das peças) =====================
+// Regra: aportes NÃO são receita nem lucro. Pendente = custo das peças − aportes. Disponível ajustado = lucro líquido − pendente.
+async function financeiro(mes) {
+  const k = '__fin' + (mes || 'geral');
+  if (!MESES_CACHE[k]) MESES_CACHE[k] = await sbRpc('fech_financeiro', mes ? { p_mes: mes } : {});
+  return MESES_CACHE[k];
+}
+function finCard(label, valor, hint, tom) {
+  const cor = tom === 'bom' ? 'var(--green)' : tom === 'ruim' ? 'var(--red)' : tom === 'alerta' ? 'var(--amber)' : 'var(--text)';
+  return `<div class="stat-card"><div class="stat-label">${esc(label)}</div><div class="stat-value" style="color:${cor};font-size:22px">${fmtBRLPlain(Number(valor) || 0)}</div><div style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.4">${hint || ''}</div></div>`;
+}
+function finBanner(f) {
+  const cor = { prejuizo: 'var(--red)', lucro_com_pendencia: 'var(--amber)', lucro_coberto: 'var(--green)', zerado: 'var(--text2)' }[f.situacao] || 'var(--text2)';
+  return `<div class="info-card" style="margin-bottom:16px;border-left:4px solid ${cor}"><div style="font-size:15px;font-weight:600;color:${cor}">${esc(f.mensagem)}</div>${f.aviso ? `<div style="font-size:12px;color:var(--text2);margin-top:6px">${esc(f.aviso)}</div>` : ''}</div>`;
+}
+function finBarra(f) {
+  const pct = Number(f.pct_coberto) || 0;
+  return `<div style="margin:2px 0 18px"><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text2);margin-bottom:6px"><span>Custos das peças cobertos pelos aportes</span><b style="color:var(--text)">${pct.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</b></div><div style="height:10px;border-radius:6px;background:var(--surface2);overflow:hidden;border:1px solid var(--border)"><div style="height:100%;width:${pct}%;background:var(--green)"></div></div></div>`;
+}
+function finGeralHtml(f) {
+  const disp = Number(f.disponivel_ajustado), ll = Number(f.lucro_liquido);
+  return finBanner(f) + `<div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))">`
+    + finCard('Lucro líquido acumulado', ll, 'Resultado contábil: receitas − custos − taxas − despesas. Aportes não entram.', ll < 0 ? 'ruim' : 'bom')
+    + finCard('Aportes realizados', f.aportes_total, 'Dinheiro depositado para cobrir peças.', 'neutro')
+    + finCard('Custos totais das peças', f.custo_total, 'Soma dos custos de todos os meses.', 'neutro')
+    + finCard('Custos pendentes de depósito', f.pendente, Number(f.excedente_aportes) > 0 ? `Aportes passam dos custos em ${fmtBRLPlain(Number(f.excedente_aportes))}.` : 'Custos das peças − aportes.', Number(f.pendente) > 0.005 ? 'alerta' : 'bom')
+    + finCard('Resultado disponível ajustado', disp, 'Lucro líquido − custos pendentes de depósito.', disp < 0 ? 'ruim' : 'bom')
+    + `</div>` + finBarra(f)
+    + `<div style="font-size:11px;color:var(--text3);margin:-6px 0 18px">Situação: <b>${{ prejuizo: 'prejuízo', lucro_com_pendencia: 'lucro, com custos pendentes', lucro_coberto: 'lucro, custos cobertos', zerado: 'resultado zerado' }[f.situacao] || ''}</b> · posição em ${dataBR(f.ate)}</div>`;
+}
+function finMesHtml(f, rotulo) {
+  const lm = Number(f.lucro_mes), disp = Number(f.disponivel_ajustado);
+  return `<div class="info-card" style="margin-bottom:18px"><div class="info-card-title">Aportes e custos das peças — ${esc(rotulo || f.mes)}</div>${finBanner(f)}<div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));margin-bottom:10px">`
+    + finCard('Custos das peças no mês', f.custo_mes, '', 'neutro')
+    + finCard('Aportes no mês', f.aportes_mes, f.qtd_aportes_mes ? `${f.qtd_aportes_mes} aporte(s) com data dentro do mês.` : 'Nenhum aporte neste mês.', 'neutro')
+    + finCard('Saldo acumulado de aportes', f.aportes_total, 'Até o fim deste mês.', 'neutro')
+    + finCard('Custos ainda não cobertos', f.pendente, 'Acumulado até o fim do mês.', Number(f.pendente) > 0.005 ? 'alerta' : 'bom')
+    + finCard('Lucro líquido do mês', lm, '', lm < 0 ? 'ruim' : 'bom')
+    + finCard('Resultado disponível ajustado', disp, 'Lucro líquido acumulado − custos não cobertos.', disp < 0 ? 'ruim' : 'bom')
+    + `</div><a href="#" data-ver-aportes style="font-size:12px">Ver histórico de aportes</a></div>`;
+}
+async function renderFinMes(mes, alvoId, rotulo) {
+  const el = document.getElementById(alvoId); if (!el) return;
+  try {
+    el.innerHTML = finMesHtml(await financeiro(mes), rotulo);
+    el.querySelectorAll('[data-ver-aportes]').forEach(a => a.onclick = ev => { ev.preventDefault(); document.querySelector('.nav-item[data-page="aportes"]').click(); });
+  } catch (e) { el.innerHTML = '<div style="color:var(--red);font-size:12px;margin-bottom:12px">Não foi possível calcular os aportes: ' + esc(e.message) + '</div>'; }
+}
+function finTabelaMeses(fm) {
+  if (!fm || !fm.length) return '';
+  let h = `<div class="info-card" style="margin-bottom:18px"><div class="info-card-title">Por mês — custos, aportes e resultado disponível</div><div style="overflow-x:auto"><table class="data-table" style="min-width:860px"><thead><tr><th>Mês</th><th>Custo das peças</th><th>Aportes no mês</th><th>Aportes acumulados</th><th>Custos não cobertos</th><th>Lucro líquido do mês</th><th>Disponível ajustado (acum.)</th></tr></thead><tbody>`;
+  fm.forEach(f => { h += `<tr><td>${esc(f.rotulo || f.mes)}</td><td>${fmtBRLPlain(Number(f.custo_mes))}</td><td>${fmtBRLPlain(Number(f.aportes_mes))}</td><td>${fmtBRLPlain(Number(f.aportes_total))}</td><td>${fmtBRLPlain(Number(f.pendente))}</td><td>${fmtBRL(Number(f.lucro_mes))}</td><td>${fmtBRL(Number(f.disponivel_ajustado))}</td></tr>`; });
+  return h + `</tbody></table></div></div>`;
+}
+function hojeBR() { const d = new Date(Date.now() - 3 * 3600 * 1000); return d.toISOString().slice(0, 10); }
+async function renderAportes() {
+  const el = document.getElementById('aportes-container');
+  try {
+    const [f, lista] = await Promise.all([financeiro(null), apiF('/api/fechamento/aportes')]);
+    const ap = lista.aportes, admin = PERFIL === 'admin';
+    let h = finGeralHtml(f);
+    if (admin) h += `<div class="info-card" style="margin-bottom:18px"><div class="info-card-title">Registrar novo aporte</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end">
+      <label style="font-size:11px;color:var(--text2);display:flex;flex-direction:column;gap:4px">Data do aporte<input id="ap-data" type="date" value="${hojeBR()}" max="${hojeBR()}" class="table-search" style="width:100%"></label>
+      <label style="font-size:11px;color:var(--text2);display:flex;flex-direction:column;gap:4px">Valor (R$)<input id="ap-valor" inputmode="decimal" placeholder="20.000,00" class="table-search" style="width:100%"></label>
+      <label style="font-size:11px;color:var(--text2);display:flex;flex-direction:column;gap:4px;grid-column:span 2">Observação<input id="ap-obs" placeholder="Aporte para pagamento dos custos das peças." class="table-search" style="width:100%"></label>
+      <button class="btn-login" id="ap-salvar" style="width:auto;padding:9px 18px">Registrar aporte</button></div><div id="ap-erro" style="color:var(--red);font-size:12px;margin-top:8px"></div></div>`;
+    h += `<div class="info-card"><div class="info-card-title">Histórico de aportes</div>`;
+    if (!ap.length) h += '<div class="text-muted" style="padding:14px 0">Nenhum aporte registrado ainda.</div>';
+    else {
+      const porMes = {}; ap.forEach(a => { (porMes[a.mes] = porMes[a.mes] || []).push(a); });
+      h += `<div style="overflow-x:auto"><table class="data-table" style="min-width:640px"><thead><tr><th>Data</th><th>Valor</th><th>Observação</th>${admin ? '<th></th>' : ''}</tr></thead><tbody>`;
+      Object.keys(porMes).sort().reverse().forEach(mes => {
+        const tot = porMes[mes].reduce((a, x) => a + Number(x.valor), 0);
+        h += `<tr style="background:var(--surface2);font-weight:600"><td colspan="${admin ? 4 : 3}">${esc(MESES_ROT[+mes.slice(5)] + ' ' + mes.slice(0, 4))} — total do mês: ${fmtBRLPlain(tot)}</td></tr>`;
+        porMes[mes].forEach(a => { h += `<tr><td>${dataBR(a.data)}</td><td>${fmtBRLPlain(Number(a.valor))}</td><td>${esc(a.observacao || '')}</td>${admin ? `<td style="white-space:nowrap"><a href="#" data-ap-ed="${a.id}">Editar</a> · <a href="#" data-ap-del="${a.id}">Cancelar</a></td>` : ''}</tr>`; });
+      });
+      h += `</tbody></table></div>`;
+    }
+    el.innerHTML = h + '</div>';
+    const porId = {}; ap.forEach(a => { porId[a.id] = a; });
+    const refaz = () => { invalidarFin(); loaded.resumo = loaded.dashboard = loaded.novembro = loaded.outubro = false; renderAportes(); };
+    const bs = document.getElementById('ap-salvar');
+    if (bs) bs.onclick = async () => {
+      const er = document.getElementById('ap-erro'); er.textContent = ''; bs.disabled = true;
+      try { await apiF('/api/fechamento/aportes', { method: 'POST', body: { data: document.getElementById('ap-data').value, valor: document.getElementById('ap-valor').value, observacao: document.getElementById('ap-obs').value } }); refaz(); }
+      catch (e) { er.textContent = e.message; bs.disabled = false; }
+    };
+    el.querySelectorAll('[data-ap-ed]').forEach(a => a.onclick = ev => { ev.preventDefault(); const x = porId[a.dataset.apEd];
+      abrirModal('Editar aporte', `<label style="font-size:11px;color:var(--text2);display:flex;flex-direction:column;gap:4px">Data<input data-k="data" type="date" value="${esc(x.data)}" max="${hojeBR()}" class="table-search"></label>
+        <label style="font-size:11px;color:var(--text2);display:flex;flex-direction:column;gap:4px">Valor (R$)<input data-k="valor" value="${esc(String(x.valor).replace('.', ','))}" class="table-search"></label>
+        <label style="font-size:11px;color:var(--text2);display:flex;flex-direction:column;gap:4px;grid-column:1/-1">Observação<input data-k="observacao" value="${esc(x.observacao || '')}" class="table-search"></label>
+        <label style="font-size:11px;color:var(--text2);display:flex;flex-direction:column;gap:4px;grid-column:1/-1">Motivo da alteração<input data-k="motivo" class="table-search"></label>`,
+        async v => { await apiF('/api/fechamento/aportes/' + x.id, { method: 'PATCH', body: v }); refaz(); }); });
+    el.querySelectorAll('[data-ap-del]').forEach(a => a.onclick = ev => { ev.preventDefault(); const x = porId[a.dataset.apDel];
+      abrirModal('Cancelar aporte de ' + fmtBRLPlain(Number(x.valor)) + ' em ' + dataBR(x.data), `<label style="font-size:11px;color:var(--text2);display:flex;flex-direction:column;gap:4px;grid-column:1/-1">Motivo do cancelamento<input data-k="motivo" class="table-search"></label>`,
+        async v => { if (!(v.motivo || '').trim()) throw new Error('informe o motivo'); await apiF('/api/fechamento/aportes/' + x.id, { method: 'DELETE', body: { motivo: v.motivo } }); refaz(); }); });
+  } catch (e) { el.innerHTML = '<div class="loading-state" style="color:var(--red)">Erro ao carregar: ' + esc(e.message) + '</div>'; }
 }
 
 async function renderResumo() {
   try {
     const g = await apiF('/api/fechamento/resumo-geral');
     const L = g.linhas;
-    const chartHtml = L.length ? buildTrendChart(L.map(l => (l.rotulo || l.mes).substring(0, 3)), L.map(l => l.receita_total), L.map(l => l.custo_pecas), L.map(l => l.lucro_liquido)) : '';
+    const [fg, fm] = await Promise.all([financeiro(null), sbRpc('fech_financeiro_meses')]);
+    const chartHtml = finGeralHtml(fg);
+    const tabFin = finTabelaMeses(fm);
     let html = '<div class="info-card"><div class="info-card-title">Resumo geral — calculado do banco</div><div style="overflow-x:auto"><table class="data-table" style="min-width:760px"><thead><tr><th>Mês</th><th>Receita</th><th>Custo peças</th><th>Taxas cartão</th><th>Despesas</th><th>Lucro líquido</th><th>Parcelas dívida</th><th>A identificar</th></tr></thead><tbody>';
     L.forEach(l => { html += `<tr><td>${esc(l.rotulo || l.mes)}</td><td>${fmtBRLPlain(l.receita_total)}</td><td>${fmtBRLPlain(l.custo_pecas)}</td><td>${fmtBRLPlain(l.taxas_cartao)}</td><td>${fmtBRLPlain(l.despesas)}</td><td>${fmtBRL(l.lucro_liquido)}</td><td>${fmtBRLPlain(l.parcelas_divida)}</td><td>${l.itens_a_identificar ? `<a href="#" data-ident="${l.mes}" title="Ver e resolver" style="color:var(--accent,#2a62ff);font-weight:700;text-decoration:underline">${l.itens_a_identificar}</a>` : ''}</td></tr>`; });
     const t = g.total;
     html += `<tr style="font-weight:700"><td>TOTAL</td><td>${fmtBRLPlain(t.receita_total)}</td><td>${fmtBRLPlain(t.custo_pecas)}</td><td>${fmtBRLPlain(t.taxas_cartao)}</td><td>${fmtBRLPlain(t.despesas)}</td><td>${fmtBRL(t.lucro_liquido)}</td><td>${fmtBRLPlain(t.parcelas_divida)}</td><td></td></tr></tbody></table></div></div>`;
-    document.getElementById('resumo-container').innerHTML = chartHtml + html;
+    document.getElementById('resumo-container').innerHTML = chartHtml + tabFin + html;
     document.querySelectorAll('#resumo-container [data-ident]').forEach(a => a.onclick = ev => { ev.preventDefault(); abrirIdentificar(a.dataset.ident); });
   } catch (e) {
     document.getElementById('resumo-container').innerHTML = '<div class="loading-state" style="color:var(--red)">Erro ao carregar: ' + esc(e.message) + '</div>';
