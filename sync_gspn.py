@@ -1701,6 +1701,6 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         mem = io.BytesIO()
         with zipfile.ZipFile(mem, "w", zipfile.ZIP_DEFLATED) as z:
             for nome in sorted(os.listdir(pasta)):
-                z.write(os.path.join(pasta, nome), "coletor-morgana/" + nome)
+                z.write(os.path.join(pasta, nome), nome)   # arquivos na raiz: ao "Extrair tudo" no Windows a pasta já é a certa
         mem.seek(0)
         return send_file(mem, mimetype="application/zip", as_attachment=True, download_name="coletor-morgana.zip")
