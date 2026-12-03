@@ -201,6 +201,9 @@ def o_que_mudou(db, hoje):
     cob_agora = _q(db, "SELECT COUNT(*) n FROM gspn_os WHERE ativa=1 AND app_data IS NOT NULL")[0]["n"] / (tot_agora or 1)
     if abs(cob_ant - cob_agora) > 0.1:
         venc_ant = None
+    # Se o universo de OS mudou muito entre as leituras (ex.: leitura completa depois de uma parcial), a comparação enganaria
+    if tot_ant and tot_agora and abs(tot_agora - tot_ant) / max(tot_agora, tot_ant) > 0.25:
+        venc_ant = None
     return {"desde": _d(ant["concluida_em"]).isoformat(), "novas": novas, "encerradas": sairam, "vencidas_antes": venc_ant, "vencidas_agora": venc_agora,
             "total_antes": tot_ant, "total_agora": tot_agora}
 

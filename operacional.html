@@ -816,6 +816,12 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 #instalar-ajuda { position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; padding: 20px; }
 #instalar-ajuda .caixa { background: #fff; color: #222; border-radius: 14px; padding: 20px; max-width: 360px; font-size: 15px; line-height: 1.5; }
 #instalar-ajuda button { margin-top: 12px; background: #1f3a5f; color: #fff; border: 0; border-radius: 8px; padding: 9px 18px; font-weight: 600; }
+.eq-lista { display: grid; gap: 8px; }
+.eq-item { border: 1px solid #e3e8ee; border-radius: 10px; padding: 10px 12px; background: #fff; }
+.eq-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.eq-nums { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: #556; }
+.eq-nums b { color: #1f3a5f; font-size: 15px; }
+.eq-nums .eq-venc b { color: #b3261e; }
 </style>
 </head>
 <body>
@@ -2838,10 +2844,11 @@ async function carregarHoje() {
       : '<div class="text-sm text-muted">Nada seu vencido ou vencendo hoje. Dá para adiantar a fila ou ajudar alguém.</div>') + `</div></div>`;
   if (r.equipe) {
     const w = r.mudou;
-    h += `<div class="panel" style="margin-bottom:14px"><div class="panel-head"><div class="panel-title">Equipe</div></div><div class="panel-body">` +
-      (w ? `<div class="text-sm" style="margin-bottom:10px">Desde ${esc(w.desde.slice(8, 10) + '/' + w.desde.slice(5, 7))}: entraram <b>${w.novas}</b> OS, saíram <b>${w.encerradas}</b>; vencidas: ${w.vencidas_antes == null ? `<b>${w.vencidas_agora}</b> hoje` : `de <b>${w.vencidas_antes}</b> para <b>${w.vencidas_agora}</b>`}.</div>` : '') +
-      (r.equipe.length ? `<div style="overflow-x:auto;max-width:100%"><table class="fila-tab"><thead><tr><th>Pessoa</th><th>Abertas</th><th>Vencidas</th><th>Vencem logo</th><th></th></tr></thead><tbody>` +
-        r.equipe.map(x => `<tr><td>${esc(x.nome)}</td><td>${x.abertas}</td><td>${x.vencidas}</td><td>${x.logo}</td><td>${x.sobrecarregado ? '<span class="badge badge-atrasado">Sobrecarregado</span>' : x.livre ? '<span class="badge badge-concluido">Com folga</span>' : ''}</td></tr>`).join('') + `</tbody></table></div>`
+    h += `<div class="panel" style="margin-bottom:14px"><div class="panel-head"><div class="panel-title">Equipe</div></div><div class="panel-body"><div class="text-sm text-muted" style="margin-bottom:8px">Carga de OS de cada pessoa agora.</div>` +
+      (w ? `<div class="text-sm" style="margin-bottom:10px">Desde ${esc(w.desde.slice(8, 10) + '/' + w.desde.slice(5, 7))}: entraram <b>${w.novas}</b> OS, saíram <b>${w.encerradas}</b>; vencidas agora: <b>${w.vencidas_agora}</b>${w.vencidas_antes == null ? ' <span class="text-muted">(sem comparação segura com a leitura anterior)</span>' : ` (antes: ${w.vencidas_antes})`}.</div>` : '') +
+      (r.equipe.length ? `<div class="eq-lista">` +
+        r.equipe.map(x => `<div class="eq-item"><div class="eq-topo"><b>${esc(x.nome)}</b>${x.sobrecarregado ? '<span class="badge badge-atrasado">Sobrecarregado</span>' : x.livre ? '<span class="badge badge-concluido">Com folga</span>' : ''}</div>
+          <div class="eq-nums"><span><b>${x.abertas}</b> abertas</span><span class="${x.vencidas ? 'eq-venc' : ''}"><b>${x.vencidas}</b> vencidas</span><span><b>${x.logo}</b> vencem logo</span></div></div>`).join('') + `</div>`
         : '<div class="text-sm text-muted">Ainda não há OS distribuídas para a equipe.</div>') +
       ((r.modelos || []).length ? `<div class="text-sm" style="margin-top:10px"><b>Modelos que mais atrasam:</b> ${r.modelos.map(m => esc(m.modelo) + ' (' + m.vencidas + '/' + m.n + ')').join(', ')}</div>` : '') + `</div></div>`;
   }
