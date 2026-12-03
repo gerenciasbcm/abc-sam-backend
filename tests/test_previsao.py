@@ -220,6 +220,9 @@ class Previsao(unittest.TestCase):
         self.assertIn(b"mg-instalar", self.c.get("/painel").data)
         self.assertIn(b"mm-voltar", self.c.get("/morgana").data)
         self.assertIn(b"btn-tema", self.c.get("/painel").data)
+        v = self.c.get("/api/versao").get_json()["versao"]
+        self.assertIn(v.encode(), self.c.get("/painel").data); self.assertIn(v.encode(), self.c.get("/morgana").data)
+        self.assertNotIn(b"@@VERSAO@@", self.c.get("/morgana").data)
         self.assertEqual(self.c.get("/pwa/morgana-512.png").status_code, 200)
 
     def test_morgana_responde_fechamento_so_para_gerente(self):

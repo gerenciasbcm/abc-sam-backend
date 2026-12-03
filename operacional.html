@@ -6,6 +6,7 @@
 <title>ABC SAM — Painel Operacional</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#1f3a5f">
+<meta name="versao-painel" content="@@VERSAO@@">
 <script>try{var t=localStorage.getItem('abcsam_tema');if(!t&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)t='escuro';if(t==='escuro')document.documentElement.setAttribute('data-tema','escuro');}catch(e){}</script>
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="apple-touch-icon" href="/pwa/icone-180.png">
@@ -1111,7 +1112,7 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
               <div class="panel-sub">Pesquiso o que não entendi e respondo aqui.</div></div></div>
               <div class="panel-body" id="mg-deixadas"></div></div>
             <div class="panel" style="margin-top:16px"><div class="panel-body text-sm" style="line-height:1.55">
-              <b>Como eu funciono.</b> Respondo consultando os dados do painel, só o que o seu perfil pode ver. Quando não entendo, você pode me deixar a pergunta: eu pesquiso e respondo aqui ao lado até o dia seguinte. O gerente também pode me ensinar a resposta certa. Nada que eu aprendo vale sem a aprovação dele.</div></div>
+              <span id="versao-txt" class="text-muted" style="float:right;font-size:11px"></span><b>Como eu funciono.</b> Respondo consultando os dados do painel, só o que o seu perfil pode ver. Quando não entendo, você pode me deixar a pergunta: eu pesquiso e respondo aqui ao lado até o dia seguinte. O gerente também pode me ensinar a resposta certa. Nada que eu aprendo vale sem a aprovação dele.</div></div>
           </aside>
         </div>
       </div>
@@ -3041,12 +3042,12 @@ const _pgEstado = {};
 function _pgItens(box, sel) { return [...box.querySelectorAll(sel)].filter(el => !el.closest('.pg-barra')); }
 function aplicarPaginacao(id) {
   const alvo = PG_ALVOS.find(a => a[0] === id), box = document.getElementById(id); if (!alvo || !box) return;
-  const st = _pgEstado[id] || (_pgEstado[id] = { n: 1, tam: 25, total: -1 });
+  const st = _pgEstado[id] || (_pgEstado[id] = { n: 1, tam: (window.innerWidth <= 700 ? 10 : 25), total: -1 });
   const itens = _pgItens(box, alvo[1]), total = itens.length;
   box.querySelectorAll(':scope > .pg-barra').forEach(b => b.remove());
   if (total !== st.total) { st.n = 1; st.total = total; }
   const tam = st.tam, pgs = Math.max(1, Math.ceil(total / tam)); st.n = Math.min(st.n, pgs);
-  if (total <= 25) { itens.forEach(el => { el.style.display = ''; }); return; }
+  if (total <= 10) { itens.forEach(el => { el.style.display = ''; }); return; }
   itens.forEach((el, i) => { el.style.display = (i >= (st.n - 1) * tam && i < st.n * tam) ? '' : 'none'; });
   const ini = (st.n - 1) * tam + 1, fim = Math.min(total, st.n * tam);
   const barra = document.createElement('div'); barra.className = 'pg-barra';
@@ -3054,7 +3055,7 @@ function aplicarPaginacao(id) {
     <button class="btn" ${st.n <= 1 ? 'disabled' : ''} onclick="pgIr('${id}',${st.n - 1})">Anterior</button>
     <span class="text-sm">Página ${st.n} de ${pgs}</span>
     <button class="btn" ${st.n >= pgs ? 'disabled' : ''} onclick="pgIr('${id}',${st.n + 1})">Próxima</button>
-    <select class="form-select" onchange="pgTam('${id}',this.value)" title="Itens por página">${[25, 50, 100].map(t => `<option value="${t}" ${t === tam ? 'selected' : ''}>${t} por página</option>`).join('')}</select>`;
+    <select class="form-select" onchange="pgTam('${id}',this.value)" title="Itens por página">${[10, 25, 50, 100].map(t => `<option value="${t}" ${t === tam ? 'selected' : ''}>${t} por página</option>`).join('')}</select>`;
   box.appendChild(barra);
 }
 function pgIr(id, n) { _pgEstado[id].n = n; _pgObs[id] && _pgObs[id].desligar(); aplicarPaginacao(id); _pgObs[id] && _pgObs[id].ligar(); const b = document.getElementById(id); if (b) b.scrollIntoView({ block: 'start' }); }
@@ -3083,6 +3084,22 @@ window.addEventListener('load', () => {
   const b = document.createElement('button'); b.id = 'btn-tema'; b.type = 'button'; b.onclick = () => aplicarTema(_temaAtual() === 'escuro' ? 'claro' : 'escuro');
   document.body.appendChild(b); aplicarTema(_temaAtual());
 });
+
+// ── Atualização automática: se o servidor tem uma versão nova, o app recarrega sozinho ──
+const VERSAO_CARREGADA = (document.querySelector('meta[name="versao-painel"]') || {}).content || '';
+async function conferirVersao() {
+  try {
+    if (!VERSAO_CARREGADA || VERSAO_CARREGADA.indexOf('@@') === 0) return;
+    const r = await fetch('/api/versao', { cache: 'no-store' }); const j = await r.json();
+    if (j.versao && j.versao !== VERSAO_CARREGADA) {
+      try { if ('caches' in window) (await caches.keys()).forEach(k => caches.delete(k)); } catch (e) {}
+      location.reload();
+    }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirVersao(); });
+setInterval(conferirVersao, 300000);
+window.addEventListener('load', () => { setTimeout(conferirVersao, 3000); const v = document.getElementById('versao-txt'); if (v) v.textContent = VERSAO_CARREGADA.indexOf('@@') === 0 ? '' : 'Versão ' + VERSAO_CARREGADA; });
 function abrirInstalarAuto() {
   let a = document.getElementById('instalar-ajuda');
   if (!a) { a = document.createElement('div'); a.id = 'instalar-ajuda'; a.onclick = e => { if (e.target === a) a.style.display = 'none'; }; document.body.appendChild(a); }

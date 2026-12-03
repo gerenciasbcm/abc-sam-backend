@@ -1827,11 +1827,24 @@ def health():
 # Painel servido também por aqui (alternativa gratuita enquanto o Netlify estiver com deploys pausados)
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
+def _versao_painel():
+    try:
+        return str(int(os.path.getmtime(os.path.join(_BASE_DIR, "operacional.html"))))
+    except Exception:
+        return "0"
+
+@app.route("/api/versao", methods=["GET"])
+def api_versao():
+    r = jsonify({"versao": _versao_painel()}); r.headers["Cache-Control"] = "no-store"
+    return r
+
 @app.route("/painel", methods=["GET"])
 @app.route("/operacional.html", methods=["GET"])
 def painel_html():
-    r = send_from_directory(_BASE_DIR, "operacional.html")
-    r.headers["Cache-Control"] = "no-cache"
+    with open(os.path.join(_BASE_DIR, "operacional.html"), encoding="utf-8") as f:
+        h = f.read().replace("@@VERSAO@@", _versao_painel())
+    r = Response(h, mimetype="text/html")
+    r.headers["Cache-Control"] = "no-store"
     return r
 
 @app.route("/morgana", methods=["GET"])
@@ -1839,10 +1852,10 @@ def painel_html():
 def morgana_html():
     """A mesma Morgana e o mesmo servidor do painel, só que abrindo direto nela (aplicativo só da Morgana)."""
     with open(os.path.join(_BASE_DIR, "operacional.html"), encoding="utf-8") as f:
-        h = f.read()
+        h = f.read().replace("@@VERSAO@@", _versao_painel())
     h = h.replace('href="/manifest.webmanifest"', 'href="/morgana.webmanifest"').replace('content="#1f3a5f"', 'content="#1E1530"').replace('href="/pwa/icone-180.png"', 'href="/pwa/morgana-180.png"')
     h = h.replace("<head>", "<head>\n<script>window.MODO_MORGANA = true;</script>", 1)
-    r = Response(h, mimetype="text/html"); r.headers["Cache-Control"] = "no-cache"
+    r = Response(h, mimetype="text/html"); r.headers["Cache-Control"] = "no-store"
     return r
 
 @app.route("/morgana.webmanifest", methods=["GET"])
