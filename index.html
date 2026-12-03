@@ -1663,8 +1663,8 @@ function finGeralHtml(f) {
     + finCard('Lucro líquido acumulado', ll, 'Resultado contábil: receitas − custos − taxas − despesas. Aportes não entram.', ll < 0 ? 'ruim' : 'bom')
     + finCard('Aportes realizados', f.aportes_total, 'Dinheiro depositado para cobrir peças.', 'neutro')
     + finCard('Custos totais das peças', f.custo_total, 'Soma dos custos de todos os meses.', 'neutro')
-    + finCard('Custos pendentes de depósito', f.pendente, Number(f.excedente_aportes) > 0 ? `Aportes passam dos custos em ${fmtBRLPlain(Number(f.excedente_aportes))}.` : 'Custos das peças − aportes.', Number(f.pendente) > 0.005 ? 'alerta' : 'bom')
-    + finCard('Resultado disponível ajustado', disp, 'Lucro líquido − custos pendentes de depósito.', disp < 0 ? 'ruim' : 'bom')
+    + finCard('Falta aportar', f.pendente, Number(f.excedente_aportes) > 0 ? `Aportes passam dos custos em ${fmtBRLPlain(Number(f.excedente_aportes))}.` : 'Só acompanhamento: custos das peças − aportes. Não reduz o lucro real.', Number(f.pendente) > 0.005 ? 'alerta' : 'bom')
+    + finCard('Lucro real total do ano', disp, 'Lucro líquido − aportes efetivamente realizados. O que falta aportar não é descontado.', disp < 0 ? 'ruim' : 'bom')
     + `</div>` + finBarra(f)
     + `<div style="font-size:11px;color:var(--text3);margin:-6px 0 18px">Situação: <b>${{ prejuizo: 'prejuízo', lucro_com_pendencia: 'lucro, com custos pendentes', lucro_coberto: 'lucro, custos cobertos', zerado: 'resultado zerado' }[f.situacao] || ''}</b> · posição em ${dataBR(f.ate)}</div>`;
 }
@@ -1674,9 +1674,9 @@ function finMesHtml(f, rotulo) {
     + finCard('Custos das peças no mês', f.custo_mes, '', 'neutro')
     + finCard('Aportes no mês', f.aportes_mes, f.qtd_aportes_mes ? `${f.qtd_aportes_mes} aporte(s) com data dentro do mês.` : 'Nenhum aporte neste mês.', 'neutro')
     + finCard('Saldo acumulado de aportes', f.aportes_total, 'Até o fim deste mês.', 'neutro')
-    + finCard('Custos ainda não cobertos', f.pendente, 'Acumulado até o fim do mês.', Number(f.pendente) > 0.005 ? 'alerta' : 'bom')
+    + finCard('Falta aportar', f.pendente, 'Acumulado até o fim do mês. Só acompanhamento, não reduz o lucro real.', Number(f.pendente) > 0.005 ? 'alerta' : 'bom')
     + finCard('Lucro líquido do mês', lm, '', lm < 0 ? 'ruim' : 'bom')
-    + finCard('Resultado disponível ajustado', disp, 'Lucro líquido acumulado − custos não cobertos.', disp < 0 ? 'ruim' : 'bom')
+    + finCard('Lucro real acumulado', disp, 'Lucro líquido acumulado − aportes realizados até o fim do mês.', disp < 0 ? 'ruim' : 'bom')
     + `</div><a href="#" data-ver-aportes style="font-size:12px">Ver histórico de aportes</a></div>`;
 }
 async function renderFinMes(mes, alvoId, rotulo) {
@@ -1688,7 +1688,7 @@ async function renderFinMes(mes, alvoId, rotulo) {
 }
 function finTabelaMeses(fm) {
   if (!fm || !fm.length) return '';
-  let h = `<div class="info-card" style="margin-bottom:18px"><div class="info-card-title">Por mês — custos, aportes e resultado disponível</div><div style="overflow-x:auto"><table class="data-table" style="min-width:860px"><thead><tr><th>Mês</th><th>Custo das peças</th><th>Aportes no mês</th><th>Aportes acumulados</th><th>Custos não cobertos</th><th>Lucro líquido do mês</th><th>Disponível ajustado (acum.)</th></tr></thead><tbody>`;
+  let h = `<div class="info-card" style="margin-bottom:18px"><div class="info-card-title">Por mês — custos, aportes e lucro real</div><div style="overflow-x:auto"><table class="data-table" style="min-width:860px"><thead><tr><th>Mês</th><th>Custo das peças</th><th>Aportes no mês</th><th>Aportes acumulados</th><th>Falta aportar</th><th>Lucro líquido do mês</th><th>Lucro real acumulado (após aportes)</th></tr></thead><tbody>`;
   fm.forEach(f => { h += `<tr><td>${esc(f.rotulo || f.mes)}</td><td>${fmtBRLPlain(Number(f.custo_mes))}</td><td>${fmtBRLPlain(Number(f.aportes_mes))}</td><td>${fmtBRLPlain(Number(f.aportes_total))}</td><td>${fmtBRLPlain(Number(f.pendente))}</td><td>${fmtBRL(Number(f.lucro_mes))}</td><td>${fmtBRL(Number(f.disponivel_ajustado))}</td></tr>`; });
   return h + `</tbody></table></div></div>`;
 }
