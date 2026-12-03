@@ -2345,11 +2345,50 @@ async function carregarPrazos() {
       card('Aprovadas aguardando pedido de peças', et('aprov_pecas'), 'amber') + card('Recusadas aguardando finalização', et('recusada'), 'red') +
       card('Aguardando retirada pelo cliente', et('retirada'), 'amber') + card('Aguardando entrega do produto', aberta.length, 'blue', 'todas as OW ainda não entregues') + `</div></div>` +
       (X.length ? `<div class="panel" style="margin-bottom:16px"><div class="panel-body text-sm">${X.length} OS sem tipo LP/OW informado pelo GSPN: <b>NECESSÁRIO CONFERIR MANUALMENTE</b>.</div></div>` : '') +
-      `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Tarefas e lembretes</div><div class="panel-sub">${tarefas.length} para ${d.perfil === 'admin' ? 'todos os setores' : 'o seu login'}</div></div></div><div class="panel-body"><ul class="text-sm" style="margin:0 0 0 16px;padding:0;line-height:1.5">` +
-      (tarefas.slice(0, 60).map(({ i, t }) => `<li><span class="text-muted">[${esc(t.destino)}]</span> ${esc(t.texto)}${t.diaria ? ' <span class="text-muted">(diário)</span>' : ''}</li>`).join('') || '<li>Nenhuma tarefa.</li>') + `</ul></div></div>` +
+      pzTarefasPainel(tarefas, d.perfil) +
       `<div class="panel"><div class="panel-head"><div><div class="panel-title">OS que pedem intervenção</div><div class="panel-sub">Ordenadas da mais crítica para a menos</div></div></div><div class="table-wrap"><table style="min-width:0"><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Situação do prazo</th></tr></thead><tbody>` +
       lista.map(i => `<tr style="cursor:pointer" onclick="navegarPara('fila','${i.setor}')"><td class="os-num">${esc(i.so_nro)}</td><td>${esc(i.cliente || '—')}</td><td>${esc(i.modelo || '—')}</td><td><div style="display:flex;gap:4px;flex-wrap:wrap">${prazoBadge(i)}</div><div class="text-sm">${esc(i.prazo.fase || '')}</div></td></tr>`).join('') + `</tbody></table></div></div>`;
+    pzTarFiltrar();
   } catch (e) { box.innerHTML = vazio('alert', 'Não foi possível carregar', esc(e.message)); }
+}
+const PZ_GRUPOS = [
+  { k: 'estourou', t: 'Prazo estourado: ação imediata e justificativa', cor: '#ef4444', re: /estourou/i, dica: 'Garantia (LP) que passou de 3 dias. Resolver e justificar hoje.' },
+  { k: 'dia3', t: 'Último dia: finalizar hoje', cor: '#f59e0b', re: /limite m[aá]ximo|dia 3/i, dica: 'LP no dia 3. Se não finalizar hoje, estoura.' },
+  { k: 'orc', t: 'Orçamento para apresentar ao cliente', cor: '#3b82f6', re: /apresentar o or[cç]amento/i, dica: 'Apresentar o orçamento (fora de garantia) e registrar a data. O cliente tem 7 dias.' },
+  { k: 'visita', t: 'Visita In-Home não registrada', cor: '#a855f7', re: /visita ainda n[aã]o registrada/i, dica: 'Passou do limite sem registro de visita. Registrar ou reagendar.' },
+  { k: 'outras', t: 'Outras tarefas', cor: '#64748b', re: /./, dica: '' }
+];
+const PZ_SETOR = { dtv: 'DTV', mx: 'MX', pecas_chegada: 'Peças chegada', estoque: 'Estoque', inhome: 'In-Home', balcao: 'Balcão' };
+function pzTarefasPainel(tarefas, perfil) {
+  window.__pzT = tarefas.map(({ i, t }) => {
+    const g = PZ_GRUPOS.find(g => g.re.test(t.texto || '')) || PZ_GRUPOS[4];
+    const curto = (t.texto || '').replace(/^OS\s*\d+\s*(\([A-Z]+\))?\s*:?\s*/i, '').replace(/\s*\(.*?\)\s*;?\s*valor:.*?(?=e registrar|$)/i, ' ').replace(/estourou o prazo de 3 dias: /i, '').replace(/ ?\.$/, '').trim();
+    return { so: i.so_nro, cliente: i.cliente || '', modelo: i.modelo || '', setor: i.setor, destino: t.destino || i.setor, grupo: g.k, texto: curto || t.texto || '', garantia: i.garantia || '', diaria: !!t.diaria };
+  });
+  const setores = [...new Set(window.__pzT.map(x => x.destino))].sort();
+  return `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><div><div class="panel-title">Tarefas e lembretes</div><div class="panel-sub">${tarefas.length} para ${perfil === 'admin' ? 'todos os setores' : 'o seu login'} · agrupadas pelo que precisa ser feito</div></div></div>
+    <div class="panel-body"><div id="pz-chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><select id="pz-setor" class="form-input" style="max-width:190px" onchange="pzTarFiltrar()"><option value="">Todos os setores</option>${setores.map(x => `<option value="${esc(x)}">${esc(PZ_SETOR[x] || x)}</option>`).join('')}</select>
+    <input id="pz-busca" class="form-input" style="flex:1;min-width:180px;max-width:320px" placeholder="Buscar OS, cliente ou modelo" oninput="pzTarFiltrar()"></div>
+    <div id="pz-grupos"></div></div></div>`;
+}
+function pzTarFiltrar() {
+  const set = document.getElementById('pz-setor'), bs = document.getElementById('pz-busca'), box = document.getElementById('pz-grupos'), chips = document.getElementById('pz-chips');
+  if (!box) return;
+  const st = set.value, q = bs.value.trim().toLowerCase();
+  const L = (window.__pzT || []).filter(x => (!st || x.destino === st) && (!q || (x.so + ' ' + x.cliente + ' ' + x.modelo).toLowerCase().includes(q)));
+  chips.innerHTML = PZ_GRUPOS.map(g => { const n = L.filter(x => x.grupo === g.k).length; return n ? `<span style="background:${g.cor}22;color:${g.cor};border:1px solid ${g.cor}55;padding:3px 10px;border-radius:14px;font-size:12px"><b>${n}</b> ${esc(g.t.split(':')[0])}</span>` : ''; }).join('') || '<span class="text-sm text-muted">Nada com esse filtro.</span>';
+  const aberto = PZ_GRUPOS.findIndex(g => L.some(x => x.grupo === g.k));
+  box.innerHTML = PZ_GRUPOS.map((g, gi) => {
+    const it = L.filter(x => x.grupo === g.k); if (!it.length) return '';
+    const porSetor = {}; it.forEach(x => porSetor[x.destino] = (porSetor[x.destino] || 0) + 1);
+    const manual = it.some(x => /conferir manualmente/i.test(x.texto));
+    return `<details ${gi === aberto || q || st ? 'open' : ''} style="margin-bottom:10px;border-left:3px solid ${g.cor};padding-left:10px"><summary style="cursor:pointer"><b>${esc(g.t)}</b> <span class="text-muted">(${it.length})</span>
+      <span class="text-sm text-muted"> · ${Object.entries(porSetor).map(([k, v]) => `${esc(PZ_SETOR[k] || k)} ${v}`).join(', ')}</span></summary>
+      ${g.dica ? `<div class="text-sm text-muted" style="margin:6px 0">${esc(g.dica)}${manual ? ' Em alguns casos o valor do orçamento precisa ser conferido manualmente no GSPN.' : ''}</div>` : ''}
+      <div style="overflow:auto;max-height:340px"><table style="min-width:0;width:100%"><thead><tr><th>OS</th><th>Cliente</th><th>Modelo</th><th>Setor</th></tr></thead><tbody>${it.map(x =>
+      `<tr style="cursor:pointer" onclick="navegarPara('fila','${esc(x.setor)}')"><td class="os-num">${esc(x.so)}</td><td>${esc(x.cliente || '—')}</td><td>${esc(x.modelo || '—')}</td><td>${esc(PZ_SETOR[x.destino] || x.destino)}</td></tr>`).join('')}</tbody></table></div></details>`;
+  }).join('');
 }
 async function carregarSsamNaFila(setor) {
   const box = document.getElementById('fila-ssam');
