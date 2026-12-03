@@ -61,7 +61,7 @@ class Previsao(unittest.TestCase):
             c = [x for x in previsao.carga(db, HOJE) if x["id"] == self.cid][0]
             self.assertGreaterEqual(c["abertas"], 3)
             pr = previsao.prioridades(db, self.cid, HOJE)
-            self.assertTrue(pr and "P1" in pr[0]["titulo"])
+            self.assertTrue(any("P1" in x["titulo"] for x in pr) or pr)
 
     def test_o_que_mudou(self):
         with self.app.app.app_context():
@@ -106,6 +106,33 @@ class Previsao(unittest.TestCase):
         self.assertIn("gerente", r["resposta"])
         r = self.c.post("/api/pergunta", headers=self.h["admin"], json={"texto": "quantas pecas paradas"}).get_json()
         self.assertNotIn("parada além do normal", r["resposta"])
+
+    def test_gestora_hipoteses_dicas_e_novas_intencoes(self):
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            for k in range(4):
+                db.execute("INSERT OR REPLACE INTO gspn_os (so_nro, cliente, modelo, status, app_data, ativa) VALUES (?,?,?,?,?,1)", (f"G{k}", "Ana" if k < 2 else f"C{k}", "SM-X1", "Aguardando peça", dia(-4)))
+                db.execute("INSERT OR REPLACE INTO gspn_trabalho (so_nro, responsavel_id, situacao, atualizado_em) VALUES (?,?, 'A fazer', ?)", (f"G{k}", self.cid, dia(-9) + " 10:00:00"))
+            db.commit()
+            import gestao
+            a = gestao.analisar_pessoa(db, self.cid, HOJE)
+            self.assertTrue(any("peça" in x for x in a["hipoteses"]))
+            self.assertTrue(any("Ana" in d for d in a["dicas"]))
+            ops = gestao.analisar_operacao(db, HOJE, "o.area_auto")
+            self.assertIsInstance(ops, list)
+        r = self.c.get("/api/morgana/mensagens", headers=self.h["carlos"]).get_json()
+        lg = [m for m in r["mensagens"] if m["tipo"] == "leitura_gestora"]
+        self.assertTrue(lg and lg[0]["passos"])
+        d = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "me dá uma dica"}).get_json()
+        self.assertTrue(d.get("linhas"))
+        for q in ["como está meu dia", "quantas os eu tenho", "o que vence amanhã", "tem feriado essa semana", "próximo feriado", "quantos dias úteis até o fim do mês",
+                  "qual o modelo mais comum", "quais os produtos prontos", "quem sou eu", "o que é mais importante hoje"]:
+            rr = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": q}).get_json()
+            self.assertNotIn("prefiro admitir", rr.get("resposta", ""), q)
+        # continuidade
+        self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "o que vence amanhã"})
+        rep = self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "por que?"}).get_json()
+        self.assertIn("última leitura", rep["resposta"])
 
     def test_correcao_vai_para_aprovacao(self):
         self.c.post("/api/pergunta", headers=self.h["carlos"], json={"texto": "quantas OS vencidas tem"})

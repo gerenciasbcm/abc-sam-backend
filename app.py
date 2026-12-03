@@ -1409,9 +1409,22 @@ def pergunta():
         texto = previsao.corrigir(texto, nomes)
     except Exception:
         pass
+    try:
+        sg = previsao.seguimento(db, g.usuario_id, texto)
+        if sg:
+            return jsonify(sg)
+    except Exception:
+        pass
     partes = _dividir_perguntas(texto)
     if len(partes) == 1:
-        return _pergunta_um(partes[0])
+        resp = _pergunta_um(partes[0])
+        try:
+            j = resp.get_json()
+            if j and j.get("ok") and j.get("resposta"):
+                previsao.salvar_ultima(db, g.usuario_id, partes[0], j["resposta"], [x for x in (j.get("linhas") or []) if isinstance(x, str)][:25]); db.commit()
+        except Exception:
+            pass
+        return resp
     rs = [_pergunta_um(t).get_json() for t in partes]
     linhas = []
     for i, r in enumerate(rs, 1):
@@ -1484,12 +1497,6 @@ def _pergunta_um(texto):
         d = cerebro.diagnostico(db, brt, sync_gspn.SETOR_SQL, g.perfil)
         d["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False); db.commit()
         return jsonify(d)
-    # Perguntas de "como/por que/o que fazer": a base de conhecimento vem antes dos números
-    if re.match(r"^\s*(como|por que|porque|pq|o que (e|eh|significa|faco|fazer|devo|fazemos)|o que e|quando|posso|devo|qual a diferenca|quem (pode|ve|acessa)|onde)\b", morgana_voz._n(texto)):
-        kb, _sug = cerebro.responder_conhecimento(texto)
-        if kb and not observador.pede_resumo(texto):
-            kb["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False); db.commit()
-            return jsonify(kb)
     # Previsão, equipe e "o que mudou": inteligência avançada
     try:
         pv = previsao.responder(db, texto, g.perfil, g.usuario_id, brt, sync_gspn.SETOR_SQL)
@@ -1498,6 +1505,12 @@ def _pergunta_um(texto):
             return jsonify(morgana_voz.temperar(pv, nome, brt))
     except Exception:
         pass
+    # Perguntas de "como/por que/o que fazer": a base de conhecimento vem antes dos números
+    if re.match(r"^\s*(como|por que|porque|pq|o que (e|eh|significa|faco|fazer|devo|fazemos)|o que e|quando|posso|devo|qual a diferenca|quem (pode|ve|acessa)|onde)\b", morgana_voz._n(texto)):
+        kb, _sug = cerebro.responder_conhecimento(texto)
+        if kb and not observador.pede_resumo(texto):
+            kb["id"] = assistente.registrar_pergunta(db, g.usuario_id, g.perfil, texto, True, False); db.commit()
+            return jsonify(kb)
     # Pergunta de continuação ("e no MX?"): reaproveita a pergunta anterior desta pessoa, trocando só o setor
     try:
         tn = morgana_voz._n(texto)

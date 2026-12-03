@@ -116,6 +116,18 @@ def _candidatas(db, uid, perfil, nome, hoje, setor_sql):
                         "linhas": [f"{r['so_nro']} · {r['cliente'] or '—'} · {r['modelo'] or '—'}" for r in c[:3]], "pagina": "fila", "sub": sub or ""})
     except Exception:
         pass
+    try:
+        import gestao
+        a = gestao.analisar_pessoa(db, uid, hoje)
+        if a["dicas"] or a["hipoteses"]:
+            out.append({"chave": "leitura_gestora", "tipo": "leitura_gestora", "gravidade": "info", "titulo": "Minha leitura da sua fila e o que pode ajudar",
+                        "corpo": " ".join(a["leitura"]) + (" " + a["elogio"] if a["elogio"] else ""),
+                        "passos": a["dicas"][:5], "linhas": ["Hipótese: " + x for x in a["hipoteses"][:4]], "pagina": "fila", "sub": sub or ""})
+        elif a["elogio"]:
+            out.append({"chave": "leitura_gestora", "tipo": "leitura_gestora", "gravidade": "info", "titulo": "Bom trabalho",
+                        "corpo": a["elogio"], "passos": [], "linhas": [], "pagina": "", "sub": ""})
+    except Exception:
+        pass
     for c in out:
         if c["tipo"] in ("os_vencidas", "tarefas_atrasadas", "vencida_sem_toque", "cliente_sem_retorno", "estagnadas"):
             try:
@@ -126,6 +138,15 @@ def _candidatas(db, uid, perfil, nome, hoje, setor_sql):
             except Exception:
                 pass
     if perfil == "admin":
+        try:
+            import gestao
+            ops = gestao.analisar_operacao(db, hoje, setor_sql)
+            if ops:
+                out.append({"chave": "leitura_operacao", "tipo": "leitura_operacao", "gravidade": "atencao", "titulo": "Minha leitura da operação, com hipóteses e o que fazer",
+                            "corpo": f"{p}, olhei o conjunto e vi {len(ops)} ponto(s) que merecem decisão. As hipóteses abaixo são o que os números sugerem; confirme com a equipe.",
+                            "passos": [o["sugestao"] for o in ops[:5]], "linhas": [o["titulo"] + ". " + o["hipotese"] for o in ops[:5]], "pagina": "indicadores", "sub": ""})
+        except Exception:
+            pass
         try:
             import previsao
             sob = [x for x in previsao.carga(db, hoje) if x["sobrecarregado"]]
