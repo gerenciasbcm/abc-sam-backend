@@ -431,7 +431,8 @@ class Previsao(unittest.TestCase):
             import vida
             db = self.app.get_db()
             # sugestão dela nasce como proposta e só vale aprovada
-            oid = vida.criar_objetivo(db, HOJE, "Entender 85% das perguntas", "pct_entendidas", 85, dia(45), origem="morgana"); db.commit()
+            oid = vida.criar_objetivo(db, HOJE, "Entender mais perguntas da equipe", origem="morgana"); db.commit()
+            self.assertIsNone(vida.criar_objetivo(db, HOJE, "Ja no alvo", "vencidas", 999))
             self.assertEqual(db.execute("SELECT status FROM ia_objetivos WHERE id=?", (oid,)).fetchone()[0], "proposto")
             # achado: dúvidas velhas -> vira prioridade, vai para Reflexões e, quando some, é dado como resolvido e vira lição
             import saber
