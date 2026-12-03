@@ -130,10 +130,57 @@ SABE_DO_PAINEL = [
     (r"or[cç]amento|aprova[cç]", 7, "Hoje o painel dá 7 dias para o cliente aprovar o orçamento (OW)."),
 ]
 
+# Regras lidas por mim nos informativos (ESI 20240019, ESI 20220242 e Guia do STCM). (titulo, regra da Samsung, o que o painel faz hoje, diverge)
+REGRAS_CURADAS = [
+    ("Orçamento sem resposta: Samsung fala em 5 dias",
+     "Se o orçamento foi enviado ao cliente e não há resposta por mais de 5 dias, a OS vira anormalidade. A Samsung recomenda considerar a resposta em até 5 dias.",
+     "Hoje o painel dá 7 dias para aprovar o orçamento OW (emergência depois disso). Fica 2 dias mais folgado que a Samsung.", 1),
+    ("Cancelar OS exige 3 tentativas de contato com prova",
+     "Cancelamento por falta de contato exige no mínimo 3 tentativas em períodos diferentes (manhã e tarde), com as provas anexadas no Q&A. Também vale se o cliente não tem disponibilidade em 7 dias. Nunca cancelar OS com peça aplicada, visita feita ou visita infrutífera.",
+     "Não sei se o painel registra as 3 tentativas nem bloqueia cancelar OS com peça aplicada. Vale conferir.", 0),
+    ("Reparo completo sem entrega: 7 dias e descarte em 60",
+     "Reparo concluído e produto não entregue ao cliente há mais de 7 dias vira anormalidade. Parado como Reparo Completo acima de 60 dias, o produto vai para descarte.",
+     "O painel avisa o cliente em reparo completo, mas não sei se conta os 7 e os 60 dias. Vale conferir.", 0),
+    ("Garantia automática após Produto Entregue: 3 dias",
+     "OS totalmente concluída (Produto Entregue) há mais de 3 dias sem a criação da garantia automática vira anormalidade.",
+     "Não sei se o painel cobra isso. Vale conferir.", 0),
+    ("Prazos de horas dentro da loja",
+     "Peça entregue e reparo não iniciado em 3h; recebimento da peça confirmado no sistema em 2h; SAW criado em até 4h; OQC parado mais de 4h; triagem iniciada em 4h; mesmo status de pendência por mais de 8h sem mudança.",
+     "O painel trabalha em dias, não em horas. Posso sugerir alertas por horas para peça recebida, SAW e OQC.", 1),
+    ("Atendimento total: Balcão e Correios 3 dias, Domicílio 7",
+     "Fora do prazo é Balcão e Correios acima de 3 dias e Domicílio acima de 7 dias, mesmo sem outra regra de anormalidade.",
+     "Hoje o painel usa o limite de 3 dias só para garantia (LP). Conferir se Balcão fora de garantia também deveria entrar.", 1),
+    ("Status pendente exige motivo e contato regular",
+     "Todo status pendente precisa de motivo e de comunicação regular com o consumidor. Pendência com Q&A aberto: anotar o número do Q&A no comentário da OS.",
+     "Não sei se o painel cobra o motivo e o contato regular. Vale conferir.", 0),
+]
+
+
+def _samsung_curadas(db, hoje, limite=3):
+    """Regras que li nos informativos oficiais. Só vale se a Biblioteca tem documento oficial. Só sugere."""
+    try:
+        if not db.execute("SELECT 1 FROM bib_docs WHERE ativo=1 LIMIT 1").fetchone():
+            return []
+    except Exception:
+        return []
+    novas = []
+    for tit, regra, painel, div in REGRAS_CURADAS:
+        titulo = "Samsung: " + tit
+        if len(novas) >= limite:
+            break
+        if db.execute("SELECT 1 FROM ia_reflexoes WHERE tipo='samsung' AND titulo=?", (titulo,)).fetchone():
+            continue
+        cur = db.execute("INSERT INTO ia_reflexoes (data, tipo, titulo, observacao, hipotese, sugestao) VALUES (?,?,?,?,?,?)",
+                         (hoje, "samsung", titulo, "Li nos informativos da Samsung: " + regra, "Minha leitura: " + painel,
+                          ("Sugiro ajustar o painel para seguir a Samsung. Você decide." if div else "Conferir se o painel segue isso. Se não seguir, me diga o que ajustar.") + " O que a Samsung define é inegociável."))
+        novas.append(cur.lastrowid)
+    return novas
+
 
 def _samsung(db, hoje, limite=4):
     """Lê as regras dos informativos oficiais e sugere conferir o painel. Só sugere: nada muda sem o gerente."""
     import re
+    novas = []
     try:
         import biblioteca
         regras = biblioteca.regras_samsung(db)
@@ -156,7 +203,6 @@ def _samsung(db, hoje, limite=4):
                     break
             cand.append((2 if div else (1 if dias else 0), titulo, fr, hint, rot))
     cand.sort(key=lambda x: -x[0])
-    novas = []
     for _, titulo, fr, hint, rot in cand[:limite]:
         cur = db.execute("INSERT INTO ia_reflexoes (data, tipo, titulo, observacao, hipotese, sugestao) VALUES (?,?,?,?,?,?)",
                          (hoje, "samsung", titulo, f"O informativo {rot} define: “{fr}”", "Minha leitura: " + hint,
@@ -195,6 +241,7 @@ def refletir(db, hoje):
                           (_d(hoje) + dt.timedelta(days=3)).isoformat()))
         novas.append(cur.lastrowid)
     try:
+        novas += _samsung_curadas(db, hoje)
         novas += _samsung(db, hoje)
     except Exception:
         pass
