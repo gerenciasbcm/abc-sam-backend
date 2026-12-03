@@ -19,6 +19,7 @@ import assistente
 import morgana_voz
 import cerebro
 import mensagens
+import chat
 import previsao
 import notificacoes
 import evolucao
@@ -2186,6 +2187,22 @@ def ia_metricas():
 sync_gspn.registrar(app, get_db, requer_auth, rows_to_list)
 fechamento.registrar(app, get_db, requer_auth, rows_to_list)
 indicadores.registrar(app, get_db, requer_auth, rows_to_list)
+
+
+def _chat_morgana(db, texto, cid):
+    """Pergunta direta à Morgana dentro do chat: usa a mesma Morgana do painel, com as permissões de quem perguntou."""
+    pergunta = re.sub(r"(^|\s)@?morgana[,:]?", " ", texto, flags=re.I).strip()
+    if len(pergunta) < 3:
+        return "Oi! Pode perguntar. Eu respondo aqui para todos da conversa verem."
+    brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
+    try:
+        r = assistente.responder(db, pergunta, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL)
+        return (r or {}).get("resposta") or None
+    except Exception:
+        return None
+
+
+chat.registrar(app, get_db, requer_auth, rows_to_list, os.path.join(os.path.dirname(DB_PATH), "chat_arquivos"), _chat_morgana)
 
 # ─── Health check ─────────────────────────────────────────────────────────────
 @app.route("/api/health", methods=["GET"])

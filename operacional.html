@@ -362,6 +362,38 @@ textarea.form-input { resize: vertical; min-height: 84px; }
 .main-content > #page-fechamento { max-width: none; }
 .fech-box { height: 100vh; margin: -30px -36px -56px; background: var(--bg); }
 
+/* ── Chat Interno ── */
+#page-chat .ch-box { display:grid; grid-template-columns: 300px 1fr; height: calc(100vh - 150px); min-height: 440px; background: var(--surface1); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+#page-chat .ch-lista { border-right: 1px solid var(--border); display:flex; flex-direction:column; min-width:0; }
+#page-chat .ch-topo { padding: 12px; display:flex; gap:8px; border-bottom:1px solid var(--border); }
+#page-chat .ch-itens { overflow-y:auto; flex:1; }
+#page-chat .ch-item { display:flex; gap:10px; padding:11px 12px; cursor:pointer; border-bottom:1px solid var(--border); align-items:center; }
+#page-chat .ch-item:hover, #page-chat .ch-item.ativo { background: var(--surface3); }
+#page-chat .ch-av { width:38px; height:38px; border-radius:50%; background: var(--blue); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; flex:none; position:relative; }
+#page-chat .ch-av.mg { background:#2B1F42; color:#F2B84B; }
+#page-chat .ch-on { position:absolute; right:-1px; bottom:-1px; width:11px; height:11px; border-radius:50%; background:#22c55e; border:2px solid var(--surface1); }
+#page-chat .ch-nome { font-weight:600; font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#page-chat .ch-prev { font-size:12px; color: var(--text2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#page-chat .ch-badge { background:#ef4444; color:#fff; border-radius:10px; padding:1px 7px; font-size:11px; font-weight:700; }
+#page-chat .ch-conv { display:flex; flex-direction:column; min-width:0; min-height:0; }
+#page-chat .ch-cab { padding:10px 14px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; }
+#page-chat .ch-msgs { flex:1; overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:8px; background: var(--surface2); }
+#page-chat .ch-m { max-width:76%; padding:8px 11px; border-radius:12px; background: var(--surface1); border:1px solid var(--border); font-size:14px; line-height:1.4; word-wrap:break-word; white-space:pre-wrap; }
+#page-chat .ch-m.eu { align-self:flex-end; background: var(--blue); color:#fff; border-color: var(--blue); }
+#page-chat .ch-m.mg { align-self:center; max-width:88%; background:#2B1F42; color:#EDE7F6; border:1px solid #B9A6E0; }
+#page-chat .ch-m .ch-q { font-size:12px; opacity:.8; border-left:3px solid #B9A6E0; padding-left:7px; margin-bottom:5px; }
+#page-chat .ch-m .ch-aut { font-size:11px; font-weight:700; opacity:.75; margin-bottom:2px; }
+#page-chat .ch-m .ch-hr { font-size:10px; opacity:.6; margin-top:3px; text-align:right; }
+#page-chat .ch-m img { max-width:240px; max-height:200px; border-radius:8px; display:block; margin-bottom:4px; cursor:pointer; }
+#page-chat .ch-resp { cursor:pointer; font-size:11px; opacity:.6; margin-left:8px; }
+#page-chat .ch-env { border-top:1px solid var(--border); padding:10px; display:flex; gap:8px; align-items:flex-end; }
+#page-chat .ch-env textarea { flex:1; resize:none; min-height:38px; max-height:110px; padding:8px 10px; border:1px solid var(--border2); border-radius:10px; background: var(--surface1); color: var(--text); font: inherit; }
+#page-chat .ch-aviso { font-size:12px; color: var(--text2); padding:6px 14px; background: var(--surface3); }
+#page-chat .ch-vazio { margin:auto; color: var(--text2); text-align:center; padding:20px; }
+#page-chat .ch-resp-barra { padding:6px 12px; font-size:12px; background: var(--surface3); border-top:1px solid var(--border); display:flex; justify-content:space-between; }
+@media (max-width: 760px) { #page-chat .ch-box { grid-template-columns: 1fr; height: calc(100vh - 120px); } #page-chat .ch-box.conv-aberta .ch-lista { display:none; } #page-chat .ch-box:not(.conv-aberta) .ch-conv { display:none; } #page-chat .ch-voltar { display:inline-block !important; } }
+#page-chat .ch-voltar { display:none; }
+
 .page { display: none; }
 .page.active { display: block; animation: pageIn .28s var(--ease) both; }
 @keyframes pageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -1242,6 +1274,17 @@ html[data-tema="escuro"] .auth-brand { filter: none; }
         <div id="mgp-hero-duv"></div>
         <div id="mg-duv-painel" style="max-width:1040px"><div id="mg-duv"></div></div>
       </div>
+      <!-- ── Chat Interno ── -->
+      <div class="page" id="page-chat">
+        <div class="page-header"><div><div class="page-title">Chat Interno</div><div class="page-sub">Converse com a equipe. A Morgana acompanha as conversas e só avisa quando achar algo importante.</div></div></div>
+        <div class="ch-box" id="ch-box">
+          <div class="ch-lista">
+            <div class="ch-topo"><button class="btn btn-primary" style="flex:1" onclick="chNova(false)">+ Conversa</button><button class="btn btn-ghost" style="flex:1" onclick="chNova(true)">+ Grupo</button></div>
+            <div class="ch-itens" id="ch-itens"></div>
+          </div>
+          <div class="ch-conv" id="ch-conv"><div class="ch-vazio">Escolha uma conversa ou comece uma nova.</div></div>
+        </div>
+      </div>
       <div class="page" id="page-mensagens">
         <div id="mgp-hero-msg"></div>
         <div id="msg-lista" style="max-width:1040px"></div>
@@ -1961,6 +2004,7 @@ const ICONS = {
   os:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/>',
   tv:'<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
   lab:'<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  chat:'<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   chart:'<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>',
   morgana:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   estoque:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
@@ -2175,6 +2219,7 @@ function construirSidebar() {
   const principal = [
     { icon:'dashboard', label:'Dashboard',      page:'dashboard' },
     { icon:'tarefas',   label:'Minhas Tarefas', page:'tarefas'   },
+    { icon:'chat',      label:'Chat Interno',   page:'chat'      },
     { icon:'chart', label:'Indicadores',    page:'indicadores' },
   ];
   const morgana = [
@@ -2307,6 +2352,8 @@ function navegarPara(page, sub = '') {
   if (page === 'pecaspend') carregarPecasAntigas();
   if (page === 'ajuda') carregarAjudaCentral();
   if (page === 'mensagens') carregarMensagens();
+  if (page === 'chat') chAbrir();
+  else chParar();
   if (page === 'dashboard') { try { avisoMorgana(); carregarHoje(); } catch (e) {} }
   if (page === 'fechamento') carregarFechamento(sub || 'dashboard');
 }
@@ -4730,6 +4777,117 @@ iniciarPergunta();
 
 // ── Ao abrir a página: tenta retomar o login salvo ──
 restaurarSessao();
+
+// ── Chat Interno ─────────────────────────────────────────────────────────────
+let CH = { conv: null, ultimo: 0, timer: null, resp: null, lista: [], usuarios: [], ultimoAviso: 0, bloqueio: false };
+function chIni(n) { return String(n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(x => x[0]).join('').toUpperCase(); }
+function chHora(t) { if (!t) return ''; const d = String(t).replace(' ', 'T'); const hoje = new Date().toISOString().slice(0, 10); return (String(t).slice(0, 10) === hoje ? '' : String(t).slice(8, 10) + '/' + String(t).slice(5, 7) + ' ') + String(t).slice(11, 16); }
+async function chAbrir() {
+  await chLista();
+  clearInterval(CH.timer);
+  CH.timer = setInterval(() => { if (document.hidden) return; chLista(); if (CH.conv) chBuscar(false); }, 4000);
+}
+function chParar() { clearInterval(CH.timer); CH.timer = null; }
+async function chLista() {
+  let r; try { r = await api('GET', '/api/chat/conversas'); } catch (e) { return; }
+  CH.lista = r.conversas;
+  const el = document.getElementById('ch-itens'); if (!el) return;
+  el.innerHTML = r.conversas.length ? r.conversas.map(c => `<div class="ch-item ${CH.conv === c.id ? 'ativo' : ''}" onclick="chEntrar(${c.id})">
+    <div class="ch-av">${c.tipo === 'grupo' ? '👥' : esc(chIni(c.nome))}${c.online ? '<span class="ch-on"></span>' : ''}</div>
+    <div style="min-width:0;flex:1"><div class="ch-nome">${esc(c.nome)}</div><div class="ch-prev">${c.ultima ? (c.ultima.morgana ? '🤖 ' : '') + esc((c.ultima.texto || '').slice(0, 60)) : 'Sem mensagens'}</div></div>
+    ${c.nao_lidas ? `<span class="ch-badge">${c.nao_lidas}</span>` : ''}</div>`).join('') : '<div class="ch-vazio">Nenhuma conversa ainda.<br>Toque em “+ Conversa”.</div>';
+}
+async function chNova(grupo) {
+  let r; try { r = await api('GET', '/api/chat/usuarios'); } catch (e) { return toast(e.message, 'erro'); }
+  CH.usuarios = r.usuarios;
+  const m = document.createElement('div'); m.id = 'ch-modal';
+  m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;display:flex;align-items:center;justify-content:center;padding:14px';
+  m.innerHTML = `<div style="background:var(--surface1);color:var(--text);border-radius:14px;padding:18px;max-width:420px;width:100%;max-height:85vh;overflow:auto">
+    <div style="font-weight:700;margin-bottom:10px">${grupo ? 'Novo grupo' : 'Nova conversa'}</div>
+    ${grupo ? '<input id="ch-gnome" class="form-control" placeholder="Nome do grupo" style="width:100%;margin-bottom:10px">' : ''}
+    <div id="ch-pessoas">${r.usuarios.map(u => `<label style="display:flex;gap:8px;align-items:center;padding:6px 0;cursor:pointer"><input type="${grupo ? 'checkbox' : 'radio'}" name="chp" value="${u.id}"> ${esc(u.nome)} <span style="color:var(--text2);font-size:12px">${esc(u.setor || '')}</span>${u.online ? ' <span style="color:#22c55e">●</span>' : ''}</label>`).join('')}</div>
+    <div style="font-size:12px;color:var(--text2);margin:10px 0">A Morgana acompanha as conversas e só intervém quando achar algo relevante. Você pode desligar isso dentro da conversa.</div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn btn-ghost" onclick="document.getElementById('ch-modal').remove()">Cancelar</button><button class="btn btn-primary" onclick="chCriar(${grupo ? 'true' : 'false'})">Criar</button></div></div>`;
+  document.body.appendChild(m);
+}
+async function chCriar(grupo) {
+  const ids = [...document.querySelectorAll('#ch-pessoas input:checked')].map(x => +x.value);
+  try {
+    const r = await api('POST', '/api/chat/conversas', { tipo: grupo ? 'grupo' : 'direta', nome: (document.getElementById('ch-gnome') || {}).value, membros: ids });
+    document.getElementById('ch-modal').remove(); await chLista(); chEntrar(r.id);
+  } catch (e) { toast(e.message, 'erro'); }
+}
+async function chEntrar(id) {
+  CH.conv = id; CH.ultimo = 0; CH.resp = null;
+  const c = CH.lista.find(x => x.id === id) || {};
+  document.getElementById('ch-box').classList.add('conv-aberta');
+  document.getElementById('ch-conv').innerHTML = `<div class="ch-cab"><div style="display:flex;align-items:center;gap:8px"><button class="btn btn-ghost ch-voltar" onclick="chVoltar()">←</button><div><div style="font-weight:700">${esc(c.nome || '')}</div><div style="font-size:12px;color:var(--text2)">${c.tipo === 'grupo' ? esc((c.membros || []).map(m => m.nome).join(', ')) : (c.online ? '🟢 online' : 'offline')}</div></div></div>
+    <label style="font-size:12px;display:flex;gap:6px;align-items:center;cursor:pointer" title="A Morgana lê esta conversa e só intervém quando achar algo relevante"><input type="checkbox" id="ch-mg" ${c.morgana !== false ? 'checked' : ''} onchange="chMorgana(this.checked)"> 🤖 Morgana acompanha</label></div>
+    <div class="ch-aviso" id="ch-aviso"></div>
+    <div class="ch-msgs" id="ch-msgs"></div><div id="ch-respbar"></div>
+    <div class="ch-env"><label class="btn btn-ghost" style="margin:0;cursor:pointer" title="Enviar imagem ou arquivo">📎<input type="file" id="ch-arq" style="display:none" onchange="chArquivo(this)"></label>
+    <textarea id="ch-txt" rows="1" placeholder="Escreva uma mensagem (use @Morgana para perguntar a ela)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();chEnviar();}"></textarea>
+    <button class="btn btn-primary" onclick="chEnviar()">Enviar</button></div>`;
+  await chBuscar(true); chLista();
+  document.getElementById('ch-txt')?.focus();
+}
+function chVoltar() { document.getElementById('ch-box').classList.remove('conv-aberta'); CH.conv = null; }
+async function chMorgana(on) { try { await api('POST', `/api/chat/conversas/${CH.conv}/morgana`, { ligar: on }); chBuscar(false); } catch (e) { toast(e.message, 'erro'); const x = document.getElementById('ch-mg'); if (x) x.checked = !on; } }
+async function chBuscar(tudo) {
+  if (!CH.conv || CH.bloqueio) return;
+  let r; try { r = await api('GET', `/api/chat/conversas/${CH.conv}/mensagens` + (tudo ? '' : '?depois=' + CH.ultimo)); } catch (e) { return; }
+  const box = document.getElementById('ch-msgs'); if (!box) return;
+  const av = document.getElementById('ch-aviso');
+  if (av) av.textContent = r.morgana_acompanha ? '🤖 A Morgana acompanha esta conversa e só intervém quando achar algo importante.' : 'A Morgana não está acompanhando esta conversa.';
+  if (!r.mensagens.length && !tudo) return;
+  const embaixo = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  if (tudo) box.innerHTML = '';
+  for (const m of r.mensagens) { if (document.getElementById('chm-' + m.id)) continue; box.insertAdjacentHTML('beforeend', chMsgHtml(m, r.eu)); CH.ultimo = Math.max(CH.ultimo, m.id); chImg(m); }
+  if (tudo && !box.children.length) box.innerHTML = '<div class="ch-vazio">Nenhuma mensagem ainda. Diga oi! 👋</div>';
+  if (tudo || embaixo) box.scrollTop = box.scrollHeight;
+}
+function chMsgHtml(m, eu) {
+  const cls = m.morgana ? 'mg' : (m.autor_id === eu ? 'eu' : '');
+  const q = m.resposta ? `<div class="ch-q"><b>${esc(m.resposta.nome)}</b>: ${esc(m.resposta.texto)}</div>` : '';
+  const arq = m.tem_arquivo ? (m.arquivo_tipo === 'imagem' ? `<img id="chi-${m.id}" alt="${esc(m.arquivo_nome)}">` : `<div><a href="#" onclick="chBaixar(${m.id},'${esc(m.arquivo_nome).replace(/'/g, '')}');return false" style="color:inherit;text-decoration:underline">📎 ${esc(m.arquivo_nome)}</a></div>`) : '';
+  return `<div class="ch-m ${cls}" id="chm-${m.id}">${m.morgana ? '<div class="ch-aut">🤖 Morgana · intervenção da IA</div>' : (cls === 'eu' ? '' : `<div class="ch-aut">${esc(m.autor_nome || '')}</div>`)}${q}${arq}${m.texto ? esc(m.texto) : ''}<div class="ch-hr">${chHora(m.criada_em)} <span class="ch-resp" onclick="chResponder(${m.id})">↩ responder</span></div></div>`;
+}
+async function chBlob(id) { const r = await fetch(API + '/api/chat/arquivo/' + id, { headers: { Authorization: 'Bearer ' + TOKEN } }); if (!r.ok) throw new Error('Arquivo indisponível'); return await r.blob(); }
+async function chImg(m) { if (m.arquivo_tipo !== 'imagem') return; try { const b = await chBlob(m.id); const i = document.getElementById('chi-' + m.id); if (i) { i.src = URL.createObjectURL(b); i.onclick = () => window.open(i.src); } } catch (e) {} }
+async function chBaixar(id, nome) { try { const b = await chBlob(id); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = nome; a.click(); } catch (e) { toast(e.message, 'erro'); } }
+function chResponder(id) {
+  const el = document.getElementById('chm-' + id); CH.resp = id;
+  const t = el ? el.innerText.replace(/↩ responder/, '').slice(0, 90) : '';
+  document.getElementById('ch-respbar').innerHTML = `<div class="ch-resp-barra"><span>Respondendo: ${esc(t)}</span><a href="#" onclick="CH.resp=null;document.getElementById('ch-respbar').innerHTML='';return false">cancelar</a></div>`;
+  document.getElementById('ch-txt')?.focus();
+}
+async function chEnviar() {
+  const t = document.getElementById('ch-txt'); const texto = (t.value || '').trim(); if (!texto || !CH.conv) return;
+  t.value = ''; const resp = CH.resp; CH.resp = null; document.getElementById('ch-respbar').innerHTML = '';
+  try { await api('POST', `/api/chat/conversas/${CH.conv}/mensagens`, { texto, resposta_a: resp, uid: 'c' + Date.now() + Math.random().toString(36).slice(2, 8) }); await chBuscar(false); chLista(); }
+  catch (e) { t.value = texto; toast(e.message, 'erro'); }
+}
+async function chArquivo(inp) {
+  const f = inp.files[0]; if (!f || !CH.conv) return; const fd = new FormData(); fd.append('arquivo', f); fd.append('uid', 'a' + Date.now()); if (CH.resp) fd.append('resposta_a', CH.resp);
+  try {
+    const r = await fetch(API + `/api/chat/conversas/${CH.conv}/arquivo`, { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN }, body: fd }); const j = await r.json();
+    if (!r.ok) throw new Error(j.erro || 'Falha ao enviar'); CH.resp = null; document.getElementById('ch-respbar').innerHTML = ''; await chBuscar(false); chLista();
+  } catch (e) { toast(e.message, 'erro'); }
+  inp.value = '';
+}
+// aviso de mensagens novas (menu + notificação do navegador)
+async function chContar() {
+  let r; try { r = await api('GET', '/api/chat/novas'); } catch (e) { return; }
+  const l = document.querySelector('.nav-item[data-page="chat"] .nav-label'); if (!l) return;
+  let b = document.getElementById('nav-chat-n'); if (!b) { l.insertAdjacentHTML('afterend', '<span id="nav-chat-n" style="display:none;background:#ef4444;color:#fff;border-radius:10px;padding:0 7px;font-size:11px;font-weight:700;margin-left:6px"></span>'); b = document.getElementById('nav-chat-n'); }
+  b.textContent = r.nao_lidas || ''; b.style.display = r.nao_lidas ? '' : 'none';
+  if (r.ultima && r.ultima.id > CH.ultimoAviso) {
+    if (CH.ultimoAviso && document.hidden && 'Notification' in window && Notification.permission === 'granted') { try { new Notification(r.ultima.nome, { body: r.ultima.texto }); } catch (e) {} }
+    CH.ultimoAviso = r.ultima.id;
+  }
+}
+setInterval(() => { if (typeof USUARIO !== 'undefined' && USUARIO && document.getElementById('app-screen') && document.getElementById('app-screen').style.display !== 'none') chContar(); }, 10000);
+setTimeout(() => { try { if (USUARIO) { chContar(); if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } } catch (e) {} }, 4000);
 </script>
 </body>
 </html>
