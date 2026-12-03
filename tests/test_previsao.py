@@ -212,7 +212,10 @@ class Previsao(unittest.TestCase):
         self.assertIn(b"MODO_MORGANA = true", r.data); self.assertIn(b"/morgana.webmanifest", r.data)
         self.assertNotIn(b"MODO_MORGANA = true", self.c.get("/painel").data)
         mm = self.c.get("/morgana.webmanifest").get_json()
-        self.assertEqual((mm["start_url"], mm["id"]), ("/morgana", "/morgana"))
+        self.assertEqual((mm["start_url"], mm["id"], mm["scope"]), ("/morgana/", "/morgana/", "/morgana/"))
+        self.assertEqual(self.c.get("/morgana/").status_code, 200)
+        self.assertEqual(self.c.get("/manifest.webmanifest").get_json()["scope"], "/painel")
+        self.assertIn(b"morgana-180.png", self.c.get("/morgana").data)
         self.assertEqual(self.c.get("/pwa/morgana-512.png").status_code, 200)
 
     def test_morgana_responde_fechamento_so_para_gerente(self):

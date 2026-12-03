@@ -1835,11 +1835,12 @@ def painel_html():
     return r
 
 @app.route("/morgana", methods=["GET"])
+@app.route("/morgana/", methods=["GET"])
 def morgana_html():
     """A mesma Morgana e o mesmo servidor do painel, só que abrindo direto nela (aplicativo só da Morgana)."""
     with open(os.path.join(_BASE_DIR, "operacional.html"), encoding="utf-8") as f:
         h = f.read()
-    h = h.replace('href="/manifest.webmanifest"', 'href="/morgana.webmanifest"').replace('content="#1f3a5f"', 'content="#1E1530"')
+    h = h.replace('href="/manifest.webmanifest"', 'href="/morgana.webmanifest"').replace('content="#1f3a5f"', 'content="#1E1530"').replace('href="/pwa/icone-180.png"', 'href="/pwa/morgana-180.png"')
     h = h.replace("<head>", "<head>\n<script>window.MODO_MORGANA = true;</script>", 1)
     r = Response(h, mimetype="text/html"); r.headers["Cache-Control"] = "no-cache"
     return r
@@ -1864,7 +1865,7 @@ def pwa_sw():
 
 @app.route("/pwa/<path:nome>", methods=["GET"])
 def pwa_arquivo(nome):
-    if nome not in ("icone-192.png", "icone-512.png", "morgana-192.png", "morgana-512.png"):
+    if nome not in ("icone-192.png", "icone-512.png", "icone-180.png", "morgana-192.png", "morgana-512.png", "morgana-180.png"):
         return jsonify({"erro": "não encontrado"}), 404
     return send_from_directory(os.path.join(_BASE_DIR, "static_pwa"), nome)
 
