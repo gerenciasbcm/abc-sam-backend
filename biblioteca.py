@@ -312,3 +312,47 @@ def _recente(em, dias=30):
 def _cab(d):
     nome = f"{d['tipo']} {d['codigo']}" if d["codigo"] else (d["titulo"] or "documento")
     return f"Pelo {nome}" + (f", versão {d['versao']}" if d["versao"] else "") + (f" (enviado em {_data(d['enviado_em'])}, a mais recente que tenho)" if d["enviado_em"] else "") + ": "
+
+
+# ---------- Regras da Samsung -> propostas de conferência no sistema ----------
+RE_REGRA = re.compile(r"\b(deve|devem|dever[aá]|obrigat[óo]ri[oa]s?|necess[aá]ri[oa]s?|proibid[oa]s?|n[aã]o (?:[eé] )?permitid[oa]|n[aã]o deve|"
+                      r"exig(?:e|em|ido)|prazo|at[eé] \d+|em at[eé]|\d+\s*(?:dias|horas|h)\b|foto|fotos|evid[eê]ncia|garantia|reincid[eê]ncia|"
+                      r"retorno|reparo|pe[cç]a|substitui)", re.I)
+RE_FORTE = re.compile(r"\b(deve|devem|dever[aá]|obrigat[óo]ri|proibid|n[aã]o (?:[eé] )?permitid|n[aã]o deve|exig|prazo|\d+\s*(?:dias|horas))", re.I)
+
+
+def regras_do_documento(texto, limite=12):
+    """Frases do informativo que dizem o que a Samsung exige (prazo, obrigação, proibição). Só leitura."""
+    out, vistos = [], set()
+    for fr in re.split(r"(?<=[.;!?])\s+|\n+", texto or ""):
+        fr = re.sub(r"\s+", " ", fr).strip(" -•*\t")
+        if not 40 <= len(fr) <= 300 or not RE_FORTE.search(fr) or not RE_REGRA.search(fr):
+            continue
+        k = assistente._norm(fr)[:80]
+        if k in vistos:
+            continue
+        vistos.add(k); out.append(fr)
+        if len(out) >= limite:
+            break
+    return out
+
+
+def regras_samsung(db):
+    docs = db.execute("SELECT id, tipo, codigo, versao, titulo, texto FROM bib_docs WHERE ativo=1 AND oficial=1").fetchall()
+    return [{"doc_id": d["id"], "tipo": d["tipo"], "codigo": d["codigo"], "versao": d["versao"], "titulo": d["titulo"],
+             "regras": regras_do_documento(d["texto"])} for d in docs]
+
+
+def propor_conferencias(db, propor):
+    """Cria propostas PENDENTES (nunca altera o sistema): conferir se o sistema cumpre o que a Samsung define."""
+    import hashlib
+    n = 0
+    for d in regras_samsung(db):
+        for fr in d["regras"]:
+            h = hashlib.sha1(assistente._norm(fr).encode()).hexdigest()[:10]
+            rot = f"{d['tipo']} {d['codigo']}" + (f" v{d['versao']}" if d["versao"] else "")
+            ok = propor(f"samsung:{d['doc_id']}:{h}", "samsung", f"Conferir no sistema ({rot}): {fr[:110]}",
+                        f"A Samsung define em {rot} — {d['titulo'] or ''}: “{fr}”. Conferir se o sistema (prazos, tarefas, avisos) segue isso; se não seguir, ajustar. Samsung é inegociável.",
+                        impacto=4, esforco=2, risco=1)
+            n += 1 if ok else 0
+    return n

@@ -287,6 +287,10 @@ def rodar_ciclo(db, origem="manual"):
 
     passo("observar/identificar", observar_e_identificar)
     passo("propor", propor)
+    def samsung():
+        import biblioteca
+        r["propostas_novas"] += biblioteca.propor_conferencias(db, lambda *a, **k: _propor(db, *a, **k))
+    passo("samsung", samsung)
     passo("priorizar", priorizar)
     passo("reavaliar", reavaliar)
     atual = {}

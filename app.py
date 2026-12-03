@@ -1839,6 +1839,7 @@ def biblioteca_remover(did):
 @requer_auth()
 def biblioteca_arquivo(did):
     import biblioteca
+    import biblioteca
     db = get_db(); biblioteca.garantir(db)
     r = db.execute("SELECT d.arquivo_nome, d.oficial, a.dados, a.mime FROM bib_docs d JOIN bib_arquivos a ON a.doc_id=d.id WHERE d.id=? AND d.ativo=1", (did,)).fetchone()
     if not r or (g.perfil != "admin" and not r["oficial"]):
@@ -2126,6 +2127,13 @@ def ia_proposta_decidir(pid):
         return jsonify({"erro": "Proposta ou ação inválida"}), 400
     db.commit()
     return jsonify({"ok": True, "estado": novo})
+
+@app.route("/api/biblioteca/regras", methods=["GET"])
+@requer_auth("admin")
+def biblioteca_regras():
+    import biblioteca
+    db = get_db(); biblioteca.garantir(db)
+    return jsonify(biblioteca.regras_samsung(db))
 
 @app.route("/api/ia/cerebro/dados", methods=["GET"])
 @requer_auth("admin")

@@ -196,3 +196,9 @@ def test_biblioteca_identifica_esi_seda_e_manual_sem_codigo():
     assert a["tipo"] == "ESI" and a["codigo"] == "20240019"
     m = b.identificar("Manual Atendimento IH versão 1.5.docx", "VERSÃO 1.5\n1.2 BENEFÍCIOS DO USO DA FERRAMENTA")
     assert m["codigo"].startswith("DOC-") and m["versao"] == "1.5"
+
+
+def test_biblioteca_regras_samsung_viram_propostas_pendentes():
+    import biblioteca as b
+    rs = b.regras_do_documento("Introdução curta.\nO técnico deve registrar o reparo no GSPN em até 3 dias após a conclusão do atendimento.\nTexto qualquer sem regra nenhuma aqui.")
+    assert len(rs) == 1 and "3 dias" in rs[0]
