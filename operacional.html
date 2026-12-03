@@ -831,7 +831,12 @@ code { background: var(--surface3); padding: 1px 6px; border-radius: 5px; font-f
 .eq-nums .eq-venc b { color: #b3261e; }
 .mg-instalar { margin: 12px 0 4px; width: 100%; background: #F2B84B; color: #1E1530; border: 0; border-radius: 12px; padding: 13px; font-weight: 700; font-size: 15px; cursor: pointer; }
 .modo-morgana #mm-voltar { display: none; }
-.modo-morgana.mm-fora #mm-voltar { display: block; position: sticky; top: 0; z-index: 9990; width: 100%; background: #1E1530; color: #F2B84B; border: 0; padding: 14px 16px; font-weight: 700; font-size: 15px; text-align: left; cursor: pointer; }
+.modo-morgana.mm-fora { padding-top: 52px; }
+.modo-morgana.mm-fora #mm-voltar { display: block; position: fixed; top: 0; left: 0; right: 0; z-index: 9990; width: 100%; background: #1E1530; color: #F2B84B; border: 0; padding: 14px 16px; font-weight: 700; font-size: 15px; text-align: left; cursor: pointer; }
+.pg-barra { display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-wrap: wrap; padding: 12px 4px; }
+.pg-barra .btn { padding: 6px 12px; }
+.pg-barra .form-select { width: auto; padding: 6px 28px 6px 10px; }
+@media (max-width: 700px) { .pg-barra { justify-content: center; } }
 </style>
 </head>
 <body>
@@ -2990,6 +2995,43 @@ window.addEventListener('load', () => {
   try { if (window.MODO_MORGANA && new URLSearchParams(location.search).get('instalar') === '1' && !_jaInstalado()) setTimeout(abrirInstalarAuto, 900); } catch (e) {}
 });
 window.addEventListener('popstate', () => { if (window.MODO_MORGANA && document.body.classList.contains('mm-fora')) { window.__mmPush = false; navegarPara('morgana'); } });
+
+// ── Paginação automática das listas grandes (25 por página; o Estoque tem a sua própria) ──
+const PG_ALVOS = [['fila-wrap', 'tbody tr'], ['desc-wrap', 'tbody tr'], ['desc-pecas', 'tbody tr'], ['tabela-tarefas-wrap', 'tbody tr'],
+  ['tabela-os-wrap', 'tbody tr'], ['ssamb-box', 'tbody tr'], ['prazos-box', 'tbody tr'], ['tabela-usuarios-wrap', 'tbody tr'], ['orc-lista', ':scope > *']];
+const _pgEstado = {};
+function _pgItens(box, sel) { return [...box.querySelectorAll(sel)].filter(el => !el.closest('.pg-barra')); }
+function aplicarPaginacao(id) {
+  const alvo = PG_ALVOS.find(a => a[0] === id), box = document.getElementById(id); if (!alvo || !box) return;
+  const st = _pgEstado[id] || (_pgEstado[id] = { n: 1, tam: 25, total: -1 });
+  const itens = _pgItens(box, alvo[1]), total = itens.length;
+  box.querySelectorAll(':scope > .pg-barra').forEach(b => b.remove());
+  if (total !== st.total) { st.n = 1; st.total = total; }
+  const tam = st.tam, pgs = Math.max(1, Math.ceil(total / tam)); st.n = Math.min(st.n, pgs);
+  if (total <= 25) { itens.forEach(el => { el.style.display = ''; }); return; }
+  itens.forEach((el, i) => { el.style.display = (i >= (st.n - 1) * tam && i < st.n * tam) ? '' : 'none'; });
+  const ini = (st.n - 1) * tam + 1, fim = Math.min(total, st.n * tam);
+  const barra = document.createElement('div'); barra.className = 'pg-barra';
+  barra.innerHTML = `<span class="text-muted text-sm">${ini}–${fim} de ${total}</span>
+    <button class="btn" ${st.n <= 1 ? 'disabled' : ''} onclick="pgIr('${id}',${st.n - 1})">Anterior</button>
+    <span class="text-sm">Página ${st.n} de ${pgs}</span>
+    <button class="btn" ${st.n >= pgs ? 'disabled' : ''} onclick="pgIr('${id}',${st.n + 1})">Próxima</button>
+    <select class="form-select" onchange="pgTam('${id}',this.value)" title="Itens por página">${[25, 50, 100].map(t => `<option value="${t}" ${t === tam ? 'selected' : ''}>${t} por página</option>`).join('')}</select>`;
+  box.appendChild(barra);
+}
+function pgIr(id, n) { _pgEstado[id].n = n; _pgObs[id] && _pgObs[id].desligar(); aplicarPaginacao(id); _pgObs[id] && _pgObs[id].ligar(); const b = document.getElementById(id); if (b) b.scrollIntoView({ block: 'start' }); }
+function pgTam(id, v) { _pgEstado[id].tam = +v; _pgEstado[id].n = 1; _pgObs[id] && _pgObs[id].desligar(); aplicarPaginacao(id); _pgObs[id] && _pgObs[id].ligar(); }
+const _pgObs = {};
+function iniciarPaginacao() {
+  PG_ALVOS.forEach(([id]) => {
+    const box = document.getElementById(id); if (!box || _pgObs[id]) return;
+    let timer = null;
+    const mo = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(() => { mo.disconnect(); try { aplicarPaginacao(id); } finally { mo.observe(box, { childList: true }); } }, 30); });
+    _pgObs[id] = { ligar: () => mo.observe(box, { childList: true }), desligar: () => mo.disconnect() };
+    mo.observe(box, { childList: true });
+  });
+}
+window.addEventListener('load', iniciarPaginacao);
 function abrirInstalarAuto() {
   let a = document.getElementById('instalar-ajuda');
   if (!a) { a = document.createElement('div'); a.id = 'instalar-ajuda'; a.onclick = e => { if (e.target === a) a.style.display = 'none'; }; document.body.appendChild(a); }
