@@ -227,6 +227,19 @@ def analisar(db, conversa_id):
     return achou
 
 
+def mensagem_da_morgana(db, uid, texto):
+    """Morgana fala direto com uma pessoa (conversa própria 'Morgana'). Devolve o id da mensagem."""
+    garantir(db)
+    chave = f"morgana-{uid}"
+    c = db.execute("SELECT id FROM chat_conversas WHERE chave_direta=?", (chave,)).fetchone()
+    if c:
+        cid = c["id"]
+    else:
+        cid = db.execute("INSERT INTO chat_conversas (tipo, nome, chave_direta, morgana) VALUES ('morgana','Morgana',?,1)", (chave,)).lastrowid
+        db.execute("INSERT OR IGNORE INTO chat_membros (conversa_id, usuario_id) VALUES (?,?)", (cid, uid))
+    return db.execute("INSERT INTO chat_mensagens (conversa_id, autor_id, texto, uid_cliente) VALUES (?,NULL,?,?)", (cid, texto, "morgana-" + _uuid.uuid4().hex[:12])).lastrowid
+
+
 def _chamou_morgana(texto):
     return bool(re.search(r"(^|\s)@?morgana\b", texto or "", re.I))
 
@@ -282,6 +295,8 @@ def registrar(app, get_db, requer_auth, rows_to_list, pasta_arquivos, responder_
             ult = db.execute("SELECT texto, arquivo_nome, autor_id, criada_em, id FROM chat_mensagens WHERE conversa_id=? ORDER BY id DESC LIMIT 1", (c["id"],)).fetchone()
             nome = c["nome"]
             outro = None
+            if c["tipo"] == "morgana":
+                nome = "Morgana"
             if c["tipo"] == "direta":
                 outro = next((m for m in membros if m["id"] != g.usuario_id), None)
                 nome = outro["nome"] if outro else "Conversa"
@@ -373,13 +388,15 @@ def registrar(app, get_db, requer_auth, rows_to_list, pasta_arquivos, responder_
         _presenca(db)
         aviso = None
         try:
-            c = db.execute("SELECT morgana FROM chat_conversas WHERE id=?", (cid,)).fetchone()
-            if c["morgana"] and _chamou_morgana(texto) and responder_morgana:
+            c = db.execute("SELECT morgana, tipo FROM chat_conversas WHERE id=?", (cid,)).fetchone()
+            if responder_morgana and (c["tipo"] == "morgana" or (c["morgana"] and _chamou_morgana(texto))):
                 resp = responder_morgana(db, texto, cid)
+                if not resp and c["tipo"] == "morgana":
+                    resp = "Essa eu não soube responder. Tente de outro jeito, por exemplo: minhas OS, quais OS vencem hoje, ou pergunte de um informativo da Samsung."
                 if resp:
                     cur = db.execute("INSERT INTO chat_mensagens (conversa_id, autor_id, texto, resposta_a, uid_cliente) VALUES (?,NULL,?,?,?)", (cid, resp, mid, "morgana-" + _uuid.uuid4().hex[:12]))
                     aviso = cur.lastrowid
-            if not aviso:
+            if not aviso and c["tipo"] != "morgana":
                 aviso = analisar(db, cid)
         except Exception:
             aviso = None

@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS ia_alertas_vigia (
 CREATE TABLE IF NOT EXISTS ia_vigia (
     id INTEGER PRIMARY KEY AUTOINCREMENT, inicio TEXT, fim TEXT, origem TEXT, online INTEGER, os_analisadas INTEGER,
     divergencias INTEGER, achados_novos INTEGER, achados_resolvidos INTEGER, ms INTEGER, erro TEXT);
+CREATE TABLE IF NOT EXISTS ia_cobrancas (usuario_id INTEGER, dia TEXT, total INTEGER, assinatura TEXT, dias_iguais INTEGER DEFAULT 0, PRIMARY KEY (usuario_id, dia));
+CREATE TABLE IF NOT EXISTS ia_resumos (dia TEXT PRIMARY KEY, enviado_em TEXT);
+CREATE TABLE IF NOT EXISTS ia_conf_hist (dia TEXT PRIMARY KEY, conforme INTEGER, pendente INTEGER, divergencia INTEGER);
+CREATE TABLE IF NOT EXISTS ia_aprendizados (id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT, origem TEXT, texto TEXT, confianca TEXT);
 CREATE TABLE IF NOT EXISTS ia_tempos (id INTEGER PRIMARY KEY AUTOINCREMENT, em TEXT, ms INTEGER, ok INTEGER);
 """
 _trava = threading.Lock()
@@ -42,6 +46,15 @@ def _s(d):
 
 def garantir(db):
     db.executescript(TABELAS)
+    for col in ("n_atual INTEGER", "n_decisao INTEGER", "decidido_em TEXT"):
+        try:
+            db.execute("ALTER TABLE ia_alertas_vigia ADD COLUMN " + col)
+        except Exception:
+            pass
+
+
+def aprendi(db, origem, texto, confianca="alta"):
+    db.execute("INSERT INTO ia_aprendizados (em, origem, texto, confianca) VALUES (?,?,?,?)", (_s(agora()), origem, texto, confianca))
 
 
 def _q(db, sql, *a):
@@ -62,10 +75,11 @@ def conferir_os(db, hoje):
     import sync_gspn
     ow = {x["so_nro"]: dict(x) for x in _q(db, "SELECT * FROM gspn_ow")}
     rows = _q(db, f"""SELECT o.so_nro, o.cliente, o.modelo, o.serie, o.tipo_servico, o.status, o.motivo, o.criado, o.garantia,
-                      {sync_gspn.SETOR_SQL} AS setor FROM gspn_os o WHERE o.ativa=1""")
+                      {sync_gspn.SETOR_SQL} AS setor,
+                      (SELECT t.responsavel_id FROM gspn_trabalho t WHERE t.so_nro=o.so_nro) AS responsavel_id FROM gspn_os o WHERE o.ativa=1""")
     ts = _s(agora())
     db.execute("DELETE FROM ia_conformidade")
-    out = {"total": 0, "conforme": 0, "pendente": 0, "divergencia": 0, "tipos": {}}
+    out = {"total": 0, "conforme": 0, "pendente": 0, "divergencia": 0, "tipos": {}, "por_pessoa": {}, "sem_dono": 0}
     for r in rows:
         r = dict(r)
         itens = []
@@ -93,23 +107,35 @@ def conferir_os(db, hoje):
         out["total"] += 1; out[estado] += 1
         for i in itens:
             out["tipos"].setdefault(i["tipo"], []).append(r["so_nro"])
+            if estado == "divergencia" and r.get("responsavel_id"):
+                out["por_pessoa"].setdefault(r["responsavel_id"], {}).setdefault(i["tipo"], []).append(r["so_nro"])
+        if estado == "divergencia" and not r.get("responsavel_id"):
+            out["sem_dono"] += 1
     return out
 
 
 # ---------- achados ----------
-def _achado(db, vistos, chave, tipo, gravidade, identifiquei, importa, recomendo, evidencias, confianca, fonte):
+def _achado(db, vistos, chave, tipo, gravidade, identifiquei, importa, recomendo, evidencias, confianca, fonte, n=None):
     ts = _s(agora()); vistos.add(chave)
+    if n is None:
+        n = (evidencias or {}).get("total")
     ev = json.dumps(evidencias, ensure_ascii=False)
-    a = db.execute("SELECT id, estado FROM ia_alertas_vigia WHERE chave=?", (chave,)).fetchone()
+    a = db.execute("SELECT id, estado, n_decisao FROM ia_alertas_vigia WHERE chave=?", (chave,)).fetchone()
     if a:
+        db.execute("UPDATE ia_alertas_vigia SET n_atual=? WHERE id=?", (n, a["id"]))
+        if a["estado"] == "descartado" and n and a["n_decisao"] and n >= a["n_decisao"] * 1.5 and n - a["n_decisao"] >= 3:
+            # você disse que não era problema, mas cresceu muito: trago de volta uma vez, explicando
+            db.execute("UPDATE ia_alertas_vigia SET estado='aberto', vezes=vezes+1, identifiquei=?, evidencias=?, confianca=?, visto_em=?, n_decisao=NULL WHERE id=?",
+                       (identifiquei + f" (você marcou que não era problema quando eram {a['n_decisao']}; cresceu, por isso trouxe de volta)", ev, confianca, ts, a["id"]))
+            return 1
         if a["estado"] == "resolvido":   # o problema voltou
             db.execute("UPDATE ia_alertas_vigia SET estado='aberto', resolvido_em=NULL, vezes=vezes+1, identifiquei=?, evidencias=?, confianca=?, visto_em=?, gravidade=? WHERE id=?",
                        (identifiquei, ev, confianca, ts, gravidade, a["id"]))
             return 1
         db.execute("UPDATE ia_alertas_vigia SET identifiquei=?, evidencias=?, confianca=?, visto_em=?, gravidade=? WHERE id=?", (identifiquei, ev, confianca, ts, gravidade, a["id"]))
         return 0
-    db.execute("""INSERT INTO ia_alertas_vigia (chave, tipo, gravidade, identifiquei, importa, recomendo, evidencias, confianca, fonte, criado_em, visto_em)
-                  VALUES (?,?,?,?,?,?,?,?,?,?,?)""", (chave, tipo, gravidade, identifiquei, importa, recomendo, ev, confianca, fonte, ts, ts))
+    db.execute("""INSERT INTO ia_alertas_vigia (chave, tipo, gravidade, identifiquei, importa, recomendo, evidencias, confianca, fonte, criado_em, visto_em, n_atual)
+                  VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", (chave, tipo, gravidade, identifiquei, importa, recomendo, ev, confianca, fonte, ts, ts, n))
     return 1
 
 
@@ -153,20 +179,20 @@ def _detectar(db, conf, hoje):
         novos += _achado(db, vistos, "piora_vencidas", "indicador", "atencao",
                          f"As OS vencidas subiram de {int(m[-1]['valor'])} para {int(m[0]['valor'])} desde {m[-1]['data'][8:10]}/{m[-1]['data'][5:7]}",
                          "A fila vencida está crescendo mais rápido do que a equipe resolve.", "Ver em Dashboard > Equipe quem está sobrecarregado e redistribuir.",
-                         {"leituras": [f"{x['data']}: {int(x['valor'])}" for x in m]}, "alta: números das minhas leituras diárias", "ia_metricas")
+                         {"leituras": [f"{x['data']}: {int(x['valor'])}" for x in m]}, "alta: números das minhas leituras diárias", "ia_metricas", n=int(m[0]["valor"]))
     # avisos meus no chat sem ninguém dizer que resolveu
     lim = _s(agora() - dt.timedelta(days=1))
     av = _q(db, "SELECT a.id, a.chave, c.nome, a.criado_em FROM chat_avisos a JOIN chat_conversas c ON c.id=a.conversa_id WHERE a.estado='aberto' AND a.criado_em < datetime(?, '+3 hours')", lim)
     if av:
         novos += _achado(db, vistos, "chat_sem_retorno", "pendencia", "atencao", f"{len(av)} aviso(s) meus no Chat Interno estão há mais de um dia sem ninguém dizer que resolveu",
                          "Pendência comentada no chat e esquecida costuma virar atraso.", "Abrir a conversa e responder se foi resolvido (basta escrever: resolvido).",
-                         {"conversas": sorted({(a["nome"] or "conversa direta") for a in av})[:6]}, "alta", "Chat Interno")
+                         {"conversas": sorted({(a["nome"] or "conversa direta") for a in av})[:6]}, "alta", "Chat Interno", n=len(av))
     # lacuna de conhecimento: perguntas que não soube responder
     nr = _q(db, "SELECT texto FROM ia_perguntas WHERE entendeu=0 AND em >= datetime('now','-7 days') ORDER BY id DESC LIMIT 40")
     if len(nr) >= 3:
         novos += _achado(db, vistos, "lacuna_perguntas", "conhecimento", "info", f"Não soube responder {len(nr)} pergunta(s) nos últimos 7 dias",
                          "Cada pergunta sem resposta é alguém que ficou sem ajuda.", "Me ensinar as mais comuns (escreva: ensine: pergunta = resposta) ou anexar o informativo na Biblioteca.",
-                         {"perguntas": [x["texto"][:90] for x in nr[:6]]}, "alta", "registro de perguntas")
+                         {"perguntas": [x["texto"][:90] for x in nr[:6]]}, "alta", "registro de perguntas", n=len(nr))
     # peças paradas há muito tempo
     pp = _q(db, "SELECT COUNT(*) n FROM pecas WHERE date(data_entrada) <= date(?, '-90 days')", hoje.isoformat())
     if pp and pp[0]["n"] >= 5:
@@ -174,10 +200,87 @@ def _detectar(db, conf, hoje):
                          "Peça parada é dinheiro parado e pode perder o prazo de devolução.", "Conferir em Estoque quais podem ser devolvidas (Sales Return) ou usadas.",
                          {"total": pp[0]["n"]}, "alta", "estoque do painel")
     resolvidos = 0
-    for a in _q(db, "SELECT id, chave FROM ia_alertas_vigia WHERE estado IN ('aberto','aceito')"):
+    for a in _q(db, "SELECT id, chave, estado, identifiquei, n_decisao FROM ia_alertas_vigia WHERE estado IN ('aberto','aceito')"):
         if a["chave"] not in vistos:
-            db.execute("UPDATE ia_alertas_vigia SET estado='resolvido', resolvido_em=? WHERE id=?", (_s(agora()), a["id"])); resolvidos += 1
+            db.execute("UPDATE ia_alertas_vigia SET estado='resolvido', resolvido_em=?, n_atual=0 WHERE id=?", (_s(agora()), a["id"])); resolvidos += 1
+            if a["estado"] == "aceito":
+                aprendi(db, "resultado medido", f"Alerta que você mandou resolver zerou: “{a['identifiquei'][:110]}”. A ação funcionou.")
     return novos, resolvidos
+
+
+ROTULO = {"descarte60": "em Reparo Completo há mais de 60 dias (fluxo de descarte)", "entrega7": "com reparo concluído há mais de 7 dias sem entrega",
+          "fora_prazo": "fora do prazo da Samsung", "pendente_sem_motivo": "pendentes sem motivo", "orcamento5": "com orçamento sem resposta há mais de 5 dias",
+          "incompleta": "com dado faltando (modelo, série ou cliente)"}
+
+
+def _silenciados(db):
+    return {r["chave"][5:] for r in _q(db, "SELECT chave FROM ia_alertas_vigia WHERE estado='descartado' AND chave LIKE 'conf_%'")}
+
+
+def _avisar_pessoas(db, conf, hoje):
+    """Cada pessoa recebe, no máximo uma vez por dia, o que as OS DELA têm fora da regra. Se nada mudou desde ontem, a cobrança diz isso."""
+    import chat
+    dia = hoje.isoformat(); sil = _silenciados(db); enviados = 0
+    nomes = {r["id"]: r["nome"] for r in _q(db, "SELECT id, nome FROM usuarios WHERE ativo=1")}
+    for uid, tipos in conf["por_pessoa"].items():
+        tipos = {t: sos for t, sos in tipos.items() if t in ROTULO and t not in sil}
+        if uid not in nomes or not tipos:
+            continue
+        if db.execute("SELECT 1 FROM ia_cobrancas WHERE usuario_id=? AND dia=?", (uid, dia)).fetchone():
+            continue
+        total = len({so for sos in tipos.values() for so in sos})
+        assin = "|".join(f"{t}:{len(sos)}" for t, sos in sorted(tipos.items()))
+        ant = db.execute("SELECT total, assinatura, dias_iguais FROM ia_cobrancas WHERE usuario_id=? ORDER BY dia DESC LIMIT 1", (uid,)).fetchone()
+        iguais = (ant["dias_iguais"] + 1) if ant and ant["assinatura"] == assin else 0
+        nome = nomes[uid].split()[0]
+        linhas = [f"• {len(sos)} {ROTULO[t]}: {', '.join(sos[:4])}" + (f" e mais {len(sos) - 4}" if len(sos) > 4 else "") for t, sos in sorted(tipos.items(), key=lambda x: -len(x[1]))]
+        if ant and iguais:
+            abre = f"{nome}, suas OS continuam iguais a ontem ({total} fora da regra da Samsung, {iguais + 1}º dia). O que está travando? Se precisar de ajuda, me responda aqui."
+        elif ant and total < ant["total"]:
+            abre = f"Boa, {nome}! Caiu de {ant['total']} para {total} OS fora da regra da Samsung. Faltam estas:"
+        else:
+            abre = f"{nome}, conferi as suas OS com as regras da Samsung. {total} precisam de atenção:"
+        chat.mensagem_da_morgana(db, uid, abre + "\n" + "\n".join(linhas) + "\nAbra a sua fila para ver uma a uma. Quando resolver no GSPN, o número cai sozinho na próxima leitura.")
+        db.execute("INSERT INTO ia_cobrancas (usuario_id, dia, total, assinatura, dias_iguais) VALUES (?,?,?,?,?)", (uid, dia, total, assin, iguais))
+        enviados += 1
+    return enviados
+
+
+def _resumo_gerente(db, conf, hoje):
+    """Uma vez por dia, cada administrador recebe o resumo da Morgana na conversa com ela."""
+    import chat
+    dia = hoje.isoformat()
+    db.execute("INSERT INTO ia_conf_hist (dia, conforme, pendente, divergencia) VALUES (?,?,?,?) ON CONFLICT(dia) DO UPDATE SET conforme=excluded.conforme, pendente=excluded.pendente, divergencia=excluded.divergencia",
+               (dia, conf["conforme"], conf["pendente"], conf["divergencia"]))
+    if db.execute("SELECT 1 FROM ia_resumos WHERE dia=?", (dia,)).fetchone():
+        return 0
+    tot = conf["total"] or 1
+    ont = db.execute("SELECT * FROM ia_conf_hist WHERE dia<? ORDER BY dia DESC LIMIT 1", (dia,)).fetchone()
+    L = [f"Resumo de hoje ({dia[8:10]}/{dia[5:7]}). Analisei {conf['total']} OS: {round(conf['conforme'] * 100 / tot)}% conformes com a Samsung, {conf['divergencia']} com possível divergência, {conf['pendente']} que não consegui validar."]
+    if ont:
+        d = conf["divergencia"] - ont["divergencia"]
+        L.append(f"Comparado com {ont['dia'][8:10]}/{ont['dia'][5:7]}: " + ("divergências iguais." if d == 0 else f"{abs(d)} divergência(s) a {'mais (piorou)' if d > 0 else 'menos (melhorou)'}."))
+    ab = _q(db, "SELECT identifiquei FROM ia_alertas_vigia WHERE estado='aberto' ORDER BY CASE gravidade WHEN 'grave' THEN 0 WHEN 'atencao' THEN 1 ELSE 2 END, id LIMIT 3")
+    if ab:
+        L.append("O mais urgente:\n" + "\n".join(f"{i + 1}. {a['identifiquei']}" for i, a in enumerate(ab)))
+    nomes = {r["id"]: r["nome"].split()[0] for r in _q(db, "SELECT id, nome FROM usuarios WHERE ativo=1")}
+    carga = sorted(((len({so for sos in t.values() for so in sos}), nomes.get(u)) for u, t in conf["por_pessoa"].items() if nomes.get(u)), reverse=True)[:3]
+    if carga:
+        L.append("Quem tem mais OS fora da regra: " + ", ".join(f"{n} ({q})" for q, n in carga) + ". Já avisei cada um.")
+    if conf["sem_dono"]:
+        L.append(f"{conf['sem_dono']} OS com divergência não têm responsável: ninguém foi avisado delas. Vale distribuir.")
+    par = _q(db, "SELECT c.usuario_id, c.dias_iguais FROM ia_cobrancas c WHERE c.dia=(SELECT MAX(dia) FROM ia_cobrancas x WHERE x.usuario_id=c.usuario_id) AND c.dias_iguais>=2")
+    if par:
+        L.append("Sem avanço há 3 dias ou mais, mesmo com meu aviso: " + ", ".join(f"{nomes.get(p['usuario_id'], '?')}" for p in par) + ". Talvez precisem de ajuda.")
+    ac = _q(db, "SELECT identifiquei, n_decisao, n_atual FROM ia_alertas_vigia WHERE estado='aceito' AND n_decisao IS NOT NULL")
+    for a in ac[:3]:
+        L.append(f"Do que você mandou resolver: “{a['identifiquei'][:70]}” eram {a['n_decisao']}, agora {a['n_atual']}.")
+    L.append("Os detalhes e as evidências estão em Morgana > Inteligência.")
+    n = 0
+    for a in _q(db, "SELECT u.id FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE p.slug='admin' AND u.ativo=1"):
+        chat.mensagem_da_morgana(db, a["id"], "\n\n".join(L)); n += 1
+    db.execute("INSERT INTO ia_resumos (dia, enviado_em) VALUES (?,?)", (dia, _s(agora())))
+    return n
 
 
 def vigiar(db, origem="manual"):
@@ -188,10 +291,16 @@ def vigiar(db, origem="manual"):
     try:
         conf = conferir_os(db, hoje)
         novos, resolvidos = _detectar(db, conf, hoje)
+        avisos = resumos = 0
+        if origem == "manual" or (8 <= agora().hour < 18 and agora().weekday() < 6):   # não incomoda fora do expediente
+            try:
+                avisos = _avisar_pessoas(db, conf, hoje); resumos = _resumo_gerente(db, conf, hoje)
+            except Exception:
+                pass
         db.execute("UPDATE ia_vigia SET fim=?, os_analisadas=?, divergencias=?, achados_novos=?, achados_resolvidos=?, ms=? WHERE id=?",
                    (_s(agora()), conf["total"], conf["divergencia"], novos, resolvidos, int((time.time() - t0) * 1000), vid))
         db.commit()
-        return {"ok": True, "os_analisadas": conf["total"], "divergencias": conf["divergencia"], "achados_novos": novos, "resolvidos": resolvidos}
+        return {"ok": True, "os_analisadas": conf["total"], "divergencias": conf["divergencia"], "achados_novos": novos, "resolvidos": resolvidos, "pessoas_avisadas": avisos, "resumos": resumos}
     except Exception as e:
         db.rollback()
         db.execute("UPDATE ia_vigia SET fim=?, erro=?, ms=? WHERE id=?", (_s(agora()), str(e)[:300], int((time.time() - t0) * 1000), vid)); db.commit()
@@ -261,6 +370,11 @@ def painel(db):
         "conhecimento": {"regras_aprendidas": um("SELECT COUNT(*) n FROM ia_regras WHERE status='aprovada'"), "documentos": um("SELECT COUNT(*) n FROM bib_docs WHERE ativo=1"),
                          "reflexoes": um("SELECT COUNT(*) n FROM ia_reflexoes")},
         "tempo_medio_ms": int(tempos[0]["m"]) if tempos and tempos[0]["m"] else None, "respostas_medidas": tempos[0]["n"] if tempos else 0,
+        "pessoas_avisadas_hoje": um("SELECT COUNT(*) n FROM ia_cobrancas WHERE dia=?", hoje),
+        "historico": [dict(r) for r in _q(db, "SELECT dia, conforme, pendente, divergencia FROM ia_conf_hist ORDER BY dia DESC LIMIT 14")][::-1],
+        "aprendizados": sorted([dict(r) for r in _q(db, "SELECT em, origem, texto, confianca FROM ia_aprendizados ORDER BY id DESC LIMIT 12")] +
+                               [dict(r) for r in _q(db, "SELECT decidido_em AS em, 'ensinada pelo gerente' AS origem, 'Pergunta: ' || pergunta || ' → ' || substr(resposta,1,120) AS texto, 'alta' AS confianca FROM ia_regras WHERE status='aprovada' AND decidido_em IS NOT NULL ORDER BY id DESC LIMIT 8")],
+                               key=lambda x: x["em"] or "", reverse=True)[:15],
         "ia_externa_hoje": llm_n, "custo": "R$ 0,00: as análises são regras e consultas ao banco; a IA gratuita só entra em pergunta que eu não entendi.",
         "limites": ["Validação técnica (defeito x diagnóstico x IT do modelo): ainda não consigo. O painel recebe do GSPN só status, motivo, modelo, série e datas; não recebe o defeito relatado, o diagnóstico nem o reparo feito.",
                     "A Biblioteca tem poucos documentos e nenhum IT de reparo por modelo. Sem o IT anexado eu digo que não validei, não invento.",
@@ -289,9 +403,15 @@ def registrar(app, get_db, requer_auth, db_path):
         acao = (request.get_json(silent=True) or {}).get("acao")
         if acao not in ("aceitar", "descartar", "reabrir"):
             return jsonify({"erro": "Ação inválida"}), 400
-        if not db.execute("SELECT 1 FROM ia_alertas_vigia WHERE id=?", (aid,)).fetchone():
+        a = db.execute("SELECT * FROM ia_alertas_vigia WHERE id=?", (aid,)).fetchone()
+        if not a:
             return jsonify({"erro": "Não encontrado"}), 404
-        db.execute("UPDATE ia_alertas_vigia SET estado=?, decidido_por=? WHERE id=?", ({"aceitar": "aceito", "descartar": "descartado", "reabrir": "aberto"}[acao], g.usuario_id, aid))
+        db.execute("UPDATE ia_alertas_vigia SET estado=?, decidido_por=?, n_decisao=n_atual, decidido_em=? WHERE id=?",
+                   ({"aceitar": "aceito", "descartar": "descartado", "reabrir": "aberto"}[acao], g.usuario_id, _s(agora()), aid))
+        if acao == "descartar":
+            aprendi(db, "decisão do gerente", f"Não é problema para a loja: “{a['identifiquei'][:110]}”. Paro de alertar e de cobrar a equipe sobre isso, a não ser que cresça muito.")
+        elif acao == "aceitar":
+            aprendi(db, "decisão do gerente", f"É prioridade: “{a['identifiquei'][:110]}”. Vou acompanhar se o número cai e contar no resumo diário.")
         db.commit()
         return jsonify({"ok": True})
 

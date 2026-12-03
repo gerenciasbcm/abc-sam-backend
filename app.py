@@ -2207,8 +2207,21 @@ def _chat_morgana(db, texto, cid):
         return "Oi! Pode perguntar. Eu respondo aqui para todos da conversa verem."
     brt = (datetime.utcnow() - timedelta(hours=3)).strftime("%Y-%m-%d")
     try:
-        r = assistente.responder(db, pergunta, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL)
-        return (r or {}).get("resposta") or None
+        r = None
+        try:
+            r = previsao.responder(db, pergunta, g.perfil, g.usuario_id, brt, sync_gspn.SETOR_SQL)
+        except Exception:
+            r = None
+        if not r:
+            r = assistente.responder(db, pergunta, g.perfil, g.usuario_id, brt, hoje(), sync_gspn.SSAM_NO_GSPN, sync_gspn.SETOR_SQL)
+        if not (r or {}).get("ok"):
+            import biblioteca
+            r = biblioteca.responder(db, pergunta) or r
+        if not (r or {}).get("ok"):
+            return None
+        txt = r.get("resposta") or ""
+        extra = r.get("linhas") or [f"{i.get('so_nro', '')} · {i.get('cliente') or '—'} · {i.get('status') or ''}" for i in (r.get("itens") or [])]
+        return (txt + ("\n" + "\n".join("• " + x for x in extra[:8]) if extra else "")) or None
     except Exception:
         return None
 

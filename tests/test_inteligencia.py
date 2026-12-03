@@ -19,6 +19,8 @@ class Intel(unittest.TestCase):
             for so, st, cr, mod in (("9001", "Reparo Completo", velha, "S23"), ("9002", "Reparo", nova, "S24"), ("9003", "Reparo", nova, "")):
                 db.execute("INSERT OR REPLACE INTO gspn_os (so_nro, cliente, modelo, serie, status, motivo, criado, garantia, tipo_servico, ativa) VALUES (?,?,?,?,?,?,?,?,?,1)",
                            (so, "Ana", mod, "R58X", st, "m", cr, "LP", "Balcão"))
+            db.execute("UPDATE gspn_os SET ativa=0 WHERE so_nro IN ('9101','9102')")
+            db.execute("DELETE FROM ia_alertas_vigia")
             db.commit()
         self.assertEqual(self.c.get("/api/morgana/inteligencia").status_code, 401)
         r = self.c.post("/api/morgana/inteligencia/rodar", headers=self.h).get_json()
@@ -43,3 +45,39 @@ class Intel(unittest.TestCase):
         self.assertEqual([x["so_nro"] for x in d], ["9003"])
         self.c.post("/api/pergunta", headers=self.h, json={"texto": "Quais OS vencem hoje?"})
         self.assertGreaterEqual(self.c.get("/api/morgana/inteligencia", headers=self.h).get_json()["respostas_medidas"], 1)
+
+    def test_avisa_a_pessoa_resumo_e_aprende(self):
+        import datetime as dt
+        velha = (dt.date.today() - dt.timedelta(days=20)).isoformat()
+        n = self.c.post("/api/usuarios", headers=self.h, json={"nome": "Tecnica Teste", "usuario": "tec.t", "perfil_id": 6}).get_json()
+        ht = {"Authorization": "Bearer " + self.c.post("/api/auth/login", json={"usuario": "tec.t", "senha": n["senha_provisoria"]}).get_json()["token"]}
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            uid = db.execute("SELECT id FROM usuarios WHERE usuario='tec.t'").fetchone()["id"]
+            for so in ("9101", "9102"):
+                db.execute("INSERT OR REPLACE INTO gspn_os (so_nro, cliente, modelo, serie, status, motivo, criado, garantia, tipo_servico, ativa) VALUES (?,?,?,?,?,?,?,?,?,1)", (so, "Bia", "S23", "R1", "Reparo Completo", "m", velha, "LP", "Balcão"))
+                db.execute("INSERT OR REPLACE INTO gspn_trabalho (so_nro, responsavel_id) VALUES (?,?)", (so, uid))
+            db.commit()
+        r = self.c.post("/api/morgana/inteligencia/rodar", headers=self.h).get_json()
+        self.assertGreaterEqual(r["pessoas_avisadas"], 1)
+        cs = self.c.get("/api/chat/conversas", headers=ht).get_json()
+        conv = next(c for c in cs["conversas"] if c["nome"] == "Morgana")
+        self.assertGreaterEqual(conv["nao_lidas"], 1)
+        ms = self.c.get(f"/api/chat/conversas/{conv['id']}/mensagens", headers=ht).get_json()["mensagens"]
+        self.assertIn("9101", ms[-1]["texto"]); self.assertIn("7 dias", ms[-1]["texto"])
+        # não repete no mesmo dia
+        self.assertEqual(self.c.post("/api/morgana/inteligencia/rodar", headers=self.h).get_json()["pessoas_avisadas"], 0)
+        # gerente recebeu o resumo na conversa com a Morgana
+        ca = next(c for c in self.c.get("/api/chat/conversas", headers=self.h).get_json()["conversas"] if c["nome"] == "Morgana")
+        self.assertIn("Resumo de hoje", self.c.get(f"/api/chat/conversas/{ca['id']}/mensagens", headers=self.h).get_json()["mensagens"][0]["texto"])
+        # pessoa responde na conversa com a Morgana e ela responde sem precisar de @
+        self.c.post(f"/api/chat/conversas/{conv['id']}/mensagens", headers=ht, json={"texto": "quanto é 2 + 2?"})
+        ms = self.c.get(f"/api/chat/conversas/{conv['id']}/mensagens", headers=ht).get_json()["mensagens"]
+        self.assertTrue(ms[-1]["morgana"])
+        # descartar vira aprendizado e silencia
+        p = self.c.get("/api/morgana/inteligencia", headers=self.h).get_json()
+        a = next(x for x in p["achados"] if x["chave"] == "conf_entrega7")
+        self.c.post(f"/api/morgana/vigia/alertas/{a['id']}", headers=self.h, json={"acao": "descartar"})
+        p2 = self.c.post("/api/morgana/inteligencia/rodar", headers=self.h).get_json()["painel"]
+        self.assertNotIn("conf_entrega7", {x["chave"] for x in p2["achados"]})
+        self.assertTrue(any("Não é problema" in x["texto"] for x in p2["aprendizados"]))

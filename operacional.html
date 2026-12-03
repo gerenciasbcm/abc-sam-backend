@@ -4844,7 +4844,7 @@ async function chLista() {
   CH.lista = r.conversas;
   const el = document.getElementById('ch-itens'); if (!el) return;
   el.innerHTML = r.conversas.length ? r.conversas.map(c => `<div class="ch-item ${CH.conv === c.id ? 'ativo' : ''}" onclick="chEntrar(${c.id})">
-    <div class="ch-av">${c.tipo === 'grupo' ? '👥' : esc(chIni(c.nome))}${c.online ? '<span class="ch-on"></span>' : ''}</div>
+    <div class="ch-av ${c.tipo === 'morgana' ? 'mg' : ''}">${c.tipo === 'grupo' ? '👥' : c.tipo === 'morgana' ? '🤖' : esc(chIni(c.nome))}${c.online ? '<span class="ch-on"></span>' : ''}</div>
     <div style="min-width:0;flex:1"><div class="ch-nome">${esc(c.nome)}</div><div class="ch-prev">${c.ultima ? (c.ultima.morgana ? '🤖 ' : '') + esc((c.ultima.texto || '').slice(0, 60)) : 'Sem mensagens'}</div></div>
     ${c.nao_lidas ? `<span class="ch-badge">${c.nao_lidas}</span>` : ''}</div>`).join('') : '<div class="ch-vazio">Nenhuma conversa ainda.<br>Toque em “+ Conversa”.</div>';
 }
@@ -4872,8 +4872,8 @@ async function chEntrar(id) {
   CH.conv = id; CH.ultimo = 0; CH.resp = null;
   const c = CH.lista.find(x => x.id === id) || {};
   document.getElementById('ch-box').classList.add('conv-aberta');
-  document.getElementById('ch-conv').innerHTML = `<div class="ch-cab"><div style="display:flex;align-items:center;gap:8px"><button class="btn btn-ghost ch-voltar" onclick="chVoltar()">←</button><div><div style="font-weight:700">${esc(c.nome || '')}</div><div style="font-size:12px;color:var(--text2)">${c.tipo === 'grupo' ? esc((c.membros || []).map(m => m.nome).join(', ')) : (c.online ? '🟢 online' : 'offline')}</div></div></div>
-    <label style="font-size:12px;display:flex;gap:6px;align-items:center;cursor:pointer" title="A Morgana lê esta conversa e só intervém quando achar algo relevante"><input type="checkbox" id="ch-mg" ${c.morgana !== false ? 'checked' : ''} onchange="chMorgana(this.checked)"> 🤖 Morgana acompanha</label></div>
+  document.getElementById('ch-conv').innerHTML = `<div class="ch-cab"><div style="display:flex;align-items:center;gap:8px"><button class="btn btn-ghost ch-voltar" onclick="chVoltar()">←</button><div><div style="font-weight:700">${esc(c.nome || '')}</div><div style="font-size:12px;color:var(--text2)">${c.tipo === 'grupo' ? esc((c.membros || []).map(m => m.nome).join(', ')) : c.tipo === 'morgana' ? 'meus avisos para você · pode me perguntar aqui' : (c.online ? '🟢 online' : 'offline')}</div></div></div>
+    <label style="font-size:12px;display:${c.tipo === 'morgana' ? 'none' : 'flex'};gap:6px;align-items:center;cursor:pointer" title="A Morgana lê esta conversa e só intervém quando achar algo relevante"><input type="checkbox" id="ch-mg" ${c.morgana !== false ? 'checked' : ''} onchange="chMorgana(this.checked)"> 🤖 Morgana acompanha</label></div>
     <div class="ch-aviso" id="ch-aviso"></div>
     <div class="ch-msgs" id="ch-msgs"></div><div id="ch-respbar"></div>
     <div class="ch-env"><label class="btn btn-ghost" style="margin:0;cursor:pointer" title="Enviar imagem ou arquivo">📎<input type="file" id="ch-arq" style="display:none" onchange="chArquivo(this)"></label>
@@ -4889,7 +4889,7 @@ async function chBuscar(tudo) {
   let r; try { r = await api('GET', `/api/chat/conversas/${CH.conv}/mensagens` + (tudo ? '' : '?depois=' + CH.ultimo)); } catch (e) { return; }
   const box = document.getElementById('ch-msgs'); if (!box) return;
   const av = document.getElementById('ch-aviso');
-  if (av) av.textContent = r.morgana_acompanha ? '🤖 A Morgana acompanha esta conversa e só intervém quando achar algo importante.' : 'A Morgana não está acompanhando esta conversa.';
+  if (av) av.textContent = (CH.lista.find(x => x.id === CH.conv) || {}).tipo === 'morgana' ? '🤖 Aqui eu aviso o que encontrei nas suas OS. Responda ou pergunte o que quiser.' : r.morgana_acompanha ? '🤖 A Morgana acompanha esta conversa e só intervém quando achar algo importante.' : 'A Morgana não está acompanhando esta conversa.';
   if (!r.mensagens.length && !tudo) return;
   const embaixo = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   if (tudo) box.innerHTML = '';
@@ -4999,7 +4999,7 @@ async function mgIntel(rodar) {
   box.innerHTML = `
   <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
     ${card(esc(p.status), 'status da vigia')}${card(p.vigias_hoje, 'verificações hoje')}${card(p.os_analisadas, 'OS analisadas na última')}${card(c.divergencia, 'OS com possível divergência')}
-    ${card(p.achados_resolvidos, 'alertas já resolvidos')}${card(p.chat_intervencoes, 'intervenções no chat')}${card(p.nao_soube_7d + ' de ' + p.perguntas_7d, 'perguntas sem resposta (7 dias)')}${card(p.tempo_medio_ms == null ? '—' : (p.tempo_medio_ms / 1000).toFixed(1) + ' s', 'tempo médio de resposta')}
+    ${card(p.achados_resolvidos, 'alertas já resolvidos')}${card(p.pessoas_avisadas_hoje, 'pessoas avisadas hoje')}${card(p.chat_intervencoes, 'intervenções no chat')}${card(p.nao_soube_7d + ' de ' + p.perguntas_7d, 'perguntas sem resposta (7 dias)')}${card(p.tempo_medio_ms == null ? '—' : (p.tempo_medio_ms / 1000).toFixed(1) + ' s', 'tempo médio de resposta')}
     ${card(p.falhas, 'falhas de processamento')}${card(p.ia_externa_hoje, 'chamadas de IA externa hoje')}${card(p.conhecimento.documentos + ' docs · ' + p.conhecimento.regras_aprendidas + ' regras', 'base de conhecimento')}
   </div>
   <div class="panel"><div class="panel-header"><div class="panel-title">Conformidade das OS com a Samsung</div></div><div class="panel-body">
@@ -5015,6 +5015,8 @@ async function mgIntel(rodar) {
       <div style="font-size:12px;margin-top:4px;color:var(--text2)"><b>Evidências:</b> ${evid(a.evidencias)} · fonte: ${esc(a.fonte || '')} · confiança ${esc(a.confianca || '')}</div>
       <div style="margin-top:8px;display:flex;gap:8px">${a.estado === 'aberto' ? `<button class="btn btn-primary" onclick="mgIntelDec(${a.id},'aceitar')">Vamos resolver</button>` : ''}<button class="btn btn-ghost" onclick="mgIntelDec(${a.id},'descartar')">Não é problema</button></div></div>`).join('') : 'Nada preocupante agora. Continuo de olho.'}
     <div style="font-size:12px;color:var(--text2)">Cada alerta aparece uma vez só e fecha sozinho quando o problema some dos dados.</div></div></div>
+  <div class="panel"><div class="panel-header"><div class="panel-title">Evolução da conformidade</div></div><div class="panel-body">${p.historico.length ? `<table class="table" style="width:100%;font-size:13px"><thead><tr><th>Dia</th><th>Conformes</th><th>Não validadas</th><th>Divergências</th></tr></thead><tbody>${p.historico.map(h => `<tr><td>${h.dia.slice(8, 10)}/${h.dia.slice(5, 7)}</td><td>${h.conforme}</td><td>${h.pendente}</td><td>${h.divergencia}</td></tr>`).join('')}</tbody></table>` : 'Começo a guardar um ponto por dia a partir de hoje.'}</div></div>
+  <div class="panel"><div class="panel-header"><div class="panel-title">O que aprendi (com origem e data)</div></div><div class="panel-body">${p.aprendizados.length ? p.aprendizados.map(a => `<div style="font-size:13px;padding:6px 0;border-bottom:1px solid var(--border)"><span style="color:var(--text2)">${esc((a.em || '').slice(8, 10) + '/' + (a.em || '').slice(5, 7))} · ${esc(a.origem)} · confiança ${esc(a.confianca || '')}</span><br>${esc(a.texto)}</div>`).join('') : 'Ainda nada. Aprendo quando você decide um alerta (Vamos resolver / Não é problema) ou me ensina uma resposta.'}</div></div>
   <div class="panel"><div class="panel-header"><div class="panel-title">O que eu ainda não consigo (sem enrolar)</div></div><div class="panel-body"><ul style="margin:0;padding-left:18px;font-size:13px">${p.limites.map(l => `<li style="margin-bottom:6px">${esc(l)}</li>`).join('')}</ul>
     ${p.nao_soube.length ? `<div style="font-size:13px;margin-top:10px"><b>Últimas perguntas que não soube responder:</b> ${p.nao_soube.map(esc).join(' · ')}</div>` : ''}</div></div>`;
 }
