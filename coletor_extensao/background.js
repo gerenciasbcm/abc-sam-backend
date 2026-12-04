@@ -1,6 +1,6 @@
 // Coletor da Morgana: agenda as leituras de hora em hora e envia ao painel. Só leitura no GSPN.
 const PAINEL = 'https://abcsam.pythonanywhere.com/api/coletor/leitura';
-const VERSAO = '1.6.4', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const VERSAO = '1.6.5', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
 const ROTINAS_SSAM = [['ssam', '__abcsamSsam', 'OSs abertas do SSAM']];
 // rotinas que ela já aprendeu, na ordem em que roda: [tipo, função em coleta.js, nome]
 const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral'], ['tecnicos', '__abcsamTecnicos', 'Estoque dos técnicos'],
@@ -60,7 +60,9 @@ async function lerDeFato(manual, tentativa) {
     const abas = (await chrome.tabs.query({ url: 'https://biz6.samsungcsportal.com/*' })).filter(t => (t.url || '').includes('/gspn/'));
     if (!abas.length) { await enviar({ erro: 'GSPN não está aberto no Chrome da loja', tipo: 'os', versao: VERSAO }); partes.push('GSPN: não está aberto'); tudoOk = false; }
     else {
-      const aba = abas[0]; let ocupado = false;
+      // se houver mais de uma aba do GSPN, usa uma que esteja viva (o Chrome descarta as paradas e uma descartada não pode ser lida)
+      const viva = abas.filter(t => !t.discarded);
+      const aba = viva.find(t => t.active) || viva[0] || abas[0]; let ocupado = false;
       // não atrapalha quem está usando o GSPN: se a aba está na frente e a pessoa está mexendo, tenta de novo em 5 minutos
       if (!manual) {
         const estado = await chrome.idle.queryState(120);
