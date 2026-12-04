@@ -1940,6 +1940,26 @@ html[data-tema="escuro"] .btn.btn-primary { background: #0F7373; border-color: #
   </div>
 </div>
 
+<!-- Acessos por pessoa -->
+<div class="modal-overlay" id="modal-acessos">
+  <div class="modal">
+    <div class="modal-title">
+      <span id="ac-titulo">Acessos</span>
+      <button class="modal-close" onclick="fecharModal('modal-acessos')">×</button>
+    </div>
+    <div style="max-height:62vh;overflow:auto;padding-right:6px">
+      <div class="text-sm text-muted" id="ac-aviso" style="margin-bottom:10px"></div>
+      <div id="ac-lista"></div>
+      <div id="ac-erro" class="form-erro"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="acessosPadrao()" title="Volta a valer o que o setor da pessoa já vê normalmente">Voltar ao padrão do setor</button>
+      <button class="btn" onclick="fecharModal('modal-acessos')">Cancelar</button>
+      <button class="btn btn-blue" onclick="acessosSalvar()">Salvar acessos</button>
+    </div>
+  </div>
+</div>
+
 <!-- Confirmação -->
 <div class="modal-overlay" id="modal-confirm">
   <div class="modal sm">
@@ -2025,7 +2045,7 @@ async function _restaurarSessao() {
     if (s.ultima && Date.now() - s.ultima > SESSAO_LIMITE_MS) { limparSessao(); return; }   // ficou mais de 4h parado
     TOKEN = s.token;
     const me = await api('GET', '/api/auth/me');
-    USUARIO = { ...s.usuario, nome: me.nome, perfil: me.perfil_slug, perfil_nome: me.perfil_nome, primeiro_acesso: false };
+    USUARIO = { ...s.usuario, nome: me.nome, perfil: me.perfil_slug, perfil_nome: me.perfil_nome, permissoes: me.permissoes || null, primeiro_acesso: false };
     iniciarApp();
   } catch(e) {
     TOKEN = null; USUARIO = null; limparSessao();
@@ -2281,46 +2301,82 @@ function alternarMenu() {
 function abrirMenuMovel()  { document.querySelector('.app-layout').classList.add('sidebar-open'); }
 function fecharMenuMovel() { document.querySelector('.app-layout').classList.remove('sidebar-open'); }
 
+// ── Acessos por pessoa ───────────────────────────────────────────────────────
+// p = setores que veem por padrão ('*' = todos); lib = pode ser liberado a quem não tem por padrão (só consulta).
+const MODULOS_ACESSO = [
+  { k:'dashboard',    n:'Dashboard',                       g:'Geral',   p:'*' },
+  { k:'tarefas',      n:'Minhas Tarefas',                  g:'Geral',   p:'*' },
+  { k:'chat',         n:'Chat Interno',                    g:'Geral',   p:'*' },
+  { k:'indicadores',  n:'Indicadores',                     g:'Geral',   p:'*' },
+  { k:'morgana',      n:'Morgana (conversa, dúvidas, avisos, biblioteca)', g:'Morgana', p:'*' },
+  { k:'radar',        n:'Aparelhos e peças',               g:'Morgana', p:['admin','estoque','balcao'] },
+  { k:'inteligencia', n:'Inteligência, Reflexões e Diário', g:'Morgana', p:['admin'] },
+  { k:'ssambalcao',   n:'Entrada no GSPN (Balcão)',        g:'Operação', p:['admin','balcao'] },
+  { k:'ordens',       n:'OS cadastradas aqui',             g:'Operação', p:['admin','balcao','inhome'] },
+  { k:'ordens_dtv',   n:'TVs (manual)',                    g:'Operação', p:['admin','dtv'] },
+  { k:'ordens_mx',    n:'Laboratório (manual)',            g:'Operação', p:['admin','mx'] },
+  { k:'estoque',      n:'Estoque',                         g:'Operação', p:['admin','estoque'] },
+  { k:'pecaspend',    n:'Peças pendentes (GSPN)',          g:'Operação', p:['admin','estoque'] },
+  { k:'fila_propria', n:'Minha fila GSPN (a do próprio setor)', g:'Operação', p:['balcao','inhome','dtv','mx','estoque'] },
+  { k:'filas_todas',  n:'Filas GSPN de todos os setores',  g:'Operação', p:['admin'] },
+  { k:'descarte',     n:'Descarte (+60 dias)',             g:'Operação', p:['admin'] },
+  { k:'orcamentos',   n:'Mesa de orçamentos',              g:'Operação', p:['admin','administrativo'], lib:true },
+  { k:'prazos',       n:'Prazos LP × OW',                  g:'Operação', p:'*' },
+  { k:'ajuda',        n:'Central de ajuda',                g:'Operação', p:'*' },
+  { k:'fechamento',   n:'Fechamento financeiro (menu; os dados seguem o login do Supabase)', g:'Fechamento', p:['admin'] },
+  { k:'sync',         n:'Sincronização GSPN',              g:'Administração', p:['admin'], fixo:true },
+  { k:'usuarios',     n:'Usuários',                        g:'Administração', p:['admin'], fixo:true },
+];
+function padraoDoModulo(m, perfil) { return m.p === '*' || m.p.includes(perfil); }
+function podeModulo(k) {
+  const m = MODULOS_ACESSO.find(x => x.k === k);
+  if (!m || !USUARIO) return false;
+  const padrao = padraoDoModulo(m, USUARIO.perfil);
+  const perm = USUARIO.permissoes;
+  if (Array.isArray(perm)) return perm.includes(k) && (padrao || !!m.lib);
+  return padrao;
+}
+
 // ── Sidebar ──────────────────────────────────────────────────────────────────
 function construirSidebar() {
   const p = USUARIO.perfil;
+  const ver = podeModulo;
   const principal = [
-    { icon:'dashboard', label:'Dashboard',      page:'dashboard' },
-    { icon:'tarefas',   label:'Minhas Tarefas', page:'tarefas'   },
-    { icon:'chat',      label:'Chat Interno',   page:'chat'      },
-    { icon:'chart', label:'Indicadores',    page:'indicadores' },
-  ];
-  const morgana = [
+    { icon:'dashboard', label:'Dashboard',      page:'dashboard', mod:'dashboard' },
+    { icon:'tarefas',   label:'Minhas Tarefas', page:'tarefas',   mod:'tarefas' },
+    { icon:'chat',      label:'Chat Interno',   page:'chat',      mod:'chat' },
+    { icon:'chart', label:'Indicadores',    page:'indicadores', mod:'indicadores' },
+  ].filter(it => ver(it.mod));
+  const morgana = [];
+  if (ver('morgana')) morgana.push(
     { icon:'morgana',   label:'Conversa',       page:'morgana'   },
     { icon:'alert',     label:'Dúvidas',        page:'duvidas' },
     { icon:'alert',     label:'Avisos',         page:'mensagens' },
-  ];
-  morgana.push({ icon:'os', label:'Biblioteca', page:'biblioteca' });
-  if (p === 'admin') morgana.push({ icon:'chart', label:'Inteligência', page:'inteligencia' });
-  if (p === 'admin') morgana.push({ icon:'morgana', label:'Reflexões', page:'pensei' });
-  if (p === 'admin') morgana.push({ icon:'tarefas', label:'Diário', page:'diario' });
-  if (['admin','estoque','balcao'].includes(p)) morgana.push({ icon:'estoque', label:'Aparelhos e peças', page:'radar' });
+    { icon:'os', label:'Biblioteca', page:'biblioteca' });
+  if (ver('inteligencia')) morgana.push({ icon:'chart', label:'Inteligência', page:'inteligencia' }, { icon:'morgana', label:'Reflexões', page:'pensei' }, { icon:'tarefas', label:'Diário', page:'diario' });
+  if (ver('radar')) morgana.push({ icon:'estoque', label:'Aparelhos e peças', page:'radar' });
   const operacao = [];
-  if (['admin','balcao'].includes(p)) operacao.push({ icon:'alert', label:'Entrada no GSPN (Balcão)', page:'ssambalcao' });
-  if (['admin','balcao','inhome'].includes(p)) operacao.push({ icon:'os',  label:'OS cadastradas aqui', page:'ordens', sub:'todas' });
-  if (p === 'dtv' || p === 'admin') operacao.push({ icon:'tv',  label:'TVs (manual)', page:'ordens', sub:'dtv' });
-  if (p === 'mx'  || p === 'admin') operacao.push({ icon:'lab', label:'Laboratório (manual)', page:'ordens', sub:'mx' });
-  if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Estoque', page:'estoque' });
+  if (ver('ssambalcao')) operacao.push({ icon:'alert', label:'Entrada no GSPN (Balcão)', page:'ssambalcao' });
+  if (ver('ordens')) operacao.push({ icon:'os',  label:'OS cadastradas aqui', page:'ordens', sub:'todas' });
+  if (ver('ordens_dtv')) operacao.push({ icon:'tv',  label:'TVs (manual)', page:'ordens', sub:'dtv' });
+  if (ver('ordens_mx')) operacao.push({ icon:'lab', label:'Laboratório (manual)', page:'ordens', sub:'mx' });
+  if (ver('estoque')) operacao.push({ icon:'estoque', label:'Estoque', page:'estoque' });
   const NOME_SETOR = { balcao:'Balcão', inhome:'In-Home', troca:'Trocas', dtv:'DTV', mx:'MX', estoque:'Pedidos de peças', dtv_inhome:'DTV In-Home', pecas_chegada:'Peças a chegar', tradeup:'Trade Up', descarte:'Descarte (+60 dias)', outros:'Outros (revisar)' };
-  if (p === 'admin') ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','tradeup','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
-  if (p === 'admin') operacao.push({ icon:'alert', label:'Descarte (+60 dias)', page:'descarte' });
-  if (['admin','estoque'].includes(p)) operacao.push({ icon:'estoque', label:'Peças pendentes (GSPN)', page:'pecaspend' });
-  if (p === 'balcao') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'balcao' }); operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' }); operacao.push({ icon:'tarefas', label:'Trade Up', page:'fila', sub:'tradeup' }); }
+  if (ver('filas_todas')) ['balcao','inhome','dtv_inhome','dtv','mx','estoque','pecas_chegada','troca','tradeup','outros'].forEach(k => operacao.push({ icon:'tarefas', label:'Fila — ' + NOME_SETOR[k], page:'fila', sub:k }));
+  if (ver('descarte')) operacao.push({ icon:'alert', label:'Descarte (+60 dias)', page:'descarte' });
+  if (ver('pecaspend')) operacao.push({ icon:'estoque', label:'Peças pendentes (GSPN)', page:'pecaspend' });
+  if (!ver('fila_propria')) {}
+  else if (p === 'balcao') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'balcao' }); operacao.push({ icon:'tarefas', label:'Fila — Trocas', page:'fila', sub:'troca' }); operacao.push({ icon:'tarefas', label:'Trade Up', page:'fila', sub:'tradeup' }); }
   else if (p === 'inhome') { operacao.push({ icon:'tarefas', label:'Minha fila GSPN', page:'fila', sub:'inhome' }); operacao.push({ icon:'tarefas', label:'DTV In-Home (acompanhamento)', page:'fila', sub:'dtv_inhome' }); }
   else if (['dtv','mx','estoque'].includes(p)) operacao.push({ icon:'tarefas', label:p === 'estoque' ? 'Pedidos de peças (GSPN)' : 'Minha fila GSPN', page:'fila', sub:p });
-  if (p === 'estoque') operacao.push({ icon:'tarefas', label:'Peças aguardando chegada', page:'fila', sub:'pecas_chegada' });
-  if (['admin','administrativo'].includes(p)) operacao.unshift({ icon:'money', label:'Mesa de orçamentos', page:'orcamentos' });
-  operacao.push({ icon:'clock', label:'Prazos LP × OW', page:'prazos' });
-  operacao.push({ icon:'morgana', label:'Central de ajuda', page:'ajuda' });
+  if (p === 'estoque' && ver('fila_propria')) operacao.push({ icon:'tarefas', label:'Peças aguardando chegada', page:'fila', sub:'pecas_chegada' });
+  if (ver('orcamentos')) operacao.unshift({ icon:'money', label:'Mesa de orçamentos', page:'orcamentos' });
+  if (ver('prazos')) operacao.push({ icon:'clock', label:'Prazos LP × OW', page:'prazos' });
+  if (ver('ajuda')) operacao.push({ icon:'morgana', label:'Central de ajuda', page:'ajuda' });
   const admin = [], fechamento = [];
-  if (p === 'admin') {
-    admin.push({ icon:'clock', label:'Sincronização GSPN', page:'sync' });
-    admin.push({ icon:'users', label:'Usuários', page:'usuarios' });
+  if (ver('sync')) admin.push({ icon:'clock', label:'Sincronização GSPN', page:'sync' });
+  if (ver('usuarios')) admin.push({ icon:'users', label:'Usuários', page:'usuarios' });
+  if (ver('fechamento')) {
     fechamento.push(
       { icon:'dashboard', label:'Visão do Fechamento', page:'fechamento', sub:'dashboard' },
       { icon:'tarefas',   label:'Resumo Geral',        page:'fechamento', sub:'resumo' },
@@ -4637,6 +4693,7 @@ async function carregarUsuarios() {
   document.getElementById('tabela-usuarios-wrap').innerHTML = skeleton();
   try {
     const lista = await api('GET', '/api/usuarios');
+    window._usuariosLista = lista;
     document.getElementById('tabela-usuarios-wrap').innerHTML = `
       <table>
         <thead><tr>
@@ -4651,6 +4708,7 @@ async function carregarUsuarios() {
             <td>
               <div class="flex gap-8">
                 <button class="btn btn-sm" onclick="toggleUsuario(${u.id}, ${u.ativo})">${u.ativo ? 'Desativar' : 'Ativar'}</button>
+                <button class="btn btn-sm" onclick="abrirAcessos(${u.id})" title="Escolher o que esta pessoa pode ver no sistema">Acessos${u.permissoes ? ' ●' : ''}</button>
                 <button class="btn btn-sm" onclick="resetSenha(${u.id})">Resetar senha</button>
               </div>
             </td>
@@ -4660,6 +4718,52 @@ async function carregarUsuarios() {
   } catch(e) {
     document.getElementById('tabela-usuarios-wrap').innerHTML = vazio('alert', 'Não foi possível carregar', esc(e.message));
   }
+}
+
+// ── Acessos por pessoa (administrador escolhe o que cada um vê) ──────────────
+let _acUsr = null;
+function abrirAcessos(id) {
+  const u = (window._usuariosLista || []).find(x => x.id === id);
+  if (!u) return;
+  _acUsr = u;
+  document.getElementById('ac-titulo').textContent = 'Acessos de ' + u.nome;
+  document.getElementById('ac-erro').textContent = '';
+  document.getElementById('ac-aviso').innerHTML = u.permissoes
+    ? 'Esta pessoa tem acessos <b>escolhidos à mão</b>. Marque o que ela pode ver.'
+    : 'Hoje vale o <b>padrão do setor</b> (' + esc(u.perfil_nome) + '). Mude as marcas para escolher à mão.';
+  desenharAcessos(u.permissoes || MODULOS_ACESSO.filter(m => padraoDoModulo(m, u.perfil_slug)).map(m => m.k));
+  abrirModal('modal-acessos');
+}
+function desenharAcessos(marcados) {
+  const u = _acUsr; let grupo = '', html = '';
+  MODULOS_ACESSO.forEach(m => {
+    const padrao = padraoDoModulo(m, u.perfil_slug);
+    const pode = padrao || m.lib;                       // só dá para ligar o que o servidor aceita para este setor
+    const fixo = m.fixo && u.perfil_slug === 'admin';   // administrador sempre mantém Usuários e Sincronização
+    if (m.g !== grupo) { grupo = m.g; html += `<div class="nav-section-title" style="margin:12px 0 4px">${esc(grupo)}</div>`; }
+    const nota = !padrao ? (m.lib ? ' <span class="text-sm text-muted">(liberado só para consulta)</span>' : ' <span class="text-sm text-muted">(só para o setor ' + esc(m.p.filter(x => x !== 'admin').join(', ') || 'administrador') + ')</span>') : '';
+    html += `<label style="display:flex;gap:8px;align-items:center;padding:4px 0;${pode ? '' : 'opacity:.5'}">
+      <input type="checkbox" data-mod="${m.k}" ${marcados.includes(m.k) && pode ? 'checked' : ''} ${pode && !fixo ? '' : 'disabled'}> <span>${esc(m.n)}${nota}</span></label>`;
+  });
+  document.getElementById('ac-lista').innerHTML = html;
+}
+function acessosPadrao() {
+  if (!_acUsr) return;
+  desenharAcessos(MODULOS_ACESSO.filter(m => padraoDoModulo(m, _acUsr.perfil_slug)).map(m => m.k));
+  document.getElementById('ac-aviso').innerHTML = 'Marcas do <b>padrão do setor</b>. Clique em “Salvar acessos” para confirmar.';
+  _acUsr._voltarPadrao = true;
+}
+async function acessosSalvar() {
+  const u = _acUsr; if (!u) return;
+  const marcados = [...document.querySelectorAll('#ac-lista input[data-mod]')].filter(i => i.checked || (i.disabled && padraoDoModulo(MODULOS_ACESSO.find(m => m.k === i.dataset.mod), u.perfil_slug) && MODULOS_ACESSO.find(m => m.k === i.dataset.mod).fixo)).map(i => i.dataset.mod);
+  const padrao = MODULOS_ACESSO.filter(m => padraoDoModulo(m, u.perfil_slug)).map(m => m.k).sort().join(',');
+  const igual = marcados.slice().sort().join(',') === padrao;
+  try {
+    await api('PATCH', '/api/usuarios/' + u.id, { permissoes: igual ? null : marcados });
+    fecharModal('modal-acessos');
+    toast('Acessos de ' + u.nome + ' salvos. Valem no próximo login ou ao recarregar a página dele.');
+    carregarUsuarios();
+  } catch (e) { document.getElementById('ac-erro').textContent = e.message; }
 }
 
 async function toggleUsuario(id, ativo) {

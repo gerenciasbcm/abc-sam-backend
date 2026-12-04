@@ -292,6 +292,8 @@ def init_db():
     fechamento.init_tabelas(db)
     if "categorias" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)").fetchall()}:
         db.execute("ALTER TABLE usuarios ADD COLUMN categorias TEXT")
+    if "permissoes" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)").fetchall()}:
+        db.execute("ALTER TABLE usuarios ADD COLUMN permissoes TEXT")   # lista JSON de módulos; vazio = padrão do setor
     if "setor_manual" not in {r[1] for r in db.execute("PRAGMA table_info(gspn_trabalho)").fetchall()}:
         db.execute("ALTER TABLE gspn_trabalho ADD COLUMN setor_manual TEXT")
     cols = {r[1] for r in db.execute("PRAGMA table_info(pecas)").fetchall()}
@@ -398,6 +400,28 @@ def _decodificar_token(token):
         raise
 
 
+# Acessos por pessoa (o administrador escolhe o que cada um vê). Vazio = padrão do setor.
+MODULOS_VALIDOS = {
+    "dashboard", "tarefas", "chat", "indicadores", "morgana", "inteligencia", "radar", "ssambalcao", "ordens",
+    "ordens_dtv", "ordens_mx", "estoque", "filas_todas", "fila_propria", "descarte", "pecaspend", "orcamentos",
+    "prazos", "ajuda", "sync", "usuarios", "fechamento",
+}
+# Áreas que o servidor também protege (não só o menu): liberar dá só consulta; desligar bloqueia de verdade.
+# (O fechamento financeiro lê direto do Supabase com login próprio, então aqui ele só some do menu.)
+MODULO_POR_ROTA = (("/api/gspn/orcamentos", "orcamentos"),)
+
+
+def _perm_lista(raw):
+    """Lista de módulos escolhida para a pessoa, ou None quando vale o padrão do setor."""
+    if not raw:
+        return None
+    try:
+        v = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return [m for m in v if m in MODULOS_VALIDOS] if isinstance(v, list) else None
+
+
 def requer_auth(*perfis_permitidos):
     """Decorator: requer token JWT válido. Se perfis_permitidos vazio = qualquer perfil."""
     def decorator(f):
@@ -414,7 +438,20 @@ def requer_auth(*perfis_permitidos):
             except pyjwt.InvalidTokenError:
                 return jsonify({"erro": "Token inválido"}), 401
 
-            if perfis_permitidos and payload["perfil"] not in perfis_permitidos:
+            perfil_ok = not perfis_permitidos or payload["perfil"] in perfis_permitidos
+            _mod = next((m for pre, m in MODULO_POR_ROTA if request.path.startswith(pre)), None)
+            if _mod:
+                try:
+                    _r = get_db().execute("SELECT permissoes FROM usuarios WHERE id=?", (int(payload["sub"]),)).fetchone()
+                    _perm = _perm_lista(_r["permissoes"]) if _r else None
+                except Exception:
+                    _perm = None
+                if _perm is not None:
+                    if _mod not in _perm:
+                        return jsonify({"erro": "O administrador desligou o seu acesso a esta área."}), 403
+                    if not perfil_ok and request.method == "GET":   # liberado pelo administrador: só consulta
+                        perfil_ok = True
+            if not perfil_ok:
                 return jsonify({"erro": "Acesso negado para este perfil"}), 403
 
             g.usuario_id  = int(payload["sub"])
@@ -523,6 +560,7 @@ def login():
         "perfil":         u["perfil_slug"],
         "perfil_nome":    u["perfil_nome"],
         "primeiro_acesso": bool(u["primeiro_acesso"]),
+        "permissoes":     _perm_lista(u.get("permissoes")),
     })
 
 
@@ -581,6 +619,7 @@ def me():
         return jsonify({"erro": "Usuário não encontrado"}), 404
     u.pop("senha_hash", None)
     u.pop("salt", None)
+    u["permissoes"] = _perm_lista(u.get("permissoes"))
     return jsonify(u)
 
 # ─── Rotas de tarefas ─────────────────────────────────────────────────────────
@@ -1251,12 +1290,15 @@ def listar_usuarios():
     db   = get_db()
     rows = db.execute("""
         SELECT u.id, u.nome, u.usuario, u.perfil_id, u.ativo,
-               u.primeiro_acesso, u.criado_em, u.categorias,
+               u.primeiro_acesso, u.criado_em, u.categorias, u.permissoes,
                p.nome as perfil_nome, p.slug as perfil_slug
         FROM usuarios u JOIN perfis p ON p.id = u.perfil_id
         ORDER BY u.perfil_id, u.nome
     """).fetchall()
-    return jsonify(rows_to_list(rows))
+    lista = rows_to_list(rows)
+    for x in lista:
+        x["permissoes"] = _perm_lista(x.get("permissoes"))
+    return jsonify(lista)
 
 
 def _senha_provisoria():
@@ -1325,6 +1367,17 @@ def atualizar_usuario(uid):
                 return jsonify({"erro": "É preciso manter pelo menos um administrador ativo."}), 400
         campos["perfil_id"] = novo_perfil
     if "categorias" in data: campos["categorias"] = data["categorias"] or None
+    if "permissoes" in data:
+        p = data["permissoes"]
+        if p is None:
+            campos["permissoes"] = None
+        elif isinstance(p, list) and all(isinstance(m, str) and m in MODULOS_VALIDOS for m in p):
+            alvo2 = db.execute("SELECT perfil_id FROM usuarios WHERE id=?", (uid,)).fetchone()
+            if alvo2 and alvo2["perfil_id"] == 1 and "usuarios" not in p:
+                return jsonify({"erro": "Um administrador precisa manter o acesso à tela de Usuários."}), 400
+            campos["permissoes"] = json.dumps(sorted(set(p)))
+        else:
+            return jsonify({"erro": "Lista de acessos inválida"}), 400
 
     nova_provisoria = None
     if data.get("reset_senha"):
