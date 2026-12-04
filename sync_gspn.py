@@ -1869,6 +1869,15 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         body = request.get_json(silent=True) or {}
         tipo = body.get("tipo") if body.get("tipo") in COLETOR_ROTINAS else "os"
         modo = _col_modo(db, tipo); versao = str(body.get("versao") or "")[:20]
+        if isinstance(body.get("direto"), dict):   # prova de conceito da consulta direta ao GSPN (sem aba): guarda as 20 últimas tentativas
+            r0 = db.execute("SELECT valor FROM gspn_meta WHERE chave='direto_diag'").fetchone()
+            try:
+                hist = json.loads(r0["valor"]) if r0 and r0["valor"] else []
+            except Exception:
+                hist = []
+            hist = (hist + [json.loads(json.dumps(body["direto"], ensure_ascii=False)[:3000])])[-20:] if len(json.dumps(body["direto"])) <= 3000 else hist
+            db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('direto_diag',?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em",
+                       (json.dumps(hist, ensure_ascii=False), agora()))
         if body.get("ping"):   # a extensão confere se a chave vale, sem ler nada
             db.commit()
             return jsonify({"ok": True, "ping": True, "modos": {t: _col_modo(db, t) for t in COLETOR_ROTINAS}})

@@ -1,6 +1,6 @@
 // Coletor da Morgana: agenda as leituras de hora em hora e envia ao painel. Só leitura no GSPN.
 const PAINEL = 'https://abcsam.pythonanywhere.com/api/coletor/leitura';
-const VERSAO = '1.6.6', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const VERSAO = '1.6.7', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
 const ROTINAS_SSAM = [['ssam', '__abcsamSsam', 'OSs abertas do SSAM']];
 // rotinas que ela já aprendeu, na ordem em que roda: [tipo, função em coleta.js, nome]
 const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral'], ['tecnicos', '__abcsamTecnicos', 'Estoque dos técnicos'],
@@ -82,6 +82,32 @@ async function lerDeFato(manual, tentativa) {
 // sinal no próprio ícone da extensão: "…" lendo, "✓" terminou bem, "!" alguma rotina falhou (abra para ver qual)
 function selo(texto, cor) { try { chrome.action.setBadgeText({ text: texto }); chrome.action.setBadgeBackgroundColor({ color: cor }); } catch (e) {} }
 
+// Prova de conceito (não muda nada do que já funciona): repete, daqui da extensão e SEM usar a aba, a mesma consulta de OS que a tela
+// acabou de fazer, e conta ao painel se a resposta veio igual. Se vier, a Morgana pode ler o GSPN sem depender de aba aberta.
+async function provaDireta(aba) {
+  const d = { em: new Date().toISOString() };
+  try {
+    const out = await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: () => (window.__abcsamReqs || []).filter(r => r && r.n != null).slice(-1)[0] || { vistos: (window.__abcsamReqs || []).map(r => r.m + ' ' + r.u.split('?')[0] + ' [' + r.corpo + ']').slice(-4) } });
+    const r = out && out[0] && out[0].result;
+    if (!r || !r.u) { d.erro = 'não vi o pedido de OS que a tela faz'; d.vistos = (r && r.vistos) || []; }
+    else {
+      const u = new URL(r.u); d.caminho = u.pathname; d.metodo = r.m; d.tipo_corpo = r.corpo; d.n_aba = r.n; d.tam_aba = r.len;
+      d.parametros = [...new Set([...u.searchParams.keys(), ...(r.b ? [...new URLSearchParams(r.b).keys()] : [])])].slice(0, 60);
+      d.cabecalhos = Object.keys(r.h || {});
+      if (r.m !== 'GET' && r.b == null && r.corpo !== 'vazio') d.erro = 'o corpo do pedido não é texto; preciso aprender este formato';
+      else {
+        const h = {}; for (const k of Object.keys(r.h || {})) { if (!/^(cookie|host|origin|referer|content-length|user-agent)$/i.test(k)) h[k] = r.h[k]; }
+        const t0 = Date.now();
+        const resp = await fetch(r.u, { method: r.m, headers: h, body: r.m === 'GET' ? undefined : r.b, credentials: 'include', cache: 'no-store', redirect: 'follow' });
+        const txt = await resp.text(); d.status = resp.status; d.ms = Date.now() - t0; d.tam_direto = txt.length; d.url_final = (new URL(resp.url)).pathname;
+        try { const j = JSON.parse(txt); d.n_direto = j && j.etSvcInfo !== undefined ? (j.etSvcInfo || []).length : null; d.chaves = Object.keys(j || {}).slice(0, 12); } catch (e) { d.nao_json = txt.replace(/\s+/g, ' ').slice(0, 160); }
+        d.igual = d.n_direto != null && d.n_direto === d.n_aba;
+      }
+    }
+  } catch (e) { d.erro = 'falha na prova direta: ' + (e && e.message ? e.message : e); }
+  await enviar({ ping: true, direto: d, versao: VERSAO });
+}
+
 async function rodar(aba, rotinas, partes, site) {
   let ok = true;
   try {
@@ -110,6 +136,7 @@ async function rodar(aba, rotinas, partes, site) {
     if (!res.erro && !((res.os || res.itens || []).length) && res.total !== 0 && tipo !== 'custos' && tipo !== 'compat' && tipo !== 'casos') res = { erro: 'nada lido' };
     res.tipo = tipo; res.versao = VERSAO;
     const r = await enviar(res);
+    if (tipo === 'os' && !res.erro) { try { await provaDireta(aba); } catch (e) {} }
     if (!r.ok || res.erro) ok = false;
     partes.push(nome + ': ' + (res.erro && r.ok ? 'falhou (' + res.erro + ')' : r.texto));
   }
