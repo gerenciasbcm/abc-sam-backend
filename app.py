@@ -2273,6 +2273,8 @@ chat.registrar(app, get_db, requer_auth, rows_to_list, os.path.join(os.path.dirn
 inteligencia.registrar(app, get_db, requer_auth, DB_PATH)
 import cobrancas
 cobrancas.registrar(app, get_db, requer_auth)
+import casos
+casos.registrar(app, get_db, requer_auth)
 
 # ─── Health check ─────────────────────────────────────────────────────────────
 @app.route("/api/health", methods=["GET"])

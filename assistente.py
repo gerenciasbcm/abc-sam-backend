@@ -339,6 +339,13 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
         nv = db.execute("SELECT COUNT(*) " + base + " AND COALESCE(gspn_checagem,'')<>'ausente'", [sem_gspn_const, hoje_brt]).fetchone()[0]
         return {"ok": True, "resposta": f"{n} OS do SSAM (até 30 dias) foram conferidas no GSPN e realmente não têm entrada. Outras {nv} não apareceram na leitura do GSPN, mas ainda não foram conferidas uma a uma, então não dá para afirmar que faltam. A lista está em Entrada no GSPN (Balcão)."}
 
+    try:
+        import casos as _casos
+        _r = _casos.responder(db, t) if perfil in PERFIS_OS else None
+    except Exception:
+        _r = None
+    if _r:
+        return _r
     _r = _por_pessoa_e_dia(db, t, perfil, hoje_brt)
     if _r:
         return _r
