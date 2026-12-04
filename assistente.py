@@ -111,6 +111,10 @@ def registrar_retorno(db, usuario_id, perfil, tipo, texto):
         return False
 
 
+def _sem_acento(x):
+    return unicodedata.normalize("NFKD", x or "").encode("ascii", "ignore").decode().lower()
+
+
 def _por_pessoa_e_dia(db, t, perfil, hoje_brt):
     """"quais OS são da Marcela" (OS no nome de uma pessoa) e "o que temos para hoje" (resumo do dia)."""
     import re as _re
@@ -120,7 +124,7 @@ def _por_pessoa_e_dia(db, t, perfil, hoje_brt):
         m = _re.search(r"\bos (?:sao |estao |ficam )?(?:do|da|de|dos|das|no nome d[aeo]) ([a-z]{3,30})\s*\??$", t)
         if m:
             alvo = m.group(1)
-            us = [u for u in db.execute("SELECT id, nome FROM usuarios").fetchall() if alvo in _n(u["nome"]).split() or _n(u["nome"]).startswith(alvo)]
+            us = [u for u in db.execute("SELECT id, nome FROM usuarios").fetchall() if alvo in _sem_acento(u["nome"]).split() or _sem_acento(u["nome"]).startswith(alvo)]
             if len(us) == 1:
                 if perfil != "admin":
                     return _negado("as OS de outra pessoa")

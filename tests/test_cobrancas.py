@@ -105,6 +105,17 @@ class Perguntas(unittest.TestCase):
         j = r.get_json() or {}
         return j if "resposta" in j else (j.get("respostas") or [{}])[0]
 
+    def test_os_da_pessoa(self):
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            db.execute("INSERT OR IGNORE INTO usuarios (nome, usuario, senha_hash, salt, perfil_id, ativo) VALUES ('Marcela Teste','marcela_t','x','x',(SELECT id FROM perfis LIMIT 1),1)")
+            uid = db.execute("SELECT id FROM usuarios WHERE usuario='marcela_t'").fetchone()["id"]
+            db.execute("INSERT OR REPLACE INTO gspn_os (so_nro, cliente, modelo, serie, status, motivo, criado, garantia, tipo_servico, ativa) VALUES ('4179555001','Ana','S23','R58X','Reparo','m','2026-12-01','LP','Balcão',1)")
+            db.execute("INSERT OR REPLACE INTO gspn_trabalho (so_nro, responsavel_id) VALUES ('4179555001', ?)", (uid,))
+            db.commit()
+        r = self._p("quais OS são da Marcela?")
+        self.assertIn("1 OS", r.get("resposta") or "")
+
     def test_resumo_do_dia_e_prazo_orcamento(self):
         r = self._p("Bom dia morgana, o que temos para hoje?")
         self.assertIn("hoje", (r.get("resposta") or "").lower())
