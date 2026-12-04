@@ -1,6 +1,6 @@
 // Coletor da Morgana: agenda as leituras de hora em hora e envia ao painel. Só leitura no GSPN.
 const PAINEL = 'https://abcsam.pythonanywhere.com/api/coletor/leitura';
-const VERSAO = '1.6.3', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const VERSAO = '1.6.4', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
 const ROTINAS_SSAM = [['ssam', '__abcsamSsam', 'OSs abertas do SSAM']];
 // rotinas que ela já aprendeu, na ordem em que roda: [tipo, função em coleta.js, nome]
 const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral'], ['tecnicos', '__abcsamTecnicos', 'Estoque dos técnicos'],
@@ -82,7 +82,15 @@ function selo(texto, cor) { try { chrome.action.setBadgeText({ text: texto }); c
 
 async function rodar(aba, rotinas, partes, site) {
   let ok = true;
-  await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', files: ['coleta.js'] });
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', files: ['coleta.js'] });
+  } catch (e) {   // diz exatamente em que página estava e se a extensão tem permissão, em vez de um "erro geral" sem pista
+    let perm = '?'; try { perm = String(await chrome.permissions.contains({ origins: [(new URL(aba.url)).origin + '/*'] })); } catch (x) {}
+    const msg = 'não consegui abrir a aba do ' + site + ' (' + (e && e.message ? e.message : e) + ') página: ' + String(aba.url || '').slice(0, 90) + ' · permissão: ' + perm + ' · aba ' + (aba.discarded ? 'descartada' : aba.status || '?');
+    await enviar({ erro: msg.slice(0, 295), tipo: rotinas[0][0], versao: VERSAO });
+    partes.push(site + ': ' + msg);
+    return false;
+  }
   for (const [tipo, fn, nome] of rotinas) {
     await guardar('Lendo ' + nome + ' no ' + site + '…');
     let res;

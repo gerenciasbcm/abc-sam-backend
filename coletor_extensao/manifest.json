@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Coletor da Morgana (ABC SAM)",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "description": "Lê o GSPN e o SSAM (somente leitura) de hora em hora e envia ao painel ABC SAM. Nunca clica em Salvar/Alterar.",
   "permissions": ["alarms", "storage", "scripting", "idle"],
   "host_permissions": ["https://biz6.samsungcsportal.com/*", "https://ttquality.gvinci.app/*", "https://abcsam.pythonanywhere.com/*"],
