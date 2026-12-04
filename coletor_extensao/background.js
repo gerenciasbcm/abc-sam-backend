@@ -1,6 +1,6 @@
 // Coletor da Morgana: agenda as leituras de hora em hora e envia ao painel. Só leitura no GSPN.
 const PAINEL = 'https://abcsam.pythonanywhere.com/api/coletor/leitura';
-const VERSAO = '1.6.9', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const VERSAO = '1.6.10', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
 const ROTINAS_SSAM = [['ssam', '__abcsamSsam', 'OSs abertas do SSAM']];
 // rotinas que ela já aprendeu, na ordem em que roda: [tipo, função em coleta.js, nome]
 const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral'], ['tecnicos', '__abcsamTecnicos', 'Estoque dos técnicos'],
@@ -90,7 +90,7 @@ async function provaDireta(aba, so) {
     // o que a aba sabe: o endereço-base das consultas e que pedidos de rede a tela fez (só nomes de endereço, sem dados)
     const out = await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: () => {
       const r = { rede: [] };
-      try { const a = window.frames[1]; r.base = new URL(String(a.urlPatternGZIP), a.location.href).href; } catch (e) { r.erroBase = String(e && e.message || e); }
+      try { const a = window.frames[1]; r.base = (a.urlPatternGZIP ? new URL(String(a.urlPatternGZIP), a.location.href) : new URL('/gspn/operate.do', a.location.href)).href; } catch (e) { r.erroBase = String(e && e.message || e); }
       const ver = w => { try { for (const e of w.performance.getEntriesByType('resource').slice(-40)) { if (/operate|\.do|cmd=/i.test(e.name)) r.rede.push(e.initiatorType + ' ' + e.name.replace(/^https?:\/\/[^/]+/, '').slice(0, 110)); } } catch (e) {} let n = 0; try { n = w.frames.length; } catch (e) {} for (let i = 0; i < n; i++) { try { ver(w.frames[i]); } catch (e) {} } };
       ver(window); r.rede = [...new Set(r.rede)].slice(-14);
       r.vistos = (window.__abcsamReqs || []).map(x => x.m + ' ' + x.u.replace(/^https?:\/\/[^/]+/, '').slice(0, 90) + ' [' + x.corpo + '] n=' + x.n).slice(-4);
