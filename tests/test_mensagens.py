@@ -54,3 +54,20 @@ class Mensagens(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AjudaDoGerente(unittest.TestCase):
+    def test_gerente_pedindo_ajuda_recebe_sugestao_e_nao_avisa_outros_admins(self):
+        import json, sqlite3, tempfile
+        import mensagens
+        db = sqlite3.connect(":memory:"); db.row_factory = sqlite3.Row
+        db.executescript("""CREATE TABLE perfis (id INTEGER PRIMARY KEY, slug TEXT); CREATE TABLE usuarios (id INTEGER PRIMARY KEY, nome TEXT, perfil_id INTEGER, ativo INTEGER DEFAULT 1);
+                            INSERT INTO perfis VALUES (1,'admin'),(2,'balcao'); INSERT INTO usuarios (id,nome,perfil_id) VALUES (1,'Marlon',1),(2,'Sandro',1),(3,'Marcela',2);""")
+        mensagens.garantir(db)
+        db.execute("INSERT INTO ia_mensagens (usuario_id, chave, tipo, gravidade, titulo, corpo, passos, linhas, pagina, sub, feitos) VALUES (1,'x','aviso_parado','grave','t','c','[]',?,'usuarios','','[]')",
+                   (json.dumps(["Marcela: 1 aviso(s) grave(s)"]),))
+        mid = db.execute("SELECT id FROM ia_mensagens").fetchone()[0]
+        r, cod = mensagens.agir(db, mid, 1, "ajuda", nome="Marlon", hoje="2026-12-04")
+        self.assertEqual(cod, 200)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM ia_mensagens").fetchone()[0], 1)   # ninguém mais é avisado
+        self.assertIn("Marcela", db.execute("SELECT nota FROM ia_mensagens WHERE id=?", (mid,)).fetchone()[0])

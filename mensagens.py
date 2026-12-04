@@ -383,6 +383,21 @@ def agir(db, mid, uid, acao, valor=None, nome="", hoje=""):
     elif acao == "adiar":
         ate = (dt.date.fromisoformat(hoje) + dt.timedelta(days=1)).isoformat() if hoje else None
         db.execute("UPDATE ia_mensagens SET status='adiada', adiada_ate=?, nota='Adiado por 1 dia. Eu volto a avisar.', atualizada_em=? WHERE id=?", (ate, agora, mid))
+    elif acao == "ajuda" and db.execute("SELECT 1 FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE u.id=? AND p.slug='admin'", (uid,)).fetchone():
+        # Quem aperta é o próprio gerente: não adianta avisar o gerente (nem outros administradores).
+        # A Morgana ajuda de verdade: sugere o que dizer a cada pessoa citada no aviso.
+        nomes = []
+        for l in json.loads(m["linhas"] or "[]"):
+            n = _primeiro(str(l).split(":")[0].strip())
+            if n and n not in nomes:
+                nomes.append(n)
+        if nomes:
+            dica = ("Sugestão de mensagem para " + ", ".join(nomes) + ": “Oi! Vi que você tem aviso grave na sua fila sem movimento. "
+                    "O que está travando? Se for peça, cliente ou aprovação, me diga que eu ajudo a destravar hoje.” "
+                    "Mande pelo Chat Interno e marque “Já fiz”; eu confiro na próxima leitura.")
+        else:
+            dica = "Fale com as pessoas da lista, pergunte o que está travando e marque “Já fiz”; eu confiro na próxima leitura."
+        db.execute("UPDATE ia_mensagens SET nota=?, atualizada_em=? WHERE id=?", (dica, agora, mid))
     elif acao == "ajuda":
         admins = db.execute("SELECT u.id FROM usuarios u JOIN perfis p ON p.id=u.perfil_id WHERE p.slug='admin' AND u.ativo=1").fetchall()
         for a in admins:

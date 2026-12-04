@@ -3978,7 +3978,7 @@ setInterval(() => { if (typeof USUARIO !== 'undefined' && USUARIO && document.ge
 async function msgAcao(id, acao, valor) {
   try {
     await api('POST', '/api/morgana/mensagens/' + id, { acao, valor });
-    if (acao === 'ajuda') toast('Avisei o gerente.');
+    if (acao === 'ajuda') toast(USUARIO && USUARIO.perfil === 'admin' ? 'Deixei uma sugestão no próprio aviso.' : 'Avisei o gerente.');
     await checarMensagens(false); desenharMensagens();
   } catch (e) { toast(e.message, 'erro'); }
 }
