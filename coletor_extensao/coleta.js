@@ -69,7 +69,7 @@ window.__abcsamColetar = async function (op) {
         }
       }
     } catch (e) {}
-    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.6.2' };
+    return { os: Object.values(todas), total_monitor: total, total_texto: totalTexto, por_status: porStatus, versao: '1.6.3' };
   } catch (e) { return { erro: 'falha na leitura: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -101,7 +101,7 @@ window.__abcsamEstoque = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque incompleto: li ${lista.length} de ${n} peças` };
-    return { itens: lista, total: n, versao: '1.6.2' };
+    return { itens: lista, total: n, versao: '1.6.3' };
   } catch (e) { return { erro: 'falha na leitura do estoque: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -141,7 +141,7 @@ window.__abcsamTecnicos = async function (op) {
     }
     const lista = Object.values(itens);
     if (lista.length !== n) return { erro: `estoque dos técnicos incompleto: li ${lista.length} de ${n} linhas` };
-    return { itens: lista, total: n, versao: '1.6.2' };
+    return { itens: lista, total: n, versao: '1.6.3' };
   } catch (e) { return { erro: 'falha na leitura do estoque dos técnicos: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -177,7 +177,7 @@ window.__abcsamPecas = async function (op) {
       ok++; fim = new Date(ini); fim.setDate(fim.getDate() - 1); await dorme(op.pausa);
     }
     if (ok !== op.janelas) return { erro: `peças pendentes: só ${ok} de ${op.janelas} janelas do GSPN responderam` };
-    return { itens: Object.values(itens), total: Object.keys(itens).length, janelas: op.janelas, janelas_ok: ok, janela_de: iso(ini), versao: '1.6.2' };
+    return { itens: Object.values(itens), total: Object.keys(itens).length, janelas: op.janelas, janelas_ok: ok, janela_de: iso(ini), versao: '1.6.3' };
   } catch (e) { return { erro: 'falha na leitura das peças pendentes: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -214,7 +214,7 @@ window.__abcsamEntradas = async function (op) {
     }
     try { area().setTab('1'); } catch (e) {}
     if (ok !== consultas) return { erro: `entregues/canceladas: só ${ok} de ${consultas} consultas do GSPN responderam` };
-    return { os: Object.values(todas), total: Object.keys(todas).length, janelas: consultas, janelas_ok: ok, versao: '1.6.2' };
+    return { os: Object.values(todas), total: Object.keys(todas).length, janelas: consultas, janelas_ok: ok, versao: '1.6.3' };
   } catch (e) { return { erro: 'falha na leitura de entregues/canceladas: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -257,7 +257,7 @@ window.__abcsamCustos = async function (op) {
     }
     try { area().goList(); } catch (e) {}
     if (lidos.length !== fila.length) return { erro: `custo real: só ${lidos.length} de ${fila.length} pedidos responderam` };
-    return { itens, lidos, total: lidos.length, faltam: todos.filter(o => !ja.has(o.soNo)).length - lidos.length, versao: '1.6.2' };
+    return { itens, lidos, total: lidos.length, faltam: todos.filter(o => !ja.has(o.soNo)).length - lidos.length, versao: '1.6.3' };
   } catch (e) { return { erro: 'falha na leitura do custo real: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -272,7 +272,7 @@ window.__abcsamCompat = async function (op) {
   const ate = window.__abcsamAte;
   const so = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   try {
-    if (!op.peca || !op.peca.codigo) return { nada_pendente: true, total: 0, itens: [], versao: '1.6.2' };
+    if (!op.peca || !op.peca.codigo) return { nada_pendente: true, total: 0, itens: [], versao: '1.6.3' };
     const cod = String(op.peca.codigo).trim().toUpperCase();
     if (cod.replace(/\*/g, '').length < 5 || cod.includes('*')) return { erro: 'código de peça inválido para consulta: ' + cod };   // a tela abriria um aviso
     if (!window.frames || window.frames.length < 2) return { erro: 'GSPN sem menu (deslogado ou em branco)' };
@@ -284,7 +284,7 @@ window.__abcsamCompat = async function (op) {
     if (!(await ate(() => area().jsonObj && area().jsonObj.success !== undefined, op.esperaBusca))) return { erro: 'a busca de modelos da peça não respondeu' };
     const visto = {}; const modelos = [];
     for (const m of (area().jsonObj.ptModelList || [])) { const mc = String(m.modelCode || '').trim().toUpperCase(); if (!mc || visto[mc]) continue; visto[mc] = 1; modelos.push({ modelo_cod: mc, modelo: String(m.modelName || '').trim().toUpperCase() || null }); }
-    if (!modelos.length) return { codigo: cod, modelos: [], verificacoes: [], completa: true, nota: 'o GSPN não lista nenhum modelo para esta peça', total: 0, versao: '1.6.2' };
+    if (!modelos.length) return { codigo: cod, modelos: [], verificacoes: [], completa: true, nota: 'o GSPN não lista nenhum modelo para esta peça', total: 0, versao: '1.6.3' };
     // 2) versões de cada modelo e conferência da peça em cada uma
     if (!(await abrir('/part/PartListByModelVersion.jsp', () => area().location.pathname.includes('PartListByModelVersion') && typeof area().displayVersion === 'function' && typeof area().displayPart === 'function' && !!campo('Model')))) return { erro: 'a Lista de peças por Modelo não carregou' };
     const feitos = new Set((op.peca.versoes_ja_conferidas || []).map(x => so(x.modelo_cod) + '|' + so(x.versao)));
@@ -309,7 +309,7 @@ window.__abcsamCompat = async function (op) {
       }
     }
     if (!verificacoes.length && !completa) return { erro: 'compatibilidade da peça ' + cod + ': nenhuma versão respondeu no GSPN' };
-    return { codigo: cod, modelos, verificacoes, completa, total: verificacoes.length, nota: completa ? null : 'conferência em partes: continua na próxima leitura', versao: '1.6.2' };
+    return { codigo: cod, modelos, verificacoes, completa, total: verificacoes.length, nota: completa ? null : 'conferência em partes: continua na próxima leitura', versao: '1.6.3' };
   } catch (e) { return { erro: 'falha na leitura da compatibilidade: ' + (e && e.message ? e.message : e) }; }
 };
 
@@ -349,6 +349,74 @@ window.__abcsamSsam = async function (op) {
     const lista = Object.values(os);
     if (total === null) return { erro: 'não consegui ler o total de OSs Abertas no rodapé do SSAM' };
     if (L.length !== total) return { erro: `SSAM incompleto: o arquivo trouxe ${L.length} linhas e a tela diz ${total}` };
-    return { os: lista, total, linhas: L.length, versao: '1.6.2' };
+    return { os: lista, total, linhas: L.length, versao: '1.6.3' };
   } catch (e) { return { erro: 'falha na leitura do SSAM: ' + (e && e.message ? e.message : e) }; }
+};
+
+// Peças trocadas nas OS entregues (somente leitura): Service Order Management Light > "Opção secundária", status Produto Entregue (ST040),
+// janela de 7 dias. Abre cada OS ainda não lida (só consulta) e lê "Informação de peças no reparo". Nunca clica em salvar, alterar ou enviar.
+// Na primeira leitura também devolve um diagnóstico da tela (como a OS abre e quais campos existem) para a Morgana aprender o caminho.
+window.__abcsamCasos = async function (op) {
+  op = Object.assign({ esperaMenu: 5000, esperaBusca: 30000, esperaDetalhe: 20000, pausa: 1500, maximo: 8, conhecidos: [] }, op || {});
+  const dorme = window.__abcsamDorme, ate = window.__abcsamAte;
+  const f = x => String(x.getMonth() + 1).padStart(2, '0') + '.' + String(x.getDate()).padStart(2, '0') + '.' + x.getFullYear();
+  const dataISO = v => { const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(v || '').trim()); return m && m[3] !== '0000' ? `${m[3]}-${m[1]}-${m[2]}` : null; };
+  const COD = /^[A-Z]{2}\d{2}-\d{4,6}[A-Z]?$/;
+  const diag = {};
+  try {
+    if (!window.frames || window.frames.length < 2) return { erro: 'GSPN sem menu (deslogado ou em branco)' };
+    const td = [...window.frames[0].frames[0].document.querySelectorAll('td[onclick]')].find(e => (e.getAttribute('onclick') || '').includes('/svctracking/lite/ServiceOrderListLite.jsp'));
+    if (!td) return { erro: 'não achei a tela de Service Orders no menu do GSPN' };
+    td.click(); await dorme(op.esperaMenu);
+    const area = () => window.frames[1]; const campo = n => area().document.getElementsByName(n)[0];
+    if (!(await ate(() => area().location.pathname.includes('ServiceOrderListLite') && typeof area().displaySearch === 'function' && typeof area().setTab === 'function' && !!campo('status2'), 20000))) return { erro: 'a tela de Service Orders não carregou' };
+    area().setTab('2'); await dorme(400);
+    const fim = new Date(), ini = new Date(fim); ini.setDate(ini.getDate() - 6);
+    campo('status2').value = 'ST040'; if (campo('reason2')) campo('reason2').value = '';
+    campo('req_date_to1').value = f(fim); campo('req_date_from1').value = f(ini);
+    area().jsonObj = null; area().displaySearch(0, 0);
+    if (!(await ate(() => area().jsonObj && (area().jsonObj.etSvcInfo !== undefined || area().jsonObj.returnCode !== undefined), op.esperaBusca))) return { erro: 'a busca de entregues não respondeu' };
+    const ja = new Set(op.conhecidos || []);
+    const lista = (area().jsonObj.etSvcInfo || []).filter(r => r.service_order_no);
+    const fila = lista.filter(r => !ja.has(String(r.service_order_no).trim())).slice(0, op.maximo);
+    if (!fila.length) return { itens: [], lidos: [], total: 0, faltam: 0, versao: '1.6.3' };
+    const itens = [], lidos = [];
+    for (const r of fila) {
+      const so = String(r.service_order_no).trim();
+      const doc0 = area().document;
+      const els = [...doc0.querySelectorAll('[onclick],a[href]')].filter(e => ((e.getAttribute('onclick') || '') + (e.getAttribute('href') || '')).includes(so));
+      if (!diag.abrir) {
+        diag.abrir = els.slice(0, 2).map(e => e.tagName + ':' + ((e.getAttribute('onclick') || e.getAttribute('href') || '')).slice(0, 140));
+        diag.funcoes = Object.keys(area()).filter(k => { try { return typeof area()[k] === 'function' && /detail|view|open|pop|show|go[A-Z]/i.test(k); } catch (e) { return false; } }).slice(0, 30);
+        diag.linha = Object.keys(r).slice(0, 40);
+      }
+      if (!els.length) return { erro: 'DESCOBERTA: não achei como abrir a OS ' + so + ' na lista', diag };
+      els[0].click();
+      const temPecas = () => { try { return [...window.frames].some(w => { try { return /peças no\s+reparo|parts in repair/i.test(w.document.body.innerText) || [...w.frames].some(x => /peças no\s+reparo|parts in repair/i.test(x.document.body.innerText)); } catch (e) { return false; } }); } catch (e) { return false; } };
+      if (!(await ate(temPecas, op.esperaDetalhe))) return { erro: 'DESCOBERTA: a OS ' + so + ' não mostrou "Informação de peças no reparo"', diag };
+      await dorme(500);
+      const docs = []; const coleta = w => { try { docs.push(w.document); [...w.frames].forEach(coleta); } catch (e) {} }; coleta(window);
+      const alvo = docs.find(d => /peças no\s+reparo|parts in repair/i.test(d.body.innerText));
+      let pecas = [];
+      for (const tr of [...alvo.querySelectorAll('tr')]) {
+        const ins = [...tr.querySelectorAll('input')];
+        const cod = ins.map(i => String(i.value || '').trim()).find(v => COD.test(v)); if (!cod) continue;
+        const numeros = ins.map(i => String(i.value || '').trim()).filter(v => /^\d{1,3}$/.test(v));
+        const desc = [...tr.querySelectorAll('td')].map(t => t.innerText.trim()).find(t => t && t.length > 3 && !COD.test(t) && !/^\d+$/.test(t) && /[A-Za-z]{3}/.test(t)) || null;
+        pecas.push({ codigo: cod, quantidade: Number(numeros[numeros.length - 1]) || 1, descricao: desc });
+      }
+      if (!diag.campos) {
+        diag.campos = []; for (const d of docs) for (const e of d.querySelectorAll('input,textarea,select')) { const n = (e.name || e.id || '') + ''; if (/sympt|defect|defeito|cond|repair|diag|reason|desc|fault|resul/i.test(n) && String(e.value || '').trim()) diag.campos.push(n + '=' + String(e.value).trim().slice(0, 40)); }
+        diag.campos = diag.campos.slice(0, 30);
+        diag.rotulos = [...alvo.querySelectorAll('td,th,span,label')].map(e => e.innerText.trim()).filter(t => /sympt|defect|defeito|condi|fault|repair|diagn|reparo|sintoma/i.test(t) && t.length < 50).slice(0, 20);
+      }
+      for (const p of pecas) itens.push({ so_nro: so, modelo: r.model || null, peca_codigo: p.codigo, peca_desc: p.descricao, quantidade: p.quantidade, concluida_em: dataISO(r.complete_date || r.request_date) });
+      lidos.push(so);
+      try { area().history.back(); } catch (e) {}
+      if (!(await ate(() => { try { return area().location.pathname.includes('ServiceOrderListLite') && typeof area().displaySearch === 'function'; } catch (e) { return false; } }, 15000))) { diag.volta = 'a lista não voltou sozinha'; break; }
+      await dorme(op.pausa);
+    }
+    try { area().setTab('1'); } catch (e) {}
+    return { itens, lidos, total: lidos.length, faltam: lista.filter(r => !ja.has(String(r.service_order_no).trim())).length - lidos.length, diag, versao: '1.6.3' };
+  } catch (e) { return { erro: 'falha na leitura das peças trocadas: ' + (e && e.message ? e.message : e), diag }; }
 };

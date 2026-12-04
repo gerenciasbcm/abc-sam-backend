@@ -1,10 +1,10 @@
 // Coletor da Morgana: agenda as leituras de hora em hora e envia ao painel. Só leitura no GSPN.
 const PAINEL = 'https://abcsam.pythonanywhere.com/api/coletor/leitura';
-const VERSAO = '1.6.2', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const VERSAO = '1.6.3', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
 const ROTINAS_SSAM = [['ssam', '__abcsamSsam', 'OSs abertas do SSAM']];
 // rotinas que ela já aprendeu, na ordem em que roda: [tipo, função em coleta.js, nome]
 const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral'], ['tecnicos', '__abcsamTecnicos', 'Estoque dos técnicos'],
-  ['pecas', '__abcsamPecas', 'Peças pendentes'], ['entradas', '__abcsamEntradas', 'Entregues e canceladas'], ['custos', '__abcsamCustos', 'Custo real'], ['compat', '__abcsamCompat', 'Compatibilidade']];
+  ['pecas', '__abcsamPecas', 'Peças pendentes'], ['entradas', '__abcsamEntradas', 'Entregues e canceladas'], ['custos', '__abcsamCustos', 'Custo real'], ['compat', '__abcsamCompat', 'Compatibilidade'], ['casos', '__abcsamCasos', 'Peças trocadas']];
 
 chrome.runtime.onInstalled.addListener(agendar);
 chrome.runtime.onStartup.addListener(agendar);
@@ -90,13 +90,14 @@ async function rodar(aba, rotinas, partes, site) {
       let op = {};
       // custo real: pergunta ao painel quais pedidos ela já leu, para não abrir de novo; compatibilidade: qual é a próxima peça
       if (tipo === 'custos') { const c = await consultar({ consulta: 'custos_lidos', tipo }); op = { conhecidos: (c && c.lidos) || [] }; }
+      if (tipo === 'casos') { const c = await consultar({ consulta: 'casos_lidos', tipo }); op = { conhecidos: (c && c.lidos) || [] }; }
       if (tipo === 'compat') { const c = await consultar({ consulta: 'compat_pendente', tipo }); op = { peca: (c && c.peca) || null }; }
       const out = await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: async (f, o) => { const r = await window[f](o); if (r && r.erro) r.oculta = document.hidden; return r; }, args: [fn, op] });
       res = out && out[0] && out[0].result;
     } catch (e) { res = { erro: 'não consegui ler a aba do ' + site + ': ' + (e && e.message ? e.message : e) }; }
     if (!res) res = { erro: 'a leitura não devolveu resultado' };
     if (res.erro && res.oculta) res.erro += ' [aba em segundo plano]';
-    if (!res.erro && !((res.os || res.itens || []).length) && res.total !== 0 && tipo !== 'custos' && tipo !== 'compat') res = { erro: 'nada lido' };
+    if (!res.erro && !((res.os || res.itens || []).length) && res.total !== 0 && tipo !== 'custos' && tipo !== 'compat' && tipo !== 'casos') res = { erro: 'nada lido' };
     res.tipo = tipo; res.versao = VERSAO;
     const r = await enviar(res);
     if (!r.ok || res.erro) ok = false;

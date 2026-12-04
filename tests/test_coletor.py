@@ -304,3 +304,33 @@ class Coletor(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ColetorCasos(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app, _ = carregar_app()
+        c = cls.c = cls.app.app.test_client()
+        cls.h = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"usuario": "admin", "senha": "Teste#12345"}).get_json()["token"]}
+
+    def test_pecas_trocadas_sombra_e_oficial(self):
+        c = self.c; hk = {"X-Coletor-Chave": c.post("/api/coletor/chave", headers=self.h).get_json()["chave"]}
+        itens = [{"so_nro": "4170000001", "modelo": "SM-A546E", "peca_codigo": "GH81-27147A", "peca_desc": "A/S-TAPE", "quantidade": 1, "concluida_em": "2026-02-12"},
+                 {"so_nro": "4170000001", "modelo": "SM-A546E", "peca_codigo": "GH82-37134A", "peca_desc": "SVC PBA", "quantidade": 1, "concluida_em": "2026-02-12"}]
+        corpo = {"tipo": "casos", "itens": itens, "lidos": ["4170000001"], "diag": {"abrir": ["TD:goDetail('4170000001')"]}}
+        r = c.post("/api/coletor/leitura", headers=hk, json=corpo).get_json()
+        self.assertTrue(r["ok"]); self.assertFalse(r["aceita"])                                    # sombra: não grava
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='reparo_casos'").fetchone()[0] and db.execute("SELECT COUNT(*) FROM reparo_casos").fetchone()[0], 0)
+            self.assertIn("goDetail", db.execute("SELECT valor FROM gspn_meta WHERE chave='casos_diag'").fetchone()["valor"])
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "casos", "consulta": "casos_lidos"}).get_json()["lidos"], ["4170000001"])
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "casos", "itens": "x", "lidos": []}).status_code, 400)
+        self.app.get_db  # modo oficial grava (a troca de modo exige leituras conferidas; força direto no banco só neste teste)
+        with self.app.app.app_context():
+            db = self.app.get_db()
+            db.execute("INSERT OR REPLACE INTO gspn_meta (chave, valor, atualizado_em) VALUES ('coletor_modo_casos','oficial',datetime('now'))"); db.commit()
+        self.assertTrue(c.post("/api/coletor/leitura", headers=hk, json=corpo).get_json()["aceita"])
+        with self.app.app.app_context():
+            n = self.app.get_db().execute("SELECT COUNT(*) FROM reparo_casos WHERE so_nro='4170000001'").fetchone()[0]
+        self.assertEqual(n, 2)

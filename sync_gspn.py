@@ -1585,7 +1585,7 @@ def registrar(app, get_db, requer_auth, rows_to_list):
     """
     COLETOR_TOLERANCIA = 2
 
-    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral", "tecnicos": "Estoque dos técnicos", "pecas": "Peças pendentes", "entradas": "Entregues e canceladas", "custos": "Custo real das peças", "compat": "Compatibilidade de peças", "ssam": "OSs abertas do SSAM"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
+    COLETOR_ROTINAS = {"os": "OS abertas", "estoque": "Estoque geral", "tecnicos": "Estoque dos técnicos", "pecas": "Peças pendentes", "entradas": "Entregues e canceladas", "custos": "Custo real das peças", "compat": "Compatibilidade de peças", "ssam": "OSs abertas do SSAM", "casos": "Peças trocadas nas OS entregues"}   # cada rotina tem o seu modo: sombra até o gerente aprovar
 
     def _col_garantir(db):
         db.executescript(COLETOR_TABELAS)
@@ -1749,6 +1749,28 @@ def registrar(app, get_db, requer_auth, rows_to_list):
                 db.execute("UPDATE coletor_leituras SET aceita=0, motivo=?, erro=? WHERE id=?", ("falha ao gravar os custos", str(e)[:300], lid)); db.commit()
         return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
 
+    def _col_casos(db, body, versao):
+        """Peças trocadas nas OS entregues. Sombra: só confere e lembra quais OS já abriu. Oficial: grava os casos (sem dados do cliente)."""
+        import casos
+        itens, lidos = body.get("itens"), body.get("lidos"); modo = _col_modo(db, "casos")
+        if not isinstance(itens, list) or not isinstance(lidos, list) or len(itens) > 2000 or len(lidos) > 500:
+            db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao, tipo) VALUES (?,?,0,?,?, 'casos')", (agora(), modo, "lista de peças trocadas inválida", versao)); db.commit()
+            return jsonify({"erro": "lista de peças trocadas inválida"}), 400
+        validos = [i for i in itens if isinstance(i, dict) and _txt(i.get("so_nro")) and _txt(i.get("peca_codigo"))]
+        so_antes = {r["so_nro"] for r in db.execute("SELECT DISTINCT so_nro FROM reparo_casos").fetchall()} if db.execute("SELECT name FROM sqlite_master WHERE name='reparo_casos'").fetchone() else set()
+        novas = sorted({_txt(i["so_nro"]) for i in validos} - so_antes)
+        aceita, motivo = (1, "aceita: peças trocadas gravadas (as que já existiam não mudam)") if modo == "oficial" else (0, "modo sombra: só conferi, não gravei os casos")
+        _col_registrar(db, "casos", modo, len(validos), len(lidos), aceita, motivo, novas, [], len(lidos) - len(novas), versao)
+        if aceita and validos:
+            _col_admin(db)
+            casos.importar(db, [{"so_nro": _txt(i["so_nro"]), "modelo": _txt(i.get("modelo")) or "?", "defeito": _txt(i.get("defeito")), "diagnostico": _txt(i.get("diagnostico")),
+                                  "peca_codigo": _txt(i["peca_codigo"]), "peca_desc": _txt(i.get("peca_desc")), "concluida_em": _txt(i.get("concluida_em"))} for i in validos])
+        r = db.execute("SELECT valor FROM gspn_meta WHERE chave='casos_lidos'").fetchone()
+        todos = ([x for x in (r["valor"] or "").split(",") if x] if r else []) + [_txt(x) for x in lidos if _txt(x)]
+        db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('casos_lidos',?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em", (",".join(todos[-3000:]), agora()))
+        db.commit()
+        return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
+
     def _col_compat(db, body, versao):
         """Compatibilidade: em quais modelos e versões a peça aparece na lista de peças do GSPN. Uma peça por leitura, em partes
         (o GSPN exige uma consulta por versão); 'completa' só quando todas as versões de todos os modelos foram conferidas."""
@@ -1850,6 +1872,9 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         if body.get("ping"):   # a extensão confere se a chave vale, sem ler nada
             db.commit()
             return jsonify({"ok": True, "ping": True, "modos": {t: _col_modo(db, t) for t in COLETOR_ROTINAS}})
+        if isinstance(body.get("diag"), dict):   # como a tela abre a OS e quais campos existem: serve para a Morgana aprender o caminho
+            db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('casos_diag',?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em",
+                       (json.dumps(body["diag"], ensure_ascii=False)[:6000], agora()))
         if body.get("erro"):
             db.execute("INSERT INTO coletor_leituras (em, modo, n, erro, versao, tipo) VALUES (?,?,0,?,?,?)", (agora(), modo, str(body["erro"])[:300], versao, tipo)); db.commit()
             return jsonify({"ok": True, "registrado": "falha"})
@@ -1860,11 +1885,17 @@ def registrar(app, get_db, requer_auth, rows_to_list):
         if body.get("consulta") == "custos_lidos":   # pedidos cujo custo ela já leu e gravou: não precisa abrir de novo
             db.commit()
             return jsonify({"ok": True, "lidos": [r["confirmacao"] for r in db.execute("SELECT confirmacao FROM coletor_pedidos_lidos ORDER BY lido_em DESC LIMIT 3000").fetchall()]})
+        if body.get("consulta") == "casos_lidos":   # OS entregues cujas peças ela já leu (para não abrir de novo)
+            db.commit()
+            r = db.execute("SELECT valor FROM gspn_meta WHERE chave='casos_lidos'").fetchone()
+            return jsonify({"ok": True, "lidos": ([x for x in (r["valor"] or "").split(",") if x][-3000:] if r else [])})
         if body.get("consulta") == "compat_pendente":   # a próxima peça do radar que ainda precisa da conferência de modelos (uma por leitura)
             import movimento
             db.commit()
             r = movimento.pendentes_compat(db, datetime.now(BRT).strftime("%Y-%m-%d"), 1)
             return jsonify({"ok": True, "total_pendentes": r["total_pendentes"], "peca": (r["pendentes"][0] if r["pendentes"] else None)})
+        if tipo == "casos":
+            return _col_casos(db, body, versao)
         if tipo == "compat":
             return _col_compat(db, body, versao)
         if tipo == "ssam":
