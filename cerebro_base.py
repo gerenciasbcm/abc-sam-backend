@@ -126,3 +126,8 @@ BASE = [
 
 from cerebro_base2 import BASE2  # noqa: E402
 BASE = BASE + BASE2
+try:
+    from cobrancas import BASE_COBRANCAS  # noqa: E402
+    BASE = BASE + BASE_COBRANCAS
+except Exception:   # a base principal continua funcionando se este módulo falhar
+    pass

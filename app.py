@@ -2271,6 +2271,8 @@ def _chat_morgana(db, texto, cid):
 
 chat.registrar(app, get_db, requer_auth, rows_to_list, os.path.join(os.path.dirname(DB_PATH), "chat_arquivos"), _chat_morgana)
 inteligencia.registrar(app, get_db, requer_auth, DB_PATH)
+import cobrancas
+cobrancas.registrar(app, get_db, requer_auth)
 
 # ─── Health check ─────────────────────────────────────────────────────────────
 @app.route("/api/health", methods=["GET"])

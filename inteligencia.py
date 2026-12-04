@@ -214,6 +214,11 @@ def _detectar(db, conf, hoje):
         g, ident, imp, rec = TEXTOS[tipo]
         novos += _achado(db, vistos, "conf_" + tipo, "conformidade", g, _num(ident.format(n=len(sos)), len(sos)), imp, rec,
                          {"os": sos[:8], "total": len(sos)}, confi, "OS do GSPN no painel x Guia do STCM / ESI 20240019")
+    try:   # radar de cobranças da Samsung (aprende com o grupo do WhatsApp e avisa antes da próxima cobrança)
+        import cobrancas
+        novos += cobrancas.detectar(db, hoje, vistos, _achado)
+    except Exception as e:
+        registrar_erro(db, "vigia", "radar de cobranças", e)
     # indicador piorando: vencidas hoje x uma semana atrás
     m = _q(db, "SELECT data, valor FROM ia_metricas WHERE chave='vencidas' ORDER BY data DESC LIMIT 8")
     if len(m) >= 4 and m[-1]["valor"] and m[0]["valor"] > m[-1]["valor"] * 1.1:
@@ -618,12 +623,22 @@ def painel(db):
         "escada": escada(db),
         "investigacoes": [{**dict(r), "causas": json.loads(r["causas"] or "[]"), "nome": INDICADORES.get(r["indicador"], (r["indicador"],))[0]} for r in _q(db, "SELECT * FROM ia_investigacoes ORDER BY id DESC LIMIT 10")],
         "rotinas_hoje": [dict(r) for r in _q(db, "SELECT rotina, ok, erro, ms, em FROM ia_rotinas_dia WHERE dia=?", hoje)],
+        "cobrancas": _cobrancas_painel(db, hoje),
         "ia_externa_hoje": llm_n, "custo": "R$ 0,00: as análises são regras e consultas ao banco; a IA gratuita só entra em pergunta que eu não entendi.",
         "limites": ["Validação técnica (defeito x diagnóstico x IT do modelo): ainda não consigo. O painel recebe do GSPN só status, motivo, modelo, série e datas; não recebe o defeito relatado, o diagnóstico nem o reparo feito.",
                     "A Biblioteca tem poucos documentos e nenhum IT de reparo por modelo. Sem o IT anexado eu digo que não validei, não invento.",
                     "Relógio por status: sei desde qual leitura do GSPN cada OS está no status atual. A precisão é a frequência das leituras: com uma leitura por dia eu pego o que virou o dia parado, não o que passou de 4 horas no mesmo dia.",
                     "Fechamento financeiro fica em outro banco (Supabase), que este servidor não alcança: divergência financeira eu só aponto no chat, como método."],
     }
+
+
+def _cobrancas_painel(db, hoje):
+    try:
+        import cobrancas
+        return cobrancas.resumo(db, dt.date.fromisoformat(hoje))
+    except Exception as e:
+        registrar_erro(db, "painel", "radar de cobranças", e)
+        return {"importado": False, "licoes": []}
 
 
 def registrar(app, get_db, requer_auth, db_path):

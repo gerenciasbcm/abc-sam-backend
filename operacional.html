@@ -5099,7 +5099,24 @@ async function mgIntel(rodar) {
   <div class="panel"><div class="panel-header"><div class="panel-title">Erros do sistema (nada fica escondido)</div></div><div class="panel-body">${p.erros.length ? p.erros.map(e => `<div style="font-size:13px;padding:5px 0;border-bottom:1px solid var(--border)"><span style="color:var(--text2)">${esc((e.em || '').slice(8, 10) + '/' + (e.em || '').slice(5, 7) + ' ' + (e.em || '').slice(11, 16))} · ${esc(e.origem)} · ${esc(e.onde || '')}</span><br>${esc(e.tipo)}: ${esc(e.mensagem || '')}</div>`).join('') : 'Nenhum erro registrado.'}</div></div>
   <div class="panel"><div class="panel-header"><div class="panel-title">O que eu ainda não consigo (sem enrolar)</div></div><div class="panel-body"><ul style="margin:0;padding-left:18px;font-size:13px">${p.limites.map(l => `<li style="margin-bottom:6px">${esc(l)}</li>`).join('')}</ul>
     ${p.nao_soube.length ? `<div style="font-size:13px;margin-top:10px"><b>Últimas perguntas que não soube responder:</b> ${p.nao_soube.map(esc).join(' · ')}</div>` : ''}</div></div>`;
+  mgCobrancasPainel(p.cobrancas);
   mgColetor();
+}
+// ── Radar de cobranças da Samsung (aprende com o grupo do WhatsApp; os alertas aparecem em "O que identifiquei sozinha") ──
+function mgCobrancasPainel(c) {
+  const box = document.getElementById('mg-intel'); if (!box) return; c = c || {}; const L = Array.isArray(c.licoes) ? c.licoes : [];
+  const up = `<div style="margin-top:10px"><label class="btn" style="cursor:pointer">Importar a conversa do grupo da Samsung<input type="file" accept=".zip,.txt" style="display:none" onchange="mgCobrancasImportar(this)"></label>
+    <span style="font-size:12px;color:var(--text2);margin-left:8px">No WhatsApp: abrir o grupo > Exportar conversa. Eu guardo só o número da OS, o dia e o tipo da cobrança.</span></div>`;
+  const rep = (c.reincidentes_abertas || []).map(x => esc(x.so) + ' (' + x.vezes + 'x)').join(' · ');
+  box.insertAdjacentHTML('afterbegin', `<div class="panel"><div class="panel-header"><div class="panel-title">Radar de cobranças da Samsung</div></div><div class="panel-body">
+    ${c.importado ? `<div style="font-size:13px;margin-bottom:8px"><b>${c.os_cobradas}</b> OS cobradas entre ${esc((c.de || '').slice(8, 10) + '/' + (c.de || '').slice(5, 7))} e ${esc((c.ate || '').slice(8, 10) + '/' + (c.ate || '').slice(5, 7))}; <b>${c.cobradas_2x}</b> mais de uma vez e <b>${c.cobradas_3x}</b> três vezes ou mais. ${c.total_reincidentes_abertas ? `Ainda abertas e cobradas de novo: <b>${c.total_reincidentes_abertas}</b>${rep ? ' (' + rep + ')' : ''}.` : 'Nenhuma OS cobrada mais de uma vez segue aberta.'}</div>` : '<div style="font-size:13px;margin-bottom:8px">Ainda não li o grupo da Samsung. Importe a conversa e eu passo a avisar antes de cobrarem de novo.</div>'}
+    <table class="table" style="width:100%;font-size:13px"><thead><tr><th>O que a Samsung cobra</th><th>OS</th><th>Como evitar</th></tr></thead><tbody>${L.map(l => `<tr><td><b>${esc(l.titulo)}</b><div style="font-size:12px;color:var(--text2)">${esc(l.regra)}</div></td><td>${l.os || '-'}</td><td>${esc(l.como_evitar)}</td></tr>`).join('')}</tbody></table>
+    ${up}<div style="font-size:12px;color:var(--text2);margin-top:6px">Os ITs que você anexar na Biblioteca também são lidos: prazos e obrigações novos viram propostas para você aprovar.</div></div></div>`);
+}
+async function mgCobrancasImportar(inp) {
+  const f = inp.files[0]; if (!f) return; const fd = new FormData(); fd.append('arquivo', f);
+  try { const r = await fetch(API + '/api/morgana/cobrancas/importar', { method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN }, body: fd }); const j = await r.json(); if (!r.ok) throw new Error(j.erro || 'Não consegui importar');
+    toast('Li ' + j.mensagens + ' mensagens: ' + j.os + ' OS cobradas.'); mgIntel(true); } catch (e) { toast(e.message, 'erro'); } finally { inp.value = ''; }
 }
 async function mgColetor() {
   const el = document.getElementById('mg-coletor'); if (!el) return;

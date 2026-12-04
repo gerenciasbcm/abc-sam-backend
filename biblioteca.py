@@ -174,6 +174,11 @@ def adicionar(db, nome, dados, usuario_id, tipo=None, codigo=None, versao=None, 
     did = cur.lastrowid
     db.execute("INSERT INTO bib_arquivos (doc_id, dados, mime) VALUES (?,?,?)", (did, dados, "application/pdf" if dados[:4] == b"%PDF" else "application/octet-stream"))
     _recalcular(db, tipo, codigo)
+    try:   # estuda o IT novo: o que achar de prazo/obrigação vira proposta para o gerente aprovar
+        import cobrancas
+        cobrancas.propor_regras_do_it(db, did, titulo, texto)
+    except Exception:
+        pass
     return did, None
 
 
