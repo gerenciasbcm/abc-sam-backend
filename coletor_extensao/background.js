@@ -1,6 +1,6 @@
 // Coletor da Morgana: agenda as leituras de hora em hora e envia ao painel. Só leitura no GSPN.
 const PAINEL = 'https://abcsam.pythonanywhere.com/api/coletor/leitura';
-const VERSAO = '1.6.8', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const VERSAO = '1.6.9', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
 const ROTINAS_SSAM = [['ssam', '__abcsamSsam', 'OSs abertas do SSAM']];
 // rotinas que ela já aprendeu, na ordem em que roda: [tipo, função em coleta.js, nome]
 const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral'], ['tecnicos', '__abcsamTecnicos', 'Estoque dos técnicos'],
@@ -54,7 +54,7 @@ async function lerDeFato(manual, tentativa) {
     if (tentativa === 0) {
       const abasS = await chrome.tabs.query({ url: 'https://ttquality.gvinci.app/*' });
       if (!abasS.length) { await enviar({ erro: 'SSAM não está aberto no Chrome da loja', tipo: 'ssam', versao: VERSAO }); partes.push('SSAM: não está aberto'); tudoOk = false; }
-      else if (!(await rodar(abasS[0], ROTINAS_SSAM, partes, 'SSAM'))) tudoOk = false;
+      else if (!(await rodar(abasS.find(t => !t.discarded) || abasS[0], ROTINAS_SSAM, partes, 'SSAM'))) tudoOk = false;   // prefere uma aba viva (o Chrome descarta as paradas)
     }
     // 2) GSPN
     const abas = (await chrome.tabs.query({ url: 'https://biz6.samsungcsportal.com/*' })).filter(t => (t.url || '').includes('/gspn/'));
@@ -84,25 +84,31 @@ function selo(texto, cor) { try { chrome.action.setBadgeText({ text: texto }); c
 
 // Prova de conceito (não muda nada do que já funciona): repete, daqui da extensão e SEM usar a aba, a mesma consulta de OS que a tela
 // acabou de fazer, e conta ao painel se a resposta veio igual. Se vier, a Morgana pode ler o GSPN sem depender de aba aberta.
-async function provaDireta(aba) {
-  const d = { em: new Date().toISOString() };
+async function provaDireta(aba, so) {
+  const d = { em: new Date().toISOString(), v: 2 };
   try {
-    const out = await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: () => (window.__abcsamReqs || []).filter(r => r && r.n != null).slice(-1)[0] || { vistos: (window.__abcsamReqs || []).map(r => r.m + ' ' + r.u.split('?')[0] + ' [' + r.corpo + ']').slice(-4) } });
-    const r = out && out[0] && out[0].result;
-    if (!r || !r.u) { d.erro = 'não vi o pedido de OS que a tela faz'; d.vistos = (r && r.vistos) || []; }
+    // o que a aba sabe: o endereço-base das consultas e que pedidos de rede a tela fez (só nomes de endereço, sem dados)
+    const out = await chrome.scripting.executeScript({ target: { tabId: aba.id }, world: 'MAIN', func: () => {
+      const r = { rede: [] };
+      try { const a = window.frames[1]; r.base = new URL(String(a.urlPatternGZIP), a.location.href).href; } catch (e) { r.erroBase = String(e && e.message || e); }
+      const ver = w => { try { for (const e of w.performance.getEntriesByType('resource').slice(-40)) { if (/operate|\.do|cmd=/i.test(e.name)) r.rede.push(e.initiatorType + ' ' + e.name.replace(/^https?:\/\/[^/]+/, '').slice(0, 110)); } } catch (e) {} let n = 0; try { n = w.frames.length; } catch (e) {} for (let i = 0; i < n; i++) { try { ver(w.frames[i]); } catch (e) {} } };
+      ver(window); r.rede = [...new Set(r.rede)].slice(-14);
+      r.vistos = (window.__abcsamReqs || []).map(x => x.m + ' ' + x.u.replace(/^https?:\/\/[^/]+/, '').slice(0, 90) + ' [' + x.corpo + '] n=' + x.n).slice(-4);
+      return r; } });
+    const r = (out && out[0] && out[0].result) || {};
+    d.rede = r.rede; d.vistos = r.vistos;
+    if (!r.base || !so) d.erro = 'sem endereço-base ou sem OS para testar (' + (r.erroBase || '') + ')';
     else {
-      const u = new URL(r.u); d.caminho = u.pathname; d.metodo = r.m; d.tipo_corpo = r.corpo; d.n_aba = r.n; d.tam_aba = r.len;
-      d.parametros = [...new Set([...u.searchParams.keys(), ...(r.b ? [...new URLSearchParams(r.b).keys()] : [])])].slice(0, 60);
-      d.cabecalhos = Object.keys(r.h || {});
-      if (r.m !== 'GET' && r.b == null && r.corpo !== 'vazio') d.erro = 'o corpo do pedido não é texto; preciso aprender este formato';
-      else {
-        const h = {}; for (const k of Object.keys(r.h || {})) { if (!/^(cookie|host|origin|referer|content-length|user-agent)$/i.test(k)) h[k] = r.h[k]; }
-        const t0 = Date.now();
-        const resp = await fetch(r.u, { method: r.m, headers: h, body: r.m === 'GET' ? undefined : r.b, credentials: 'include', cache: 'no-store', redirect: 'follow' });
-        const txt = await resp.text(); d.status = resp.status; d.ms = Date.now() - t0; d.tam_direto = txt.length; d.url_final = (new URL(resp.url)).pathname;
-        try { const j = JSON.parse(txt); d.n_direto = j && j.etSvcInfo !== undefined ? (j.etSvcInfo || []).length : null; d.chaves = Object.keys(j || {}).slice(0, 12); } catch (e) { d.nao_json = txt.replace(/\s+/g, ' ').slice(0, 160); }
-        d.igual = d.n_direto != null && d.n_direto === d.n_aba;
-      }
+      // a consulta mais simples que existe: abrir o detalhe de UMA OS (o mesmo endereço do clique na lista), só leitura, sem usar a aba
+      const u = r.base + (r.base.includes('?') ? '&' : '?') + 'cmd=ServiceOrderDetailLiteCmd&objectID=' + encodeURIComponent(so);
+      d.caminho = (new URL(r.base)).pathname;
+      const t0 = Date.now();
+      const resp = await fetch(u, { method: 'GET', credentials: 'include', cache: 'no-store', redirect: 'follow' });
+      const txt = await resp.text(); d.status = resp.status; d.ms = Date.now() - t0; d.tam = txt.length; d.url_final = (new URL(resp.url)).pathname;
+      d.tem_os = txt.includes(so); d.tem_pecas = /pe[çc]as no\s+reparo|parts in repair/i.test(txt); d.parece_login = /password|senha|login/i.test(txt.slice(0, 3000)) && !d.tem_os;
+      d.codigos = [...new Set(txt.match(/\b[A-Z]{2}\d{2}-\d{5}[A-Z]\b/g) || [])].length;
+      d.igual = !!(d.status === 200 && d.tem_os);
+      if (!d.igual) d.inicio = txt.replace(/\s+/g, ' ').slice(0, 200);
     }
   } catch (e) { d.erro = 'falha na prova direta: ' + (e && e.message ? e.message : e); }
   await enviar({ ping: true, direto: d, versao: VERSAO });
@@ -136,7 +142,7 @@ async function rodar(aba, rotinas, partes, site) {
     if (!res.erro && !((res.os || res.itens || []).length) && res.total !== 0 && tipo !== 'custos' && tipo !== 'compat' && tipo !== 'casos') res = { erro: 'nada lido' };
     res.tipo = tipo; res.versao = VERSAO;
     const r = await enviar(res);
-    if (tipo === 'os' && !res.erro) { try { await provaDireta(aba); } catch (e) {} }
+    if (tipo === 'os' && !res.erro) { try { await provaDireta(aba, ((res.os || [])[0] || {}).so_nro); } catch (e) {} }
     if (!r.ok || res.erro) ok = false;
     partes.push(nome + ': ' + (res.erro && r.ok ? 'falhou (' + res.erro + ')' : r.texto));
   }

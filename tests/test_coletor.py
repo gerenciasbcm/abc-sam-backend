@@ -324,7 +324,7 @@ class ColetorCasos(unittest.TestCase):
             db = self.app.get_db()
             self.assertEqual(db.execute("SELECT COUNT(*) FROM sqlite_master WHERE name='reparo_casos'").fetchone()[0] and db.execute("SELECT COUNT(*) FROM reparo_casos").fetchone()[0], 0)
             self.assertIn("goDetail", db.execute("SELECT valor FROM gspn_meta WHERE chave='casos_diag'").fetchone()["valor"])
-        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "casos", "consulta": "casos_lidos"}).get_json()["lidos"], ["4170000001"])
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "casos", "consulta": "casos_lidos"}).get_json()["lidos"], [])   # sombra não marca como lida
         self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "casos", "itens": "x", "lidos": []}).status_code, 400)
         self.app.get_db  # modo oficial grava (a troca de modo exige leituras conferidas; força direto no banco só neste teste)
         with self.app.app.app_context():
@@ -334,3 +334,4 @@ class ColetorCasos(unittest.TestCase):
         with self.app.app.app_context():
             n = self.app.get_db().execute("SELECT COUNT(*) FROM reparo_casos WHERE so_nro='4170000001'").fetchone()[0]
         self.assertEqual(n, 2)
+        self.assertEqual(c.post("/api/coletor/leitura", headers=hk, json={"tipo": "casos", "consulta": "casos_lidos"}).get_json()["lidos"], ["4170000001"])

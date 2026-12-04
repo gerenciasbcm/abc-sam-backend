@@ -1765,9 +1765,10 @@ def registrar(app, get_db, requer_auth, rows_to_list):
             _col_admin(db)
             casos.importar(db, [{"so_nro": _txt(i["so_nro"]), "modelo": _txt(i.get("modelo")) or "?", "defeito": _txt(i.get("defeito")), "diagnostico": _txt(i.get("diagnostico")),
                                   "peca_codigo": _txt(i["peca_codigo"]), "peca_desc": _txt(i.get("peca_desc")), "concluida_em": _txt(i.get("concluida_em"))} for i in validos])
-        r = db.execute("SELECT valor FROM gspn_meta WHERE chave='casos_lidos'").fetchone()
-        todos = ([x for x in (r["valor"] or "").split(",") if x] if r else []) + [_txt(x) for x in lidos if _txt(x)]
-        db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('casos_lidos',?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em", (",".join(todos[-3000:]), agora()))
+        if aceita:   # só marca a OS como "já lida" quando o caso foi gravado; em sombra ela relê, para nada se perder na aprovação
+            r = db.execute("SELECT valor FROM gspn_meta WHERE chave='casos_lidos'").fetchone()
+            todos = ([x for x in (r["valor"] or "").split(",") if x] if r else []) + [_txt(x) for x in lidos if _txt(x)]
+            db.execute("INSERT INTO gspn_meta (chave, valor, atualizado_em) VALUES ('casos_lidos',?,?) ON CONFLICT(chave) DO UPDATE SET valor=excluded.valor, atualizado_em=excluded.atualizado_em", (",".join(todos[-3000:]), agora()))
         db.commit()
         return jsonify({"ok": True, "modo": modo, "aceita": bool(aceita), "motivo": motivo})
 
