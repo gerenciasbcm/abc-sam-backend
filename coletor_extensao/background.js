@@ -1,6 +1,6 @@
 // Coletor da Morgana: agenda as leituras de hora em hora e envia ao painel. Só leitura no GSPN.
 const PAINEL = 'https://abcsam.pythonanywhere.com/api/coletor/leitura';
-const VERSAO = '1.6.1', INTERVALO_MIN = 60, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
+const VERSAO = '1.6.2', INTERVALO_MIN = 30, TENTAR_MIN = 5, MAX_TENTATIVAS = 6;
 const ROTINAS_SSAM = [['ssam', '__abcsamSsam', 'OSs abertas do SSAM']];
 // rotinas que ela já aprendeu, na ordem em que roda: [tipo, função em coleta.js, nome]
 const ROTINAS = [['os', '__abcsamColetar', 'OS abertas'], ['estoque', '__abcsamEstoque', 'Estoque geral'], ['tecnicos', '__abcsamTecnicos', 'Estoque dos técnicos'],

@@ -209,6 +209,8 @@ for _c, _fr in _FRASES.items():
     _rot, _rx, _regra, _evitar = CATEGORIAS[_c]
     _q = [f"como evitar cobranca da samsung de {f}" for f in _fr] + [f"por que a samsung cobra {f}" for f in _fr] + list(_fr)
     BASE_COBRANCAS.append((_q, f"{_rot}. O que a Samsung exige: {_regra} Para não ser cobrado: {_evitar} (Aprendido com as cobranças do grupo da Samsung.)"))
+BASE_COBRANCAS.append((["qual o prazo de resposta do orcamento pela samsung", "prazo do orcamento", "prazo de resposta do orcamento", "em quanto tempo o cliente precisa responder o orcamento", "orcamento sem resposta do cliente"],
+                      "Pelo que a Samsung cobra no grupo: orçamento sem resposta do cliente passa a ser cobrado depois de 5 dias, e confirmação pelo consumidor depois de 1 dia. Antes disso, contate o cliente por mais de um canal e registre cada tentativa na OS. Sem retorno, siga o fluxo da Samsung (cancelamento). Confirme o prazo exato no IT do seu caso."))
 BASE_COBRANCAS.append((["o que a samsung mais cobra", "quais sao as cobrancas da samsung", "como evitar cobranca da samsung", "como nao ser cobrado pela samsung", "radar de cobrancas", "o que o radar de cobrancas faz"],
                       "Eu aprendi com as cobranças do grupo da Samsung: as que mais se repetem são pedido de peça parado, reparo completo sem entrega, descarte de 60 dias, SAW errado e reason desatualizada. Na página Inteligência eu mostro as OS que já foram cobradas mais de uma vez e as que estão perto de virar cobrança, para resolver antes. Pergunte por um tipo, por exemplo: como evitar cobrança de reparo completo sem entrega."))
 

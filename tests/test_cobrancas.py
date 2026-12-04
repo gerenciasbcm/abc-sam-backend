@@ -91,3 +91,23 @@ class Cobrancas(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Perguntas(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app, _ = carregar_app()
+        c = cls.c = cls.app.app.test_client()
+        cls.h = {"Authorization": "Bearer " + c.post("/api/auth/login", json={"usuario": "admin", "senha": "Teste#12345"}).get_json()["token"]}
+
+    def _p(self, texto):
+        r = self.c.post("/api/pergunta", headers=self.h, json={"pergunta": texto, "texto": texto})
+        j = r.get_json() or {}
+        return j if "resposta" in j else (j.get("respostas") or [{}])[0]
+
+    def test_resumo_do_dia_e_prazo_orcamento(self):
+        r = self._p("Bom dia morgana, o que temos para hoje?")
+        self.assertIn("hoje", (r.get("resposta") or "").lower())
+        self.assertTrue(r.get("linhas"))
+        r2 = self._p("qual o prazo de resposta do orçamento pela Samsung?")
+        self.assertIn("5 dias", r2.get("resposta") or "")

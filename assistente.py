@@ -111,6 +111,42 @@ def registrar_retorno(db, usuario_id, perfil, tipo, texto):
         return False
 
 
+def _por_pessoa_e_dia(db, t, perfil, hoje_brt):
+    """"quais OS são da Marcela" (OS no nome de uma pessoa) e "o que temos para hoje" (resumo do dia)."""
+    import re as _re
+    if perfil not in PERFIS_OS:
+        return None
+    try:
+        m = _re.search(r"\bos (?:sao |estao |ficam )?(?:do|da|de|dos|das|no nome d[aeo]) ([a-z]{3,30})\s*\??$", t)
+        if m:
+            alvo = m.group(1)
+            us = [u for u in db.execute("SELECT id, nome FROM usuarios").fetchall() if alvo in _n(u["nome"]).split() or _n(u["nome"]).startswith(alvo)]
+            if len(us) == 1:
+                if perfil != "admin":
+                    return _negado("as OS de outra pessoa")
+                u = us[0]
+                n = db.execute("SELECT COUNT(*) FROM gspn_os o JOIN gspn_trabalho tr ON tr.so_nro=o.so_nro WHERE o.ativa=1 AND tr.responsavel_id=?", [u["id"]]).fetchone()[0]
+                atr = db.execute("SELECT COUNT(*) FROM gspn_os o JOIN gspn_trabalho tr ON tr.so_nro=o.so_nro WHERE o.ativa=1 AND tr.responsavel_id=? AND o.app_data IS NOT NULL AND o.app_data < ?", [u["id"], hoje_brt]).fetchone()[0]
+                rows = db.execute("SELECT o.so_nro, o.cliente, o.modelo, o.status, o.app_data FROM gspn_os o JOIN gspn_trabalho tr ON tr.so_nro=o.so_nro WHERE o.ativa=1 AND tr.responsavel_id=? ORDER BY (o.app_data IS NULL), o.app_data LIMIT 8", [u["id"]]).fetchall()
+                if not n:
+                    return {"ok": True, "resposta": f"{u['nome']} não tem nenhuma OS no nome dela(e) agora. A atribuição é feita na tela de Distribuição de OS."}
+                return {"ok": True, "resposta": f"{u['nome']} tem {n} OS no nome, {atr} com atendimento vencido." + (" Mostrando as 8 mais urgentes." if n > 8 else ""), "itens": _itens(rows)}
+        if (_re.search(r"\bo que (?:temos|termos|tem|tinha|ha) (?:para|pra|de) hoje", t) or _tem(t, "resumo do dia", "como esta o dia", "como esta hoje")):
+            venc = db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND app_data IS NOT NULL AND app_data < ?", [hoje_brt]).fetchone()[0]
+            hoje = db.execute("SELECT COUNT(*) FROM gspn_os WHERE ativa=1 AND app_data = ?", [hoje_brt]).fetchone()[0]
+            sem = db.execute("SELECT COUNT(*) FROM gspn_os o LEFT JOIN gspn_trabalho tr ON tr.so_nro=o.so_nro WHERE o.ativa=1 AND tr.responsavel_id IS NULL").fetchone()[0]
+            linhas = [f"{venc} OS com atendimento vencido", f"{hoje} OS vencem hoje", f"{sem} OS sem responsável"]
+            try:
+                graves = db.execute("SELECT titulo FROM ia_alertas_vigia WHERE estado='aberto' ORDER BY (gravidade='grave') DESC, id DESC LIMIT 3").fetchall()
+                linhas += ["Alerta: " + g["titulo"] for g in graves]
+            except Exception:
+                pass
+            return {"ok": True, "resposta": "Para hoje:", "linhas": linhas}
+    except Exception:
+        return None
+    return None
+
+
 def _inteligencia(db, t, perfil, usuario_id, hoje_brt, setor_sql):
     """Perguntas de análise: sem responsável, mais antigas, por status, carga por pessoa, minhas OS."""
     import datetime as _dt
@@ -299,6 +335,9 @@ def responder(db, texto, perfil, usuario_id, hoje_brt, hoje_iso, sem_gspn_const,
         nv = db.execute("SELECT COUNT(*) " + base + " AND COALESCE(gspn_checagem,'')<>'ausente'", [sem_gspn_const, hoje_brt]).fetchone()[0]
         return {"ok": True, "resposta": f"{n} OS do SSAM (até 30 dias) foram conferidas no GSPN e realmente não têm entrada. Outras {nv} não apareceram na leitura do GSPN, mas ainda não foram conferidas uma a uma, então não dá para afirmar que faltam. A lista está em Entrada no GSPN (Balcão)."}
 
+    _r = _por_pessoa_e_dia(db, t, perfil, hoje_brt)
+    if _r:
+        return _r
     _r = _inteligencia(db, t, perfil, usuario_id, hoje_brt, setor_sql)
     if _r:
         return _r
